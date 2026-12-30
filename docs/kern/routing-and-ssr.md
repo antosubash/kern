@@ -55,8 +55,8 @@ Otherwise, `args[0]` is matched case-insensitively against `GetAllCommands(optio
 3. Core service registrations:
    - `TimeProvider` singleton (`options.TimeProvider ?? TimeProvider.System`)
    - `builder.Services.AddHealthChecks()`
-   - `builder.Services.AddValidation()`
-   - `builder.Services.ConfigureHttpJsonOptions(...)` with `JsonNamingPolicy.CamelCase` and `JsonUnmappedMemberHandling.Disallow`
+   - `builder.Services.AddValidation()` + `SometimesValidatableInfoResolver.Install(...)` via `PostConfigure<ValidationOptions>`
+   - `builder.Services.ConfigureHttpJsonOptions(...)` with `JsonNamingPolicy.CamelCase`, `JsonUnmappedMemberHandling.Disallow`, and `SometimesJsonConverterFactory.Configure(...)`
    - `builder.Services.AddRazorComponents()` (when `EnableRazorComponents` is `true`)
 4. `options.ConfigureBuilder?.Invoke(builder)`
 5. `options.ConfigureServices?.Invoke(builder.Services)`
@@ -84,6 +84,33 @@ Kern delegates directly to ASP.NET Core built-ins rather than wrapping them:
 - **Health checks:** `AddHealthChecks()` and `MapHealthChecks(options.HealthPath)` expose `/up` by default.
 - **Validation:** `KernApp.Build` calls `AddValidation()` to register ASP.NET Core's validation runtime. Because `ValidationsGenerator` runs per compilation, applications with validated Minimal API DTOs should also call `services.AddValidation()` inside `ConfigureServices` in `Bootstrap/AppOptions.cs` so compile-time metadata is emitted for the app assembly's types.
 - **Strict JSON:** `JsonUnmappedMemberHandling.Disallow` rejects unknown JSON properties instead of silently ignoring them, paired with `JsonNamingPolicy.CamelCase`. Unlike DataAnnotations validation errors (which return `ValidationProblemDetails` JSON), unknown JSON properties return HTTP `400 Bad Request` with an empty body.
+
+### Partial `PATCH` Payloads (`Sometimes<T>`)
+
+Use `Kern.Core.Sometimes<T>` on `PATCH` request DTOs to distinguish between an omitted JSON property, an explicit `null`, and a provided value without relaxing `JsonUnmappedMemberHandling.Disallow`:
+
+```csharp
+using System.ComponentModel.DataAnnotations;
+using Kern.Core;
+
+public sealed class PatchTaskRequest
+{
+    [Required(ErrorMessage = "Title is required.")]
+    [StringLength(120, MinimumLength = 2, ErrorMessage = "Title must be between 2 and 120 characters.")]
+    public Sometimes<string> Title { get; set; }
+
+    [StringLength(500, ErrorMessage = "Notes cannot exceed 500 characters.")]
+    public Sometimes<string?> Notes { get; set; }
+
+    public Sometimes<bool> Done { get; set; }
+}
+```
+
+- **Omitted property** → `IsPresent == false`; `SometimesValidatableInfoResolver` skips all validation attributes and nested validation, and `SometimesJsonConverterFactory`'s `TypeInfoResolver` modifier omits the property when serializing.
+- **Explicit JSON `null`** → `IsPresent == true, Value == null` for nullable and reference types (so `[Required]` fails with HTTP `400` `ValidationProblemDetails`, while nullable `Sometimes<string?>` clears the field). For non-nullable value types (such as `Sometimes<bool>` or `Sometimes<int>`), explicit `null` throws `JsonException` and returns HTTP `400`.
+- **Provided value** → `IsPresent == true, Value == value`; all DataAnnotations attributes and nested object/collection validation run against the unwrapped `Value`.
+- **Unknown JSON fields** → Still rejected with HTTP `400` by `JsonUnmappedMemberHandling.Disallow` (including inside nested `Sometimes<T>` objects).
+- **Factory helpers** → `Sometimes<T>.None` / `Sometimes.None<T>()`, `Sometimes.Of(value)`, `Sometimes<T>.FromValue(value)`, or implicit conversion from `T`. Use `TryGetValue(out var value)` or `ValueOr(fallback)` to read values safely.
 
 ## Route Inspection (`KernRouteInspector`)
 

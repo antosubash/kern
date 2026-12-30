@@ -9,12 +9,12 @@ Record every architectural decision, approved package (Rule 6), and rejected ide
 - **Reason:** Keeps the framework readable, predictable for humans and coding agents, and free of hidden magic or runtime reflection scanning.
 
 ### 2. Own only the core; reuse .NET 11 / ASP.NET Core built-ins (Rules 5 & 8)
-- **Decision:** Build directly on ASP.NET Core Minimal APIs (`WebApplication`, `IResult`, `EndpointDataSource`), `AddHealthChecks()`/`MapHealthChecks("/up")`, source-generated `AddValidation()` + `JsonUnmappedMemberHandling.Disallow`, `AddRazorComponents()`, `MapStaticAssets()`, and `RazorComponentResult<TComponent>`.
+- **Decision:** Build directly on ASP.NET Core Minimal APIs (`WebApplication`, `IResult`, `EndpointDataSource`), `AddHealthChecks()`/`MapHealthChecks("/up")`, source-generated `AddValidation()` + `JsonUnmappedMemberHandling.Disallow` + `Sometimes<T>` (for partial `PATCH` payloads), `AddRazorComponents()`, `MapStaticAssets()`, and `RazorComponentResult<TComponent>`.
 - **Rejected ideas:**
   - *Custom validation engine (`KernValidationErrors` / `KernResults.Fail`):* Replaced by ASP.NET Core's built-in `AddValidation()` and `ValidationProblemDetails`.
   - *Custom `/up` health handler:* Replaced by `MapHealthChecks("/up")`.
   - *`KernResults.Page<T>()` rename-wrapper:* Handlers return `new RazorComponentResult<TComponent>(...)` directly.
-  - *`Sometimes<T>` in initial core:* Deferred until a real PATCH handler in `samples/Kern.Playground` needs it (Rules 2 & 3).
+  - *`Sometimes<T>` in initial core (superseded):* Deferred until a real `PATCH` handler in `samples/Kern.Playground` needed it (Rules 2 & 3). Now implemented in `Kern.Core` (`Sometimes<T>`, `SometimesJsonConverterFactory`, `SometimesValidatableInfoResolver`) with `Kern.Generators` optional TypeScript property support (`prop?: T`) to back `PATCH /api/tasks/{id}` in `samples/Kern.Playground` while preserving `JsonUnmappedMemberHandling.Disallow` (Rule 11).
 
 ### 3. Single database: PostgreSQL (Rule 4)
 - **Decision:** PostgreSQL via EF Core 11 and `Npgsql.EntityFrameworkCore.PostgreSQL` (added in the data phase) is the sole supported database until the maintainer decides to add a second.

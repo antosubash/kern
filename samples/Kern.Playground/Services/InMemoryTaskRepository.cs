@@ -1,3 +1,4 @@
+using Kern.Core;
 using Kern.Playground.Models;
 
 namespace Kern.Playground.Services;
@@ -87,6 +88,51 @@ public sealed class InMemoryTaskRepository : ITaskRepository
                 _timeProvider.GetUtcNow());
             _tasks.Add(item);
             return Task.FromResult(item);
+        }
+    }
+
+    public Task<TaskItem?> PatchAsync(
+        int id,
+        Sometimes<string> title,
+        Sometimes<string?> notes,
+        Sometimes<bool> done,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TaskItem?>(cancellationToken);
+        }
+
+        string? normalizedTitle = null;
+        if (title.IsPresent)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(title.Value);
+            normalizedTitle = title.Value.Trim();
+        }
+
+        string? normalizedNotes = null;
+        if (notes.IsPresent)
+        {
+            normalizedNotes = string.IsNullOrWhiteSpace(notes.Value) ? string.Empty : notes.Value.Trim();
+        }
+
+        lock (_lock)
+        {
+            int index = _tasks.FindIndex(task => task.Id == id);
+            if (index < 0)
+            {
+                return Task.FromResult<TaskItem?>(null);
+            }
+
+            TaskItem current = _tasks[index];
+            TaskItem updated = current with
+            {
+                Title = title.IsPresent ? normalizedTitle! : current.Title,
+                Notes = notes.IsPresent ? normalizedNotes! : current.Notes,
+                Done = done.IsPresent ? done.Value : current.Done,
+            };
+            _tasks[index] = updated;
+            return Task.FromResult<TaskItem?>(updated);
         }
     }
 

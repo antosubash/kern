@@ -1,3 +1,4 @@
+using Kern.Core;
 using Kern.Data.Testing;
 using Kern.Playground.Data;
 using Kern.Playground.Models;
@@ -150,6 +151,51 @@ public sealed class TaskRepositoryContractTests
 
         bool missingToggled = await repository.ToggleAsync(999999, cancellationToken);
         Assert.False(missingToggled);
+
+        TaskItem? patchedDone = await repository.PatchAsync(
+            first.Id,
+            Sometimes<string>.None,
+            Sometimes<string?>.None,
+            Sometimes.Of(true),
+            cancellationToken);
+        Assert.NotNull(patchedDone);
+        Assert.Equal("Write contract tests", patchedDone.Title);
+        Assert.Equal("Verify both drivers", patchedDone.Notes);
+        Assert.True(patchedDone.Done);
+
+        TaskItem? patchedTitleAndClearNotes = await repository.PatchAsync(
+            first.Id,
+            Sometimes.Of("  Patched contract title  "),
+            new Sometimes<string?>(null),
+            Sometimes<bool>.None,
+            cancellationToken);
+        Assert.NotNull(patchedTitleAndClearNotes);
+        Assert.Equal("Patched contract title", patchedTitleAndClearNotes.Title);
+        Assert.Equal(string.Empty, patchedTitleAndClearNotes.Notes);
+        Assert.True(patchedTitleAndClearNotes.Done);
+
+        TaskItem? missingPatched = await repository.PatchAsync(
+            999999,
+            Sometimes<string>.None,
+            Sometimes<string?>.None,
+            Sometimes.Of(true),
+            cancellationToken);
+        Assert.Null(missingPatched);
+
+        await Assert.ThrowsAnyAsync<ArgumentException>(
+            () => repository.PatchAsync(
+                first.Id,
+                Sometimes.Of("   "),
+                Sometimes<string?>.None,
+                Sometimes<bool>.None,
+                cancellationToken));
+        await Assert.ThrowsAnyAsync<ArgumentException>(
+            () => repository.PatchAsync(
+                first.Id,
+                new Sometimes<string>(null!),
+                Sometimes<string?>.None,
+                Sometimes<bool>.None,
+                cancellationToken));
 
         await Assert.ThrowsAnyAsync<ArgumentException>(
             () => repository.AddAsync(string.Empty, "notes", cancellationToken));

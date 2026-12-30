@@ -1,5 +1,5 @@
 using System.Net;
-using System.Text.RegularExpressions;
+using System.Text;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,28 +55,11 @@ public sealed class RazorMailTemplateRenderer : IKernMailTemplateRenderer
 }
 
 /// <summary>
-/// Derives a readable plain-text fallback body from rendered HTML when no explicit text body is supplied.
+/// Single-pass HTML-to-plain-text converter that derives a readable plain-text fallback
+/// from rendered Razor HTML without regex backtracking or intermediate string splits.
 /// </summary>
-public static partial class HtmlToPlainTextConverter
+public static class HtmlToPlainTextConverter
 {
-    [GeneratedRegex(@"<(script|style)\b[^>]*>.*?</\1>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant)]
-    private static partial Regex ScriptAndStylePattern();
-
-    [GeneratedRegex(@"<br\s*/?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex LineBreakPattern();
-
-    [GeneratedRegex(@"</?(p|div|tr|li|h[1-6]|blockquote|hr)\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex BlockTagPattern();
-
-    [GeneratedRegex(@"<[^>]+>", RegexOptions.CultureInvariant)]
-    private static partial Regex RemainingTagsPattern();
-
-    [GeneratedRegex(@"[ \t]+", RegexOptions.CultureInvariant)]
-    private static partial Regex HorizontalWhitespacePattern();
-
-    [GeneratedRegex(@"\n{3,}", RegexOptions.CultureInvariant)]
-    private static partial Regex ExcessNewlinesPattern();
-
     public static string Convert(string html)
     {
         if (string.IsNullOrWhiteSpace(html))
@@ -84,21 +67,236 @@ public static partial class HtmlToPlainTextConverter
             return string.Empty;
         }
 
-        string text = ScriptAndStylePattern().Replace(html, string.Empty);
-        text = LineBreakPattern().Replace(text, "\n");
-        text = BlockTagPattern().Replace(text, "\n");
-        text = RemainingTagsPattern().Replace(text, string.Empty);
-        text = WebUtility.HtmlDecode(text);
-        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        ReadOnlySpan<char> span = html.AsSpan();
+        StringBuilder output = new(Math.Min(html.Length, 4096));
 
-        string[] lines = text.Split('\n');
-        for (int i = 0; i < lines.Length; i++)
+        bool pendingSpace = false;
+        int consecutiveNewlines = 0;
+        int i = 0;
+
+        while (i < span.Length)
         {
-            lines[i] = HorizontalWhitespacePattern().Replace(lines[i], " ").Trim();
+            if (span[i] == '<')
+            {
+                if (TrySkipComment(span, ref i))
+                {
+                    continue;
+                }
+
+                int tagStart = i + 1;
+                int tagEnd = FindTagEnd(span, tagStart);
+                if (tagEnd < 0)
+                {
+                    break;
+                }
+
+                ReadOnlySpan<char> tagContent = span[tagStart..tagEnd];
+                ReadOnlySpan<char> tagName = ExtractTagName(tagContent, out bool isClosing);
+
+                if (!isClosing && (tagName.Equals("script", StringComparison.OrdinalIgnoreCase)
+                    || tagName.Equals("style", StringComparison.OrdinalIgnoreCase)))
+                {
+                    i = SkipRawElement(span, tagEnd + 1, tagName);
+                    continue;
+                }
+
+                if (IsLineBreakOrBlockTag(tagName))
+                {
+                    EmitNewline(output, ref pendingSpace, ref consecutiveNewlines);
+                }
+
+                i = tagEnd + 1;
+                continue;
+            }
+
+            int textStart = i;
+            bool hasEntity = false;
+            while (i < span.Length && span[i] != '<')
+            {
+                if (span[i] == '&')
+                {
+                    hasEntity = true;
+                }
+
+                i++;
+            }
+
+            ReadOnlySpan<char> chunk = span[textStart..i];
+            if (hasEntity)
+            {
+                string decoded = WebUtility.HtmlDecode(chunk.ToString());
+                AppendNormalizedText(decoded.AsSpan(), output, ref pendingSpace, ref consecutiveNewlines);
+            }
+            else
+            {
+                AppendNormalizedText(chunk, output, ref pendingSpace, ref consecutiveNewlines);
+            }
         }
 
-        string normalized = string.Join('\n', lines);
-        normalized = ExcessNewlinesPattern().Replace(normalized, "\n\n").Trim();
-        return normalized;
+        while (output.Length > 0 && (output[^1] == '\n' || output[^1] == ' '))
+        {
+            output.Length--;
+        }
+
+        return output.ToString();
+    }
+
+    private static bool TrySkipComment(ReadOnlySpan<char> span, ref int index)
+    {
+        if (index + 3 < span.Length && span.Slice(index, 4).Equals("<!--", StringComparison.Ordinal))
+        {
+            int end = span[(index + 4)..].IndexOf("-->", StringComparison.Ordinal);
+            index = end < 0 ? span.Length : index + 4 + end + 3;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int FindTagEnd(ReadOnlySpan<char> span, int start)
+    {
+        char quote = '\0';
+        for (int i = start; i < span.Length; i++)
+        {
+            char ch = span[i];
+            if (quote != '\0')
+            {
+                if (ch == quote)
+                {
+                    quote = '\0';
+                }
+            }
+            else if (ch is '"' or '\'')
+            {
+                quote = ch;
+            }
+            else if (ch == '>')
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static ReadOnlySpan<char> ExtractTagName(ReadOnlySpan<char> tagContent, out bool isClosing)
+    {
+        int i = 0;
+        while (i < tagContent.Length && char.IsWhiteSpace(tagContent[i]))
+        {
+            i++;
+        }
+
+        isClosing = i < tagContent.Length && tagContent[i] == '/';
+        if (isClosing)
+        {
+            i++;
+        }
+
+        int nameStart = i;
+        while (i < tagContent.Length && !char.IsWhiteSpace(tagContent[i]) && tagContent[i] != '/')
+        {
+            i++;
+        }
+
+        return tagContent[nameStart..i];
+    }
+
+    private static int SkipRawElement(ReadOnlySpan<char> span, int start, ReadOnlySpan<char> tagName)
+    {
+        int i = start;
+        while (i < span.Length)
+        {
+            int lt = span[i..].IndexOf('<');
+            if (lt < 0)
+            {
+                return span.Length;
+            }
+
+            i += lt;
+            if (i + 2 + tagName.Length <= span.Length
+                && span[i + 1] == '/'
+                && span.Slice(i + 2, tagName.Length).Equals(tagName, StringComparison.OrdinalIgnoreCase))
+            {
+                int afterName = i + 2 + tagName.Length;
+                if (afterName < span.Length && (span[afterName] == '>' || char.IsWhiteSpace(span[afterName])))
+                {
+                    int closeGt = span[afterName..].IndexOf('>');
+                    return closeGt < 0 ? span.Length : afterName + closeGt + 1;
+                }
+            }
+
+            i++;
+        }
+
+        return span.Length;
+    }
+
+    private static bool IsLineBreakOrBlockTag(ReadOnlySpan<char> tagName)
+    {
+        if (tagName.Length == 0)
+        {
+            return false;
+        }
+
+        return tagName.Equals("br", StringComparison.OrdinalIgnoreCase)
+            || tagName.Equals("p", StringComparison.OrdinalIgnoreCase)
+            || tagName.Equals("div", StringComparison.OrdinalIgnoreCase)
+            || tagName.Equals("tr", StringComparison.OrdinalIgnoreCase)
+            || tagName.Equals("li", StringComparison.OrdinalIgnoreCase)
+            || tagName.Equals("blockquote", StringComparison.OrdinalIgnoreCase)
+            || tagName.Equals("hr", StringComparison.OrdinalIgnoreCase)
+            || (tagName.Length == 2
+                && (tagName[0] == 'h' || tagName[0] == 'H')
+                && tagName[1] is >= '1' and <= '6');
+    }
+
+    private static void EmitNewline(StringBuilder output, ref bool pendingSpace, ref int consecutiveNewlines)
+    {
+        pendingSpace = false;
+        if (output.Length == 0 || consecutiveNewlines >= 2)
+        {
+            return;
+        }
+
+        output.Append('\n');
+        consecutiveNewlines++;
+    }
+
+    private static void AppendNormalizedText(
+        ReadOnlySpan<char> text,
+        StringBuilder output,
+        ref bool pendingSpace,
+        ref int consecutiveNewlines)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            char ch = text[i];
+            if (ch is '\r' or '\n')
+            {
+                if (output.Length > 0 && consecutiveNewlines == 0)
+                {
+                    pendingSpace = true;
+                }
+            }
+            else if (ch is ' ' or '\t')
+            {
+                if (output.Length > 0 && consecutiveNewlines == 0)
+                {
+                    pendingSpace = true;
+                }
+            }
+            else
+            {
+                if (pendingSpace)
+                {
+                    output.Append(' ');
+                    pendingSpace = false;
+                }
+
+                output.Append(ch);
+                consecutiveNewlines = 0;
+            }
+        }
     }
 }

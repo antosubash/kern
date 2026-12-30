@@ -21,6 +21,7 @@ public static class KernMailExtensions
         services.AddSingleton(options);
         services.AddSingleton<IKernMailTemplateRenderer, RazorMailTemplateRenderer>();
         services.AddScoped<IKernMailer, KernMailer>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.MailOutboxHandler>());
 
         if (options.TransportFactory is not null)
         {

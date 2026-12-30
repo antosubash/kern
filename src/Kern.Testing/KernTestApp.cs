@@ -327,7 +327,7 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
             {
                 IKernMailTemplateRenderer inner = CreateFromDescriptor<IKernMailTemplateRenderer>(sp, existingRenderer);
                 ScopedMailCapture capture = sp.GetRequiredService<ScopedMailCapture>();
-                return new RecordingMailTemplateRenderer(inner, capture);
+                return new RecordingMailTemplateRenderer(inner, _mailState, capture);
             });
         }
 

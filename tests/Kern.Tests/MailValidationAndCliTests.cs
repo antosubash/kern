@@ -140,6 +140,18 @@ public sealed class MailValidationAndCliTests
     public async Task Mailer_QueuedTemplateDispatch_DeliversViaKernJobsAndEmitsRedactedTelemetry()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
+        using ActivitySource testRootSource = new("Kern.Tests.MailTelemetry");
+        using ActivityListener testRootListener = new()
+        {
+            ShouldListenTo = source => ReferenceEquals(source, testRootSource),
+            Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(testRootListener);
+
+        using Activity? testRoot = testRootSource.StartActivity("mail-telemetry-test");
+        Assert.NotNull(testRoot);
+        ActivityTraceId traceId = testRoot.TraceId;
+
         ConcurrentBag<Activity> activities = [];
         ConcurrentBag<(string Instrument, KeyValuePair<string, object?>[] Tags)> measurements = [];
 
@@ -147,7 +159,13 @@ public sealed class MailValidationAndCliTests
         {
             ShouldListenTo = static source => source.Name == KernDiagnostics.MailName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == traceId)
+                {
+                    activities.Add(activity);
+                }
+            },
         };
         ActivitySource.AddActivityListener(activityListener);
 

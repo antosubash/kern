@@ -1,8 +1,4 @@
-using Kern.Jobs;
 using Kern.Jobs.Workflows;
-using Kern.Mail;
-using Kern.Playground.Components.Mail;
-using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
@@ -39,31 +35,10 @@ public static class TaskRoutes
             "/tasks",
             static async (
                 CreateTaskRequest request,
-                ITaskRepository repository,
-                HybridCache cache,
-                IKernQueue queue,
-                IKernMailer mailer,
-                IKernBroadcaster broadcaster,
+                ITaskOutboxWriter taskWriter,
                 CancellationToken cancellationToken) =>
             {
-                TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
-                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
-                _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
-                string safeTitle = task.Title.Replace('\r', ' ').Replace('\n', ' ');
-                _ = await mailer.SendTemplateAsync<TaskCreatedEmail>(
-                    new KernMailTemplateMessage
-                    {
-                        To = [new KernMailAddress("tasks@kern.playground.local", "Playground Team")],
-                        Subject = $"New task created: {safeTitle}",
-                    },
-                    new Dictionary<string, object?>
-                    {
-                        ["TaskId"] = task.Id,
-                        ["TaskTitle"] = task.Title,
-                        ["Notes"] = task.Notes,
-                    },
-                    cancellationToken: cancellationToken);
-                await broadcaster.InvalidateAsync("tasks", cancellationToken);
+                TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .WithName("api.tasks.store");

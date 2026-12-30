@@ -90,6 +90,7 @@ internal sealed class FakeMailState
     private readonly Lock _gate = new();
     private readonly List<SentMailRecord> _messages = [];
     private readonly Dictionary<string, int> _pendingQueuedFingerprints = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Type> _renderedTemplateHashes = new(StringComparer.Ordinal);
     private readonly AsyncLocal<int> _suppressTransportDepth = new();
     private InMemoryMailTransport? _transport;
 
@@ -106,6 +107,33 @@ internal sealed class FakeMailState
         lock (_gate)
         {
             _transport = transport;
+        }
+    }
+
+    public void RegisterRenderedTemplate(string html, Type templateType)
+    {
+        if (string.IsNullOrEmpty(html))
+        {
+            return;
+        }
+
+        string hash = ComputeHtmlHash(html);
+        lock (_gate)
+        {
+            _renderedTemplateHashes[hash] = templateType;
+        }
+    }
+
+    public Type? TryResolveTemplateType(string? html)
+    {
+        if (string.IsNullOrEmpty(html))
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            return TryResolveTemplateTypeUnsafe(html);
         }
     }
 
@@ -160,7 +188,7 @@ internal sealed class FakeMailState
                 return;
             }
 
-            _messages.Add(new SentMailRecord(message, TemplateType: null, Queued: true, recordedAtUtc));
+            _messages.Add(new SentMailRecord(message, TryResolveTemplateTypeUnsafe(message.HtmlBody), Queued: true, recordedAtUtc));
         }
     }
 
@@ -171,10 +199,22 @@ internal sealed class FakeMailState
         {
             _messages.Clear();
             _pendingQueuedFingerprints.Clear();
+            _renderedTemplateHashes.Clear();
             transport = _transport;
         }
 
         transport?.Clear();
+    }
+
+    private Type? TryResolveTemplateTypeUnsafe(string? html)
+    {
+        if (string.IsNullOrEmpty(html))
+        {
+            return null;
+        }
+
+        string hash = ComputeHtmlHash(html);
+        return _renderedTemplateHashes.TryGetValue(hash, out Type? templateType) ? templateType : null;
     }
 
     private sealed class SuppressionScope(FakeMailState owner) : IDisposable
@@ -188,6 +228,12 @@ internal sealed class FakeMailState
                 owner._suppressTransportDepth.Value = Math.Max(0, owner._suppressTransportDepth.Value - 1);
             }
         }
+    }
+
+    private static string ComputeHtmlHash(string html)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(html));
+        return Convert.ToHexStringLower(hash);
     }
 
     private static string ComputeFingerprint(KernMailMessage message)
@@ -222,6 +268,7 @@ internal sealed class ScopedMailCapture
 
 internal sealed class RecordingMailTemplateRenderer(
     IKernMailTemplateRenderer inner,
+    FakeMailState state,
     ScopedMailCapture capture) : IKernMailTemplateRenderer
 {
     public async Task<string> RenderAsync<TComponent>(
@@ -230,6 +277,7 @@ internal sealed class RecordingMailTemplateRenderer(
         where TComponent : IComponent
     {
         string html = await inner.RenderAsync<TComponent>(parameters, cancellationToken);
+        state.RegisterRenderedTemplate(html, typeof(TComponent));
         capture.LastTemplateType = typeof(TComponent);
         capture.LastHtmlBody = html;
         return html;
@@ -250,7 +298,7 @@ internal sealed class RecordingKernMailer(
     {
         QueueEnqueueResult result = await inner.SendAsync(message, dispatchOptions, cancellationToken);
         KernMailMessage normalized = KernMailValidator.ValidateAndNormalizeMessage(message, options);
-        state.Record(normalized, templateType: null, queued: true, timeProvider.GetUtcNow());
+        state.Record(normalized, state.TryResolveTemplateType(normalized.HtmlBody), queued: true, timeProvider.GetUtcNow());
         return result;
     }
 
@@ -275,7 +323,7 @@ internal sealed class RecordingKernMailer(
         using IDisposable _ = state.SuppressTransportRecording();
         MailSendResult result = await inner.SendNowAsync(message, cancellationToken);
         KernMailMessage normalized = KernMailValidator.ValidateAndNormalizeMessage(message, options);
-        state.Record(normalized, templateType: null, queued: false, timeProvider.GetUtcNow());
+        state.Record(normalized, state.TryResolveTemplateType(normalized.HtmlBody), queued: false, timeProvider.GetUtcNow());
         return result;
     }
 

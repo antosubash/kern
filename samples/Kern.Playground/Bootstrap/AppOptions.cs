@@ -8,6 +8,7 @@ using Kern.Core;
 using Kern.Core.UI;
 using Kern.Data;
 using Kern.Data.Locks;
+using Kern.Data.Outbox;
 using Kern.Inertia;
 using Kern.Jobs;
 using Kern.Mail;
@@ -52,10 +53,12 @@ public static class AppOptions
                 if (usePostgres)
                 {
                     services.AddScoped<ITaskRepository, PostgresTaskRepository>();
+                    services.AddScoped<ITaskOutboxWriter, PostgresTaskOutboxWriter>();
                 }
                 else
                 {
                     services.AddSingleton<ITaskRepository, InMemoryTaskRepository>();
+                    services.AddScoped<ITaskOutboxWriter, InMemoryTaskOutboxWriter>();
                 }
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
@@ -70,6 +73,14 @@ public static class AppOptions
             options.Packages.Add(new KernPostgresPackage<PlaygroundDbContext>(
                 postgres => postgres.ConnectionString = databaseUrl!));
         }
+
+        options.Packages.Add(new KernOutboxPackage(outbox =>
+        {
+            if (usePostgres)
+            {
+                outbox.PostgresConnectionString = databaseUrl;
+            }
+        }));
 
         options.Packages.Add(new KernObservabilityPackage(static otel =>
         {

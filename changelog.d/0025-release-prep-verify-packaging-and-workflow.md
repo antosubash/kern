@@ -1,0 +1,2 @@
+- Add `<PackageDescription>` to `Kern.Verify`, include it in `scripts/release-dry-run.sh` (all 13 packages), and sync `README.md`, `docs/kern/cli.md`, and scaffold tests for `Kern.Verify` and `kern verify`.
+- Add tag-triggered `.github/workflows/release.yml` workflow verifying tag/`VersionPrefix` parity, running full CI and release dry-run checks, publishing packages to NuGet.org (`NUGET_API_KEY`), and creating the GitHub Release from assembled `changelog.d/` notes.

@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <PackageDescription>Deterministic verification framework for Kern .NET 11 monoliths: built-in framework verifiers, fail-closed endpoint auth/role matrix, declarative verify.json specs, and headless Playwright UI checks.</PackageDescription>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />

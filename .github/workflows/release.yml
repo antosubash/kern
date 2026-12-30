@@ -1,0 +1,131 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify, pack, publish, and release
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: kern
+          POSTGRES_PASSWORD: kern
+          POSTGRES_DB: kern
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kern"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      KERN_TEST_POSTGRES_URL: Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate tag matches Directory.Build.props VersionPrefix
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          prop_version="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+          if [[ -z "$prop_version" ]]; then
+            echo "ERROR: Could not read <VersionPrefix> from Directory.Build.props." >&2
+            exit 1
+          fi
+          if [[ "$tag_version" != "$prop_version" ]]; then
+            echo "ERROR: Tag version '$tag_version' does not match Directory.Build.props VersionPrefix '$prop_version'." >&2
+            exit 1
+          fi
+          echo "OK: tag '$GITHUB_REF_NAME' matches VersionPrefix '$prop_version'."
+
+      - name: Check 600-line file cap
+        run: bash scripts/check-file-lines.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: samples/Kern.Playground/package-lock.json
+
+      - name: Frontend checks and build
+        working-directory: samples/Kern.Playground
+        run: |
+          npm ci
+          npm run types:check
+          npm run check
+          npm run build
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.101
+
+      - name: Restore NuGet packages
+        run: dotnet restore Kern.slnx
+
+      - name: Build solution (warnings as errors)
+        run: dotnet build Kern.slnx --no-restore -warnaserror
+
+      - name: Verify C# formatting
+        run: dotnet format Kern.slnx --no-restore --verify-no-changes
+
+      - name: Run test suite
+        run: dotnet test --solution Kern.slnx --no-build
+
+      - name: Release dry-run (changelog, pack all packages, scaffold smoke apps)
+        run: bash scripts/release-dry-run.sh
+
+      - name: Pack all 13 Kern.* packages
+        shell: bash
+        run: |
+          mkdir -p ./artifacts/nupkgs
+          dotnet pack Kern.slnx -c Release --no-restore -o ./artifacts/nupkgs -warnaserror
+          count="$(find ./artifacts/nupkgs -maxdepth 1 -type f -name 'Kern.*.nupkg' | wc -l | tr -d '[:space:]')"
+          if [[ "$count" != "13" ]]; then
+            echo "ERROR: Expected 13 Kern.*.nupkg files, found $count." >&2
+            ls -la ./artifacts/nupkgs >&2
+            exit 1
+          fi
+          echo "OK: packed $count packages."
+
+      - name: Assemble release notes
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          bash scripts/assemble-changelog.sh --version "$tag_version" > ./artifacts/release-notes.md
+
+      - name: Push packages to NuGet.org
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [[ -z "$NUGET_API_KEY" ]]; then
+            echo "ERROR: NUGET_API_KEY secret is not configured." >&2
+            exit 1
+          fi
+          dotnet nuget push "./artifacts/nupkgs/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ./artifacts/nupkgs/*.nupkg \
+            --title "Kern $GITHUB_REF_NAME" \
+            --notes-file ./artifacts/release-notes.md

@@ -4,16 +4,16 @@
 
 ## Project Setup
 
-Reference `Kern.Generators` as an analyzer so it runs during compilation without adding a runtime dependency:
+Install `Kern.Inertia` and `Kern.Generators` from NuGet (`Kern.Generators` packs under `analyzers/dotnet/cs/` so it runs at compile time without adding a runtime dependency):
 
 ```xml
 <ItemGroup>
-  <ProjectReference Include="..\..\src\Kern.Inertia\Kern.Inertia.csproj" />
-  <ProjectReference Include="..\..\src\Kern.Generators\Kern.Generators.csproj"
-                    OutputItemType="Analyzer"
-                    ReferenceOutputAssembly="false" />
+  <PackageReference Include="Kern.Inertia" Version="..." />
+  <PackageReference Include="Kern.Generators" Version="..." PrivateAssets="all" />
 </ItemGroup>
 ```
+
+When referencing `Kern.Generators` directly from source inside the Kern repository via `<ProjectReference>`, add `OutputItemType="Analyzer" ReferenceOutputAssembly="false"`.
 
 `Kern.Generators` targets `netstandard2.0` with `<IsRoslynComponent>true</IsRoslynComponent>`, `<EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>`, and `<IncludeBuildOutput>false</IncludeBuildOutput>`.
 

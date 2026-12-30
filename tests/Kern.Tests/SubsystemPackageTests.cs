@@ -223,4 +223,29 @@ public sealed class SubsystemPackageTests
 
         await app.StopAsync(cancellationToken);
     }
+
+    [Fact]
+    public async Task KernAIPackage_ParameterlessConstructorUsesDefaults()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        KernOptions options = new()
+        {
+            EnableStaticAssets = false,
+            ConfigureBuilder = static builder => builder.WebHost.UseTestServer(),
+        };
+        options.Packages.Add(new KernAIPackage());
+
+        IReadOnlyList<IKernCommand> commands = KernApp.GetAllCommands(options);
+        Assert.Contains(commands, static c => c.Name == "ai:agents");
+        Assert.Contains(commands, static c => c.Name == "ai:tools");
+        Assert.Contains(commands, static c => c.Name == "ai:sessions");
+
+        await using WebApplication app = KernApp.Build([], options);
+        await app.StartAsync(cancellationToken);
+
+        Assert.IsType<InMemoryAgentSessionStore>(app.Services.GetRequiredService<IAgentSessionStore>());
+        Assert.Empty(app.Services.GetRequiredService<IKernAgentRegistry>().RegisteredAgents);
+
+        await app.StopAsync(cancellationToken);
+    }
 }

@@ -11,6 +11,7 @@ internal static class InertiaTemplates
         {
             [$"{appName}.slnx"] = Slnx(appName),
             [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion),
+            ["Properties/launchSettings.json"] = SsrTemplates.LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace),
             ["Models/HomeProps.cs"] = HomePropsCs(rootNamespace),
@@ -54,7 +55,7 @@ internal static class InertiaTemplates
           <ItemGroup>
             <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
             <PackageReference Include="Kern.Inertia" Version="{{packageVersion}}" />
-            <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+            <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" />
           </ItemGroup>
 
         </Project>

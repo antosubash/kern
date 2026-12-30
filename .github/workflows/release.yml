@@ -142,7 +142,7 @@ jobs:
       - name: Release dry-run (changelog, version rules, pack all packages, scaffold smoke apps)
         run: bash scripts/release-dry-run.sh
 
-      - name: Pack all 13 Kern.* packages
+      - name: Pack all 14 Kern.* packages
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -150,8 +150,8 @@ jobs:
           mkdir -p ./artifacts/nupkgs
           dotnet pack Kern.slnx -c Release --no-restore -o ./artifacts/nupkgs -warnaserror
           count="$(find ./artifacts/nupkgs -maxdepth 1 -type f -name "Kern.*.${RELEASE_VERSION}.nupkg" | wc -l | tr -d '[:space:]')"
-          if [[ "$count" != "13" ]]; then
-            echo "ERROR: Expected 13 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
+          if [[ "$count" != "14" ]]; then
+            echo "ERROR: Expected 14 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
             ls -la ./artifacts/nupkgs >&2
             exit 1
           fi

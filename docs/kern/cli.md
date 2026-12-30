@@ -2,7 +2,13 @@
 
 `Kern.Cli` is packaged as the `kern` global `dotnet tool` (`PackAsTool=true`, `ToolCommandName=kern`). It uses `Spectre.Console` and `Spectre.Console.Cli` with strict parsing and zero global state.
 
-From inside this repository you can invoke it without installing globally:
+Install globally from NuGet.org:
+
+```bash
+dotnet tool install --global Kern.Cli
+```
+
+From inside this repository you can also invoke it without installing globally:
 
 ```bash
 dotnet run --project src/Kern.Cli -- <command> [options]

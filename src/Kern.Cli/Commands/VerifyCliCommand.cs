@@ -250,7 +250,12 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
                 ? appResult.StandardError
                 : appResult.StandardOutput;
 
-            if (settings.JsonOutput && TryParseJsonElement(appResult.StandardOutput, out JsonElement parsed))
+            bool missingVerifyCommand = appExitCode != 0 && IsVerifyCommandMissing(appRawOutput);
+            if (missingVerifyCommand)
+            {
+                appRawOutput = _missingVerifyCommandGuidance;
+            }
+            else if (settings.JsonOutput && TryParseJsonElement(appResult.StandardOutput, out JsonElement parsed))
             {
                 appReportJson = parsed;
             }
@@ -286,7 +291,17 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
             RenderStaticTable(staticChecks);
         }
 
-        if (!string.IsNullOrWhiteSpace(appRawOutput))
+        if (string.Equals(appRawOutput, _missingVerifyCommandGuidance, StringComparison.Ordinal))
+        {
+            Panel panel = new(Markup.Escape(_missingVerifyCommandGuidance))
+            {
+                Header = new PanelHeader("Kern.Verify Not Installed"),
+                Border = BoxBorder.Rounded,
+                BorderStyle = new Style(Color.Yellow),
+            };
+            _console.Write(panel);
+        }
+        else if (!string.IsNullOrWhiteSpace(appRawOutput))
         {
             await _console.Profile.Out.Writer.WriteLineAsync(
                 appRawOutput.TrimEnd().AsMemory(),
@@ -295,6 +310,23 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
 
         return allPassed ? 0 : (appExitCode == 2 ? 2 : 1);
     }
+
+    private const string _missingVerifyCommandGuidance =
+        """
+        This application does not have Kern.Verify registered.
+        Install Kern.Verify and register KernVerifyPackage in Bootstrap/AppOptions.cs:
+
+          dotnet add package Kern.Verify
+          options.Packages.Add(new KernVerifyPackage());
+
+        Or run static build, format, and frontend checks only with:
+
+          kern verify --static-only
+        """;
+
+    private static bool IsVerifyCommandMissing(string? output) =>
+        !string.IsNullOrWhiteSpace(output) &&
+        output.Contains("Command 'verify' is not defined", StringComparison.OrdinalIgnoreCase);
 
     private async Task<bool> RunStaticChecksAsync(
         string projectPath,

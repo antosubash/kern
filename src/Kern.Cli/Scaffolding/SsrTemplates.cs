@@ -11,6 +11,7 @@ internal static class SsrTemplates
         {
             [$"{appName}.slnx"] = Slnx(appName),
             [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion),
+            ["Properties/launchSettings.json"] = LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
@@ -23,6 +24,24 @@ internal static class SsrTemplates
             ["CLAUDE.md"] = "@AGENTS.md\n",
         };
     }
+
+    internal static string LaunchSettingsJson() =>
+        """
+        {
+          "$schema": "https://json.schemastore.org/launchsettings.json",
+          "profiles": {
+            "http": {
+              "commandName": "Project",
+              "dotnetRunMessages": true,
+              "launchBrowser": false,
+              "applicationUrl": "http://localhost:5178",
+              "environmentVariables": {
+                "ASPNETCORE_ENVIRONMENT": "Development"
+              }
+            }
+          }
+        }
+        """;
 
     private static string Slnx(string appName) =>
         $$"""

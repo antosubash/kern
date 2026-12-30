@@ -100,6 +100,53 @@ public sealed class VerifyCliCommandTests : IDisposable
         Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
     }
 
+    [Fact]
+    public async Task KernVerifyShowsActionableGuidanceWhenAppDoesNotInstallKernVerify()
+    {
+        FakeProcessRunner runner = new(static (_, args, _) =>
+            args.Contains("verify")
+                ? new ProcessCommandResult(1, "Command 'verify' is not defined.\nRun list to see available commands.", string.Empty)
+                : new ProcessCommandResult(0, "ok", string.Empty));
+
+        TestConsole console = new();
+        int exitCode = await KernCliApp.RunAsync(
+            ["verify", "--project", _csprojPath],
+            console,
+            TimeProvider.System,
+            runner,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("Kern.Verify Not Installed", console.Output, StringComparison.Ordinal);
+        Assert.Contains("dotnet add package Kern.Verify", console.Output, StringComparison.Ordinal);
+        Assert.Contains("kern verify --static-only", console.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task KernVerifyJsonReportIncludesActionableGuidanceWhenAppDoesNotInstallKernVerify()
+    {
+        FakeProcessRunner runner = new(static (_, args, _) =>
+            args.Contains("verify")
+                ? new ProcessCommandResult(1, "Command 'verify' is not defined.", string.Empty)
+                : new ProcessCommandResult(0, "ok", string.Empty));
+
+        TestConsole console = new();
+        int exitCode = await KernCliApp.RunAsync(
+            ["verify", "--project", _csprojPath, "--json"],
+            console,
+            TimeProvider.System,
+            runner,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        using JsonDocument doc = JsonDocument.Parse(console.Output);
+        Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
+        string? appOutput = doc.RootElement.GetProperty("appOutput").GetString();
+        Assert.NotNull(appOutput);
+        Assert.Contains("dotnet add package Kern.Verify", appOutput, StringComparison.Ordinal);
+        Assert.Contains("kern verify --static-only", appOutput, StringComparison.Ordinal);
+    }
+
     private sealed class FakeProcessRunner : IProcessCommandRunner
     {
         private readonly Func<string, IReadOnlyList<string>, string, ProcessCommandResult> _handler;

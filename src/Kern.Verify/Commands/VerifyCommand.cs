@@ -14,9 +14,11 @@ public sealed class VerifyCommand : IKernCommand
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        bool wantsJson = context.Arguments.Any(static a => string.Equals(a, "--json", StringComparison.Ordinal));
+
         if (!TryParseArguments(context.Arguments, out ParsedVerifyArgs parsed, out string? error))
         {
-            WriteError(context.Console, error!);
+            WriteError(context.Console, error!, wantsJson);
             return 2;
         }
 
@@ -31,7 +33,8 @@ public sealed class VerifyCommand : IKernCommand
         {
             WriteError(
                 context.Console,
-                "KernVerifyPackage is not installed. Register 'options.Packages.Add(new KernVerifyPackage(...))' in Bootstrap/AppOptions.cs.");
+                "KernVerifyPackage is not installed. Register 'options.Packages.Add(new KernVerifyPackage(...))' in Bootstrap/AppOptions.cs.",
+                parsed.JsonOutput);
             return 2;
         }
 
@@ -68,6 +71,7 @@ public sealed class VerifyCommand : IKernCommand
                 runOptions,
                 context.App.Services,
                 transportOverride: null,
+                hostApp: context.App,
                 cancellationToken);
 
             if (parsed.JsonOutput)
@@ -83,7 +87,7 @@ public sealed class VerifyCommand : IKernCommand
         }
         catch (VerifyFilterException filterEx)
         {
-            WriteError(context.Console, filterEx.Message);
+            WriteError(context.Console, filterEx.Message, parsed.JsonOutput);
             return 2;
         }
     }
@@ -139,7 +143,10 @@ public sealed class VerifyCommand : IKernCommand
 
                 case "--category":
                 case "-c":
-                    if (index + 1 >= args.Count || !Enum.TryParse(args[index + 1], ignoreCase: true, out VerifyCategory parsedCategory))
+                    if (index + 1 >= args.Count
+                        || int.TryParse(args[index + 1], out _)
+                        || !Enum.TryParse(args[index + 1], ignoreCase: true, out VerifyCategory parsedCategory)
+                        || !Enum.IsDefined(parsedCategory))
                     {
                         string valid = string.Join(", ", Enum.GetNames<VerifyCategory>());
                         parsed = default;
@@ -192,8 +199,20 @@ public sealed class VerifyCommand : IKernCommand
         console.MarkupLine("  [green]-h, --help[/]               Show this help message");
     }
 
-    private static void WriteError(IAnsiConsole console, string message)
+    private static void WriteError(IAnsiConsole console, string message, bool jsonOutput)
     {
+        if (jsonOutput)
+        {
+            string json = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                schemaVersion = KernVerifyRunner.CurrentSchemaVersion,
+                passed = false,
+                error = message,
+            });
+            console.Profile.Out.Writer.WriteLine(json);
+            return;
+        }
+
         Panel panel = new(new Markup($"[bold red]{Markup.Escape(message)}[/]"))
         {
             Header = new PanelHeader(" Verify Error "),

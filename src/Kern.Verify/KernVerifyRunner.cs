@@ -132,11 +132,20 @@ public sealed class KernVerifyRunner
             && (runOptions.Category is null || verifier.Category == runOptions.Category.Value))];
     }
 
-    public async Task<VerifyReport> RunAsync(
+    public Task<VerifyReport> RunAsync(
         KernOptions appOptions,
         VerifyRunOptions runOptions,
         IServiceProvider? hostServices = null,
         IVerifyHttpTransport? transportOverride = null,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(appOptions, runOptions, hostServices, transportOverride, hostApp: null, cancellationToken);
+
+    public async Task<VerifyReport> RunAsync(
+        KernOptions appOptions,
+        VerifyRunOptions runOptions,
+        IServiceProvider? hostServices,
+        IVerifyHttpTransport? transportOverride,
+        Microsoft.AspNetCore.Builder.WebApplication? hostApp,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(appOptions);
@@ -148,6 +157,7 @@ public sealed class KernVerifyRunner
             appOptions,
             runOptions,
             hostServices,
+            hostApp,
             cancellationToken);
 
         bool ownsTransport = transportOverride is null;
@@ -155,15 +165,15 @@ public sealed class KernVerifyRunner
 
         Browser.EphemeralLoopbackHost? loopbackHost = null;
 
-        async Task<Uri> ResolveBrowserBaseUrlAsync(CancellationToken ct)
+        async Task<(Uri BaseUrl, IServiceProvider Services)> ResolveBrowserTargetAsync(CancellationToken ct)
         {
             if (runOptions.BaseUrl is not null)
             {
-                return runOptions.BaseUrl;
+                return (runOptions.BaseUrl, transport.Services);
             }
 
             loopbackHost ??= await Browser.EphemeralLoopbackHost.StartAsync(appOptions, ct);
-            return loopbackHost.BaseUrl;
+            return (loopbackHost.BaseUrl, loopbackHost.Services);
         }
 
         try
@@ -194,7 +204,7 @@ public sealed class KernVerifyRunner
                     appOptions,
                     runOptions,
                     browserVerifier,
-                    ResolveBrowserBaseUrlAsync,
+                    ResolveBrowserTargetAsync,
                     cancellationToken);
 
                 results.Add(checkReport);
@@ -234,7 +244,7 @@ public sealed class KernVerifyRunner
         KernOptions appOptions,
         VerifyRunOptions runOptions,
         Browser.IBrowserVerifier browserVerifier,
-        Func<CancellationToken, Task<Uri>> resolveBrowserBaseUrlAsync,
+        Func<CancellationToken, Task<(Uri BaseUrl, IServiceProvider Services)>> resolveBrowserTargetAsync,
         CancellationToken cancellationToken)
     {
         long checkStart = _timeProvider.GetTimestamp();
@@ -251,7 +261,7 @@ public sealed class KernVerifyRunner
             _verifyOptions,
             transport.App,
             browserVerifier,
-            resolveBrowserBaseUrlAsync);
+            resolveBrowserTargetAsync);
 
         VerifyOutcome outcome;
         try
@@ -266,11 +276,9 @@ public sealed class KernVerifyRunner
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            List<VerifyEvidenceItem> failureEvidence = [.. context.Evidence.Items];
-            failureEvidence.Add(new VerifyEvidenceItem("exceptionType", ex.GetType().Name));
             outcome = VerifyOutcome.Fail(
                 $"Unhandled exception: {ex.Message}",
-                failureEvidence);
+                [new VerifyEvidenceItem("exceptionType", ex.GetType().Name)]);
         }
 
         double durationMs = Math.Round(_timeProvider.GetElapsedTime(checkStart).TotalMilliseconds, 2);
@@ -296,6 +304,7 @@ public sealed class KernVerifyRunner
         KernOptions appOptions,
         VerifyRunOptions runOptions,
         IServiceProvider? hostServices,
+        Microsoft.AspNetCore.Builder.WebApplication? hostApp,
         CancellationToken cancellationToken)
     {
         if (runOptions.BaseUrl is not null)
@@ -305,7 +314,7 @@ public sealed class KernVerifyRunner
                 throw new InvalidOperationException("Host services are required when running against a live --url target.");
             }
 
-            return new LiveVerifyTransport(hostServices, runOptions.BaseUrl);
+            return new LiveVerifyTransport(hostServices, runOptions.BaseUrl, hostApp);
         }
 
         return await InProcessVerifyTransport.StartAsync(appOptions, cancellationToken);

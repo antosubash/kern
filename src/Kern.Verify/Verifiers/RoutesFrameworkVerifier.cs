@@ -20,7 +20,9 @@ public sealed class RoutesFrameworkVerifier : IKernVerifier
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        IEnumerable<EndpointDataSource> dataSources = context.Services.GetServices<EndpointDataSource>();
+        IEnumerable<EndpointDataSource> dataSources = context.App is IEndpointRouteBuilder routeBuilder
+            ? routeBuilder.DataSources
+            : context.Services.GetServices<EndpointDataSource>();
 
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         List<string> duplicates = [];

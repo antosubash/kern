@@ -121,7 +121,7 @@ public sealed class PlaywrightBrowserVerifier : IBrowserVerifier
         if (request.ExpectNoHorizontalOverflow)
         {
             hasOverflow = await page.EvaluateAsync<bool>(
-                "() => document.documentElement.scrollWidth > window.innerWidth + 1");
+                "() => document.documentElement.scrollWidth > Math.min(window.innerWidth, document.documentElement.clientWidth) + 1");
             if (hasOverflow)
             {
                 failures.Add($"Horizontal overflow detected at {width}x{height} ({request.Viewport}, {request.ColorScheme}).");

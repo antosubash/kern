@@ -45,7 +45,7 @@ public sealed class SpecKernVerifier : IKernVerifier
             if (step.Type.Equals("browser", StringComparison.OrdinalIgnoreCase))
             {
                 (string? browserError, string? skipReason) =
-                    await ExecuteBrowserStepAsync(context, minter, step, index, cancellationToken);
+                    await ExecuteBrowserStepAsync(context, step, index, cancellationToken);
                 if (browserError is not null)
                 {
                     failures.Add(browserError);
@@ -82,12 +82,19 @@ public sealed class SpecKernVerifier : IKernVerifier
             return VerifyOutcome.Skip(skippedReasons[0]);
         }
 
+        if (skippedReasons.Count > 0)
+        {
+            int passedSteps = _spec.Document.Steps.Count - skippedReasons.Count;
+            context.Evidence.Add("skippedSteps", skippedReasons.Count);
+            return VerifyOutcome.Pass(
+                $"{passedSteps} of {_spec.Document.Steps.Count} declarative spec step(s) passed ({skippedReasons.Count} skipped: {skippedReasons[0]}).");
+        }
+
         return VerifyOutcome.Pass($"All {_spec.Document.Steps.Count} declarative spec step(s) passed.");
     }
 
     private static async Task<(string? Error, string? SkipReason)> ExecuteBrowserStepAsync(
         KernVerifyContext context,
-        AuthMatrixSessionMinter minter,
         VerifySpecStep step,
         int stepIndex,
         CancellationToken cancellationToken)
@@ -108,8 +115,10 @@ public sealed class SpecKernVerifier : IKernVerifier
 
             if (!persona.IsAnonymous)
             {
+                (_, IServiceProvider browserServices) = await context.ResolveBrowserTargetAsync(cancellationToken);
+                AuthMatrixSessionMinter browserMinter = new(context.VerifyOptions.AuthMatrix);
                 using HttpRequestMessage probe = new(HttpMethod.Get, step.Path!);
-                await minter.ApplyAuthenticationAsync(context.Services, persona, probe, cancellationToken);
+                await browserMinter.ApplyAuthenticationAsync(browserServices, persona, probe, cancellationToken);
                 if (probe.Headers.TryGetValues("Cookie", out IEnumerable<string>? cookies))
                 {
                     cookieHeader = string.Join("; ", cookies);
@@ -249,7 +258,7 @@ public sealed class SpecKernVerifier : IKernVerifier
             return $"Step[{stepIndex}] ({method} {path}): Response body did not contain '{step.ExpectBodyContains}'.";
         }
 
-        if (isInertia)
+        if (isInertia && statusCode is >= 200 and <= 299)
         {
             string? inertiaError = ValidateInertiaResponse(response, body, step.ExpectInertiaComponent, stepIndex, method, path);
             if (inertiaError is not null)

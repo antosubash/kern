@@ -1,3 +1,4 @@
+using Kern.AI;
 using Kern.Jobs;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Jobs;
@@ -119,6 +120,65 @@ public static class ApiRoutes
             .WithName("api.workflows.show");
 
         routes.MapPost(
+            "/assistant/runs",
+            static async (
+                StartAssistantRunRequest request,
+                IKernWorkflowEngine workflows,
+                CancellationToken cancellationToken) =>
+            {
+                if (string.IsNullOrWhiteSpace(request.Prompt))
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["prompt"] = ["Prompt must not be empty or whitespace."],
+                    });
+                }
+
+                WorkflowStartResult result = await workflows.StartAsync(
+                    new TaskAssistantWorkflow(request.Prompt.Trim()),
+                    options: null,
+                    cancellationToken);
+
+                return Results.Accepted(
+                    $"/api/workflows/{result.RunId}",
+                    new { runId = result.RunId, created = result.Created });
+            })
+            .WithName("api.assistant.runs.store");
+
+        routes.MapPost(
+            "/assistant/approvals/{tokenId}",
+            static async (
+                string tokenId,
+                AgentApprovalBatchDecision decision,
+                IKernWorkflowEngine workflows,
+                CancellationToken cancellationToken) =>
+            {
+                if (decision.Decisions is null || decision.Decisions.Count == 0)
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["decisions"] = ["At least one tool approval decision is required."],
+                    });
+                }
+
+                if (decision.Decisions.Any(static entry => entry is null || string.IsNullOrWhiteSpace(entry.RequestId)))
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["decisions"] = ["Each tool approval decision must include a non-empty requestId."],
+                    });
+                }
+
+                WorkflowTokenResolveResult result = await workflows.ResolveTokenAsync(
+                    tokenId,
+                    decision,
+                    cancellationToken);
+
+                return MapTokenResolveResult(result);
+            })
+            .WithName("api.assistant.approvals.resolve");
+
+        routes.MapPost(
             "/workflows/tokens/{tokenId}",
             static async (
                 string tokenId,
@@ -131,28 +191,33 @@ public static class ApiRoutes
                     decision,
                     cancellationToken);
 
-                if (result.Resolved)
-                {
-                    return Results.Ok(new { resolved = true, runId = result.RunId });
-                }
-
-                if (result.FailureReason?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
-                {
-                    return Results.NotFound(new
-                    {
-                        resolved = false,
-                        runId = result.RunId,
-                        reason = result.FailureReason,
-                    });
-                }
-
-                return Results.Conflict(new
-                {
-                    resolved = false,
-                    runId = result.RunId,
-                    reason = result.FailureReason,
-                });
+                return MapTokenResolveResult(result);
             })
             .WithName("api.workflows.tokens.resolve");
+    }
+
+    private static IResult MapTokenResolveResult(WorkflowTokenResolveResult result)
+    {
+        if (result.Resolved)
+        {
+            return Results.Ok(new { resolved = true, runId = result.RunId });
+        }
+
+        if (result.FailureReason?.Contains("not found", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return Results.NotFound(new
+            {
+                resolved = false,
+                runId = result.RunId,
+                reason = result.FailureReason,
+            });
+        }
+
+        return Results.Conflict(new
+        {
+            resolved = false,
+            runId = result.RunId,
+            reason = result.FailureReason,
+        });
     }
 }

@@ -237,3 +237,17 @@ Keep AI tests deterministic and offline with no real LLM API calls:
 - **`ScriptedChatClient`:** Queue scripted responses, streaming text deltas, tool calls, and `ToolApprovalRequestContent` batches to test agent loops, approval rounds, and replay determinism without network access.
 - **`InMemoryAgentSessionStore`:** Leave `PostgresConnectionString` as `null` for fast unit tests against an in-memory CAS store backed by `TimeProvider` (`FakeTimeProvider`).
 - **PostgreSQL contract tests:** Use `KernPostgresTestDatabase` (one isolated database per test process) with `useClientClock: true` to verify `PostgresAgentSessionStore` schema bootstrap, concurrent CAS conflicts, `ListAsync` metadata isolation, and deletion behavior.
+
+## Reference Example: `Kern.Playground` Task Assistant
+
+`samples/Kern.Playground` wires a complete Inertia React Task Assistant (`playground.task-assistant`) using `WorkflowRun.RunAgentAsync`, SignalR streaming over `/_kern/realtime`, and human-in-the-loop tool approvals:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /assistant` | Renders Inertia component `"Assistant"` (`Resources/js/pages/Assistant.tsx`) with `appName`, `taskCount`, `agentName`, `realtimeHubPath`, `builtInTools`, and `tasks`. |
+| `POST /api/assistant/runs` | Accepts `{ "prompt": string }` (1–500 chars), starts the assistant workflow, and returns `202` with `{ "runId": string, "created": boolean }` (or `400` `ValidationProblemDetails`). |
+| `POST /api/assistant/approvals/{tokenId}` | Accepts `{ "decisions": [{ "requestId": string, "approved": boolean, "reason"?: string }] }` and resolves the waiting workflow token (`200` `{ "resolved": true, "runId": string }`, or `404`/`409` `{ "resolved": false, "runId"?: string, "reason"?: string }`). |
+| `GET /api/workflows/{runId}` | Fallback polling endpoint returning run status (`Pending`, `Running`, `Waiting`, `Completed`, `Failed`, `Cancelled`), steps, and token metadata without raw payloads. |
+
+The assistant subscribes to the `workflows:{runId}` SignalR channel for `"agent.delta"` text chunks and `"agent.approval_required"` batches, and polls `GET /api/workflows/{runId}` every 1500 ms while a run is active. The sidebar displays all 10 built-in descriptors returned by `KernFrameworkTools.DescribeBuiltInTools()` alongside the live playground `tasks` list, while the `playground.task-assistant` agent invokes `kern_list_routes`, `kern_queue_status`, `list_tasks`, and approval-gated `complete_task` (`ApprovalRequiredAIFunction`).
+

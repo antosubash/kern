@@ -35,7 +35,7 @@ Each scaffolded project includes:
 
 - A `<name>.slnx` solution file referencing `<name>.csproj`.
 - NuGet `<PackageReference>` entries matching the installed `kern` CLI version (clean SemVer without build metadata): `Kern.Core` for both templates, plus `Kern.Inertia` and `Kern.Generators` for `inertia`.
-- `Program.cs` wired to `KernApp.RunAsync(args, AppOptions.Create())`, `Routes/WebRoutes.cs`, and `Routes/ApiRoutes.cs` (plus `Models/HomeProps.cs`, `KernInertiaPackage` registration, and `Resources/views/app.html` with `{{title}}`/`{{head}}`/`{{body}}` placeholders for `inertia`).
+- `Program.cs` wired to `KernApp.RunAsync(args, AppOptions.Create())`, `Routes/WebRoutes.cs`, and `Routes/ApiRoutes.cs` (plus `Models/HomeProps.cs`, `KernInertiaPackage` registration, `Resources/views/app.html` with `{{title}}`/`{{head}}`/`{{body}}` placeholders, `@microsoft/signalr`, and `Resources/js/lib/useKernLive.ts` for `inertia`).
 - All version-matched `docs/kern/*.md` guides embedded directly into the generated app under `docs/kern/` so developers and coding agents have accurate offline documentation matching the scaffolded packages.
 
 ### `kern dev`

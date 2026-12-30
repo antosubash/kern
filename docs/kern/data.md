@@ -118,7 +118,7 @@ Calling `options.AddKernDatabaseCommands<TContext>()` registers two `IKernComman
 | `db:migrate` | `DbMigrateCommand<TContext>` | Applies pending EF Core PostgreSQL migrations. Prints a green rounded `Panel` (`Database is up to date.`) when none are pending, or a rounded `Table` listing each applied migration. |
 | `db:status` | `DbStatusCommand<TContext>` | Shows applied (`Applied`) and pending (`Pending`) EF Core PostgreSQL migrations in a rounded `Table`, or `No migrations found.` when both lists are empty. |
 
-Both commands create an `AsyncServiceScope`, propagate `CancellationToken`, escape migration names with `Spectre.Console.Markup.Escape`, and return exit code `0`.
+Both commands create an `AsyncServiceScope`, propagate `CancellationToken`, escape migration names with `Spectre.Console.Markup.Escape`, refuse unexpected arguments with exit code `1`, and return exit code `0` on success. `db:status` checks applied migrations once and computes pending migrations locally.
 
 Run them through the application binary or `kern`:
 

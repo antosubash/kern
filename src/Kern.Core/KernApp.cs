@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Spectre.Console;
 
 namespace Kern.Core;
@@ -54,6 +55,10 @@ public static class KernApp
         }
 
         WebApplicationBuilder builder = CreateBuilder([], options);
+        builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
+        builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Infrastructure", LogLevel.Warning);
+        builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
+
         (KernPackageRegistrationResult registration, List<string> errors) =
             KernStartupValidator.CollectValidationErrors(options, builder.Configuration, builder.Environment);
 

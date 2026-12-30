@@ -100,9 +100,11 @@ public sealed record KernRouteDescriptor(
 - Empty route patterns are normalized to `"/"`.
 - Endpoints without `HttpMethodMetadata` report `["ANY"]`.
 - HTTP methods are uppercased, deduplicated, and sorted ordinally.
+- `MapStaticAssets()` endpoints (`StaticAssetsEndpointDataSource`, `StaticAssetDescriptor` metadata, and unnamed `{**path:file}` fallbacks) are filtered out by default. Pass `includeStaticAssets: true` to `KernRouteInspector.GetRoutes(endpointDataSources, includeStaticAssets)` to include them.
+- Identical `(Pattern, Methods, Name)` entries (such as content-negotiated static asset variants) are deduplicated.
 - Results are ordered by `Pattern`, then by joined `Methods`.
 
-The built-in `route:list` command renders this list in a rounded `Spectre.Console` table with color-coded method badges (`GET`, `POST`, `PUT`/`PATCH`, `DELETE`).
+The built-in `route:list` command renders this list in a rounded `Spectre.Console` table with color-coded method badges (`GET`, `POST`, `PUT`/`PATCH`, `DELETE`). Pass `--all` (`route:list --all`) to include static asset routes; unknown flags or extra arguments are rejected with exit code `1`.
 
 ## Custom Commands (`IKernCommand`)
 

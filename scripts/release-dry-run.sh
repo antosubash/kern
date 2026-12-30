@@ -31,9 +31,15 @@ bash scripts/assemble-changelog.sh --dry-run > /dev/null
 printf '    OK: changelog fragments assembled cleanly.\n'
 
 printf '==> [2/5] Packing all %d Kern.* packages (%s)...\n' "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION"
-dotnet pack Kern.slnx -c "$CONFIGURATION" --no-restore -o "$NUPKG_DIR" -warnaserror
+pack_log="$WORK_DIR/dotnet-pack.log"
+dotnet pack Kern.slnx -c "$CONFIGURATION" --no-restore -o "$NUPKG_DIR" -warnaserror | tee "$pack_log"
 
-generators_pkg=""
+if grep -Fq "is missing a readme" "$pack_log"; then
+  printf 'ERROR: dotnet pack reported one or more packages missing a readme.\n' >&2
+  exit 1
+fi
+
+package_paths=()
 for pkg in "${EXPECTED_PACKAGES[@]}"; do
   mapfile -t matches < <(find "$NUPKG_DIR" -maxdepth 1 -type f -name "${pkg}.[0-9]*.nupkg" | LC_ALL=C sort)
   if (( ${#matches[@]} != 1 )); then
@@ -41,26 +47,35 @@ for pkg in "${EXPECTED_PACKAGES[@]}"; do
     ls -la "$NUPKG_DIR" >&2 || true
     exit 1
   fi
-  if [[ "$pkg" == "Kern.Generators" ]]; then
-    generators_pkg="${matches[0]}"
-  fi
+  package_paths+=("${pkg}=${matches[0]}")
 done
 
-python3 - "$generators_pkg" <<'PY'
+python3 - "${package_paths[@]}" <<'PY'
 import sys
 import zipfile
 
-pkg_path = sys.argv[1]
-required_entry = "analyzers/dotnet/cs/Kern.Generators.dll"
+for arg in sys.argv[1:]:
+    pkg_id, pkg_path = arg.split("=", 1)
+    with zipfile.ZipFile(pkg_path, "r") as zf:
+        names = set(zf.namelist())
 
-with zipfile.ZipFile(pkg_path, "r") as zf:
-    names = set(zf.namelist())
+    if "README.md" not in names:
+        sys.stderr.write(f"ERROR: {pkg_path} is missing required entry: README.md\n")
+        sys.exit(1)
 
-if required_entry not in names:
-    sys.stderr.write(f"ERROR: {pkg_path} is missing required analyzer entry: {required_entry}\n")
-    sys.exit(1)
+    if pkg_id == "Kern.Generators":
+        required = ["analyzers/dotnet/cs/Kern.Generators.dll"]
+    elif pkg_id == "Kern.Cli":
+        required = []
+    else:
+        required = [f"lib/net11.0/{pkg_id}.dll", f"lib/net11.0/{pkg_id}.xml"]
 
-print(f"    OK: {pkg_path} contains {required_entry}")
+    for entry in required:
+        if entry not in names:
+            sys.stderr.write(f"ERROR: {pkg_path} is missing required entry: {entry}\n")
+            sys.exit(1)
+
+    print(f"    OK: {pkg_id} contains README.md" + (f" and {', '.join(required)}" if required else ""))
 PY
 
 printf '    OK: verified %d .nupkg files.\n' "${#EXPECTED_PACKAGES[@]}"

@@ -15,12 +15,21 @@ public sealed class DbStatusCommand<TContext> : IKernCommand
     public async Task<int> ExecuteAsync(KernCommandContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (context.Arguments.Count > 0)
+        {
+            context.Console.MarkupLine($"[red]{Markup.Escape($"Unknown option or argument '{context.Arguments[0]}'.")}[/]");
+            return 1;
+        }
 
         await using AsyncServiceScope scope = context.App.Services.CreateAsyncScope();
         TContext db = scope.ServiceProvider.GetRequiredService<TContext>();
 
+        string[] allMigrations = [.. db.Database.GetMigrations()];
         string[] applied = [.. await db.Database.GetAppliedMigrationsAsync(cancellationToken)];
-        string[] pending = [.. await db.Database.GetPendingMigrationsAsync(cancellationToken)];
+        HashSet<string> appliedSet = new(applied, StringComparer.Ordinal);
+        string[] pending = [.. allMigrations.Where(migration => !appliedSet.Contains(migration))];
 
         if (applied.Length == 0 && pending.Length == 0)
         {

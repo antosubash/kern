@@ -209,6 +209,27 @@ public sealed class AIValidationAndCliTests
     }
 
     [Fact]
+    public async Task ToolsCommand_At80Columns_DoesNotWrapToolNames()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeTimeProvider clock = new(_fixedNow);
+
+        using TestConsole console = new();
+        console.Width(80);
+
+        int exitCode = await KernApp.RunAsync(
+            _toolsArgs,
+            CreateCommandOptions(clock, console, static _ => { }),
+            ct);
+
+        Assert.Equal(0, exitCode);
+        foreach (KernBuiltInToolDescriptor descriptor in KernFrameworkTools.DescribeBuiltInTools())
+        {
+            Assert.Contains(descriptor.Name, console.Output, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task SessionsCommand_FiltersAndNeverLeaksStateJson()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

@@ -195,7 +195,7 @@ When at least one prop carries live channels, `InertiaResult` emits a metadata-o
 
 ### Client Hook Convention (`useKernLive`)
 
-The frontend connects to `props._kernLive.hubUrl` using `@microsoft/signalr` `11.0.0`, subscribes to each channel key in `channels`, and coalesces incoming invalidation events with a **75 ms debounce** into `router.reload({ only })` for the union of affected prop paths. It re-subscribes automatically on reconnect and tears down subscriptions and the connection on unmount.
+The frontend connects to `props._kernLive.hubUrl` using `@microsoft/signalr` `11.0.0`, subscribes to each channel key in `channels`, and coalesces incoming invalidation events with a **75 ms debounce** into `router.reload({ only })` for the union of affected prop paths. It re-subscribes automatically on reconnect and tears down subscriptions and the connection on unmount. Apps scaffolded with `kern new <name> --template inertia` include `@microsoft/signalr` and `Resources/js/lib/useKernLive.ts` out of the box.
 
 ### Playground Example
 

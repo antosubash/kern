@@ -1,0 +1,5 @@
+- Pack root `README.md` into every `Kern.*` NuGet package and emit XML documentation files for all library packages; enforce both in `scripts/release-dry-run.sh`.
+- Filter `MapStaticAssets()` endpoints out of `KernRouteInspector.GetRoutes` and `route:list` by default, deduplicate identical `(Pattern, Methods, Name)` entries, add `route:list --all`, and reject unknown arguments.
+- Prevent mid-word wrapping of tool names and compact columns in `ai:tools` at 80 columns.
+- Query applied EF Core migrations once in `db:status`, reject unknown arguments on `db:status`/`db:migrate`, and suppress noisy EF Core SQL and hosting lifetime `Information` logs during CLI commands.
+- Include `@microsoft/signalr` (`^11.0.0`) and `Resources/js/lib/useKernLive.ts` in the `inertia` starter template so `.Live(...)` works out of the box.

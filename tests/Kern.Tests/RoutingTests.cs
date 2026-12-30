@@ -158,6 +158,67 @@ public sealed class RoutingTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
+    public void RouteInspector_FiltersStaticAssetsByDefaultAndDeduplicatesWhenIncluded()
+    {
+        IEnumerable<EndpointDataSource> dataSources = _factory.Services.GetServices<EndpointDataSource>();
+
+        IReadOnlyList<KernRouteDescriptor> defaultRoutes = KernRouteInspector.GetRoutes(dataSources);
+        Assert.DoesNotContain(defaultRoutes, static route =>
+            route.Pattern.StartsWith("_framework/", StringComparison.Ordinal)
+            || route.Pattern.StartsWith("/_framework/", StringComparison.Ordinal)
+            || string.Equals(route.Pattern, "{**path:file}", StringComparison.Ordinal));
+        AssertNoDuplicateRoutes(defaultRoutes);
+
+        IReadOnlyList<KernRouteDescriptor> allRoutes = KernRouteInspector.GetRoutes(
+            dataSources,
+            includeStaticAssets: true);
+        Assert.Contains(allRoutes, static route =>
+            route.Pattern.Contains("css/kern.css", StringComparison.Ordinal));
+        AssertNoDuplicateRoutes(allRoutes);
+    }
+
+    [Fact]
+    public async Task RunAsync_RouteListCommand_HandlesAllAndRejectsUnknownArguments()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        using (TestConsole defaultConsole = new())
+        {
+            defaultConsole.Profile.Width = 120;
+            KernOptions options = CreateStaticAssetCommandOptions(defaultConsole);
+
+            int exitCode = await KernApp.RunAsync(_routeListArgs, options, cancellationToken);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("/api/ping", defaultConsole.Output, StringComparison.Ordinal);
+            Assert.DoesNotContain("{**path:file}", defaultConsole.Output, StringComparison.Ordinal);
+        }
+
+        using (TestConsole allConsole = new())
+        {
+            allConsole.Profile.Width = 120;
+            KernOptions options = CreateStaticAssetCommandOptions(allConsole);
+
+            int exitCode = await KernApp.RunAsync(["route:list", "--all"], options, cancellationToken);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("/api/ping", allConsole.Output, StringComparison.Ordinal);
+            Assert.Contains("{**path:file}", allConsole.Output, StringComparison.Ordinal);
+        }
+
+        using (TestConsole bogusConsole = new())
+        {
+            bogusConsole.Profile.Width = 120;
+            KernOptions options = CreateStaticAssetCommandOptions(bogusConsole);
+
+            int exitCode = await KernApp.RunAsync(["route:list", "--bogus"], options, cancellationToken);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("--bogus", bogusConsole.Output, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_UnknownCommand_ReportsErrorAndReturnsOne()
     {
         using TestConsole console = new();
@@ -203,6 +264,31 @@ public sealed class RoutingTests : IClassFixture<WebApplicationFactory<Program>>
             EnableStaticAssets = false,
             EnableRazorComponents = false,
         };
+
+    private static KernOptions CreateStaticAssetCommandOptions(TestConsole console) =>
+        new()
+        {
+            Console = console,
+            EnableStaticAssets = false,
+            EnableRazorComponents = false,
+            Routes =
+            {
+                Bare = static bare => bare.MapGet("{**path:file}", static () => "asset"),
+                Api = static api => api.MapGet("/ping", static () => "pong").WithName("api.ping"),
+            },
+        };
+
+    private static void AssertNoDuplicateRoutes(IReadOnlyList<KernRouteDescriptor> routes)
+    {
+        HashSet<(string Pattern, string Methods, string? Name)> seen = [];
+        foreach (KernRouteDescriptor route in routes)
+        {
+            string methodsKey = string.Join(",", route.Methods);
+            Assert.True(
+                seen.Add((route.Pattern, methodsKey, route.Name)),
+                $"Duplicate route entry found: {methodsKey} {route.Pattern} ({route.Name}).");
+        }
+    }
 
     private sealed class RecordingEchoCommand : IKernCommand
     {

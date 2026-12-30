@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -7,6 +8,10 @@ using Kern.Data.Testing;
 using Kern.Playground.Data;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Spectre.Console.Testing;
 
@@ -222,6 +227,83 @@ public sealed partial class PostgresDataTests
     }
 
     [Fact]
+    public async Task DatabaseCommands_StatusRunsSingleHistoryCheckAndSuppressesInfoLogs()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using KernPostgresTestDatabase database = await KernPostgresTestDatabase.CreateAsync(
+            GetAdminConnectionString(),
+            cancellationToken: cancellationToken);
+
+        HistoryQueryCountingInterceptor interceptor = new();
+        bool? infoEnabled = null;
+        bool? warningEnabled = null;
+
+        using TestConsole console = CreateConsole();
+        KernOptions options = new()
+        {
+            AppName = "Kern Data Tests",
+            HealthPath = "/up",
+            EnableStaticAssets = false,
+            Console = console,
+            ConfigureServices = services =>
+            {
+                services.AddDbContext<PlaygroundDbContext>(dbOptions =>
+                {
+                    dbOptions.UseNpgsql(database.ConnectionString);
+                    dbOptions.AddInterceptors(interceptor);
+                });
+            },
+        };
+
+        options.AddKernDatabaseCommands<PlaygroundDbContext>();
+        options.Commands.Add(new LogLevelProbeCommand((info, warning) =>
+        {
+            infoEnabled = info;
+            warningEnabled = warning;
+        }));
+
+        int statusExitCode = await KernApp.RunAsync(_dbStatusArgs, options, cancellationToken);
+        int probeExitCode = await KernApp.RunAsync(["test:log-probe"], options, cancellationToken);
+
+        Assert.Equal(0, statusExitCode);
+        Assert.Equal(0, probeExitCode);
+        Assert.Equal(1, interceptor.HistoryTableChecks);
+        Assert.False(infoEnabled);
+        Assert.True(warningEnabled);
+    }
+
+    [Fact]
+    public async Task DatabaseCommands_UnknownArguments_ExitOne()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await using KernPostgresTestDatabase database = await KernPostgresTestDatabase.CreateAsync(
+            GetAdminConnectionString(),
+            cancellationToken: cancellationToken);
+
+        using (TestConsole statusConsole = CreateConsole())
+        {
+            int exitCode = await KernApp.RunAsync(
+                ["db:status", "--unknown"],
+                CreateDatabaseCommandOptions(database.ConnectionString, statusConsole),
+                cancellationToken);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("--unknown", statusConsole.Output, StringComparison.Ordinal);
+        }
+
+        using (TestConsole migrateConsole = CreateConsole())
+        {
+            int exitCode = await KernApp.RunAsync(
+                ["db:migrate", "--unknown"],
+                CreateDatabaseCommandOptions(database.ConnectionString, migrateConsole),
+                cancellationToken);
+
+            Assert.Equal(1, exitCode);
+            Assert.Contains("--unknown", migrateConsole.Output, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task HealthEndpoint_WithHealthyPostgres_ReturnsOk()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -343,4 +425,56 @@ public sealed partial class PostgresDataTests
 
     [GeneratedRegex("^kern_test_[0-9a-f]{32}$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeDatabaseNameRegex();
+
+    private sealed class HistoryQueryCountingInterceptor : DbCommandInterceptor
+    {
+        private int _historyTableChecks;
+
+        public int HistoryTableChecks => Volatile.Read(ref _historyTableChecks);
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("__EFMigrationsHistory", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _historyTableChecks);
+            }
+
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("__EFMigrationsHistory", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _historyTableChecks);
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class LogLevelProbeCommand(Action<bool, bool> report) : IKernCommand
+    {
+        public string Name => "test:log-probe";
+
+        public string Description => "Probe effective EF Core SQL log levels in CLI mode";
+
+        public Task<int> ExecuteAsync(KernCommandContext context, CancellationToken cancellationToken)
+        {
+            ILogger logger = context.App.Services
+                .GetRequiredService<ILoggerFactory>()
+                .CreateLogger("Microsoft.EntityFrameworkCore.Database.Command");
+
+            report(logger.IsEnabled(LogLevel.Information), logger.IsEnabled(LogLevel.Warning));
+            return Task.FromResult(0);
+        }
+    }
 }

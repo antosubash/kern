@@ -97,6 +97,18 @@ public sealed class UiConventionsTests
     }
 
     [Fact]
+    public void HtmlLang_MapsInvariantCultureToEnglishAndPreservesRegionalLanguages()
+    {
+        KernUiContext invariant = new(CultureInfo.InvariantCulture, TimeZoneInfo.Utc);
+        KernUiContext germanAustria = new(CultureInfo.GetCultureInfo("de-AT"), TimeZoneInfo.Utc);
+        KernUiContext englishUs = new(CultureInfo.GetCultureInfo("en-US"), TimeZoneInfo.Utc);
+
+        Assert.Equal("en", invariant.HtmlLang);
+        Assert.Equal("de", germanAustria.HtmlLang);
+        Assert.Equal("en", englishUs.HtmlLang);
+    }
+
+    [Fact]
     public void KernUiContextAccessor_IsScopedAndCachesPerRequest()
     {
         ServiceCollection services = new();

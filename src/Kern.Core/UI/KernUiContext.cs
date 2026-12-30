@@ -27,6 +27,12 @@ public sealed class KernUiContext
 
     public string TimeZoneLabel => TimeZone.Id;
 
+    public string HtmlLang =>
+        string.IsNullOrWhiteSpace(Culture.Name)
+        || string.Equals(Culture.TwoLetterISOLanguageName, "iv", StringComparison.OrdinalIgnoreCase)
+            ? "en"
+            : Culture.TwoLetterISOLanguageName;
+
     public string FormatTimestamp(DateTimeOffset timestamp, string format = "yyyy-MM-dd HH:mm")
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(format);

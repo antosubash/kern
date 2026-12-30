@@ -146,6 +146,9 @@ jobs:
       - name: Verify C# formatting
         run: dotnet format Kern.slnx --no-restore --verify-no-changes
 
+      - name: Install Playwright Chromium
+        run: pwsh tests/Kern.Tests/bin/Debug/net11.0/playwright.ps1 install chromium --with-deps
+
       - name: Run test suite
         run: dotnet test --solution Kern.slnx --no-build
 

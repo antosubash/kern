@@ -53,6 +53,7 @@ KernOptions options = new()
 | `DefaultTitle` | `string` | `"Kern"` | HTML-encoded value injected into `{{title}}`. |
 | `EncryptHistory` | `bool` | `false` | Sets `encryptHistory: true` on page payloads. |
 | `UseVite` | `bool` | `true` | Renders tags via `KernVite.RenderTags()` when `HeadTags` is `null`. |
+| `RealtimeHubPath` | `string` | `"/_kern/realtime"` | SignalR hub path emitted in `props._kernLive.hubUrl` for `.Live(...)` props. Validated in `AddKernInertia`. |
 | `Vite` | `KernViteOptions` | `new()` | Vite hot-file and manifest configuration. |
 | `Share` | `Func<HttpContext, CancellationToken, Task<InertiaProps>>?` | `null` | Per-request shared props callback invoked by `KernInertiaMiddleware`. |
 | `Version` | `Func<HttpContext, string>?` | `null` | Custom asset version resolver. Defaults to `KernVite.GetManifestHash()`. |
@@ -82,8 +83,9 @@ Use `Inertia` factory methods to wrap values or async factories in an `InertiaPr
 | `Inertia.Merge(value)` | Shorthand for eager prop with `.Merge()` (`InertiaPropMerge.Append`). |
 | `Inertia.DeepMerge(value)` | Shorthand for eager prop with `.DeepMerge()` (`InertiaPropMerge.DeepMerge`). |
 | `Inertia.Once(value, key = null, ttl = null)` | Shorthand for eager prop with `.Once(key, ttl)`. |
+| `Inertia.Live(channel, value \| factory)` | Shorthand for eager prop with `.Live(channel)` (supports value, sync factory, or async factory). |
 
-Both sync (`Func<object?>`) and async (`Func<HttpContext, CancellationToken, Task<object?>>`) factories are supported on `Optional`, `Lazy`, and `Defer`; `Always` supports a value or async factory.
+Both sync (`Func<object?>`) and async (`Func<HttpContext, CancellationToken, Task<object?>>`) factories are supported on `Optional`, `Lazy`, `Defer`, and `Live`; `Always` supports a value or async factory.
 
 ### Fluent Modifiers (`InertiaProp`)
 
@@ -93,9 +95,14 @@ Both sync (`Func<object?>`) and async (`Func<HttpContext, CancellationToken, Tas
 | `.Prepend()` | Sets `MergeMode = InertiaPropMerge.Prepend`; recorded in `prependProps`. |
 | `.DeepMerge()` | Sets `MergeMode = InertiaPropMerge.DeepMerge`; recorded in `deepMergeProps`. |
 | `.MatchOn(params string[] keys)` | Records `${path}.${key}` entries in `matchPropsOn`. Requires at least one non-whitespace key. |
+| `.Live(params string[] channels)` | Subscribes the prop path to one or more validated `Kern.Realtime` channels; emits metadata-only `props._kernLive` (preserved across deferred and partial reloads). See [Multi-Node Realtime & Broadcasting](realtime.md). |
 | `.Once(string? key = null, TimeSpan? ttl = null)` | Marks `IsOnce = true`. Recorded in `onceProps[key ?? path]` as `{ prop: path, expiresAt?: unixMs }` using `TimeProvider`. `ttl`, if supplied, must be positive. |
 | `.Fresh()` | Forces a `Once` prop to re-send even when listed in `X-Inertia-Except-Once-Props`. |
 | `.Group(string group)` | Sets `DeferredGroup`. Valid only on deferred props (`InvalidOperationException` otherwise). |
+
+### Live Props (`.Live(...)`)
+
+When any prop declares `.Live(...)` channels, `InertiaResult` emits `props._kernLive` with `{ hubUrl, channels }` using `KernInertiaOptions.RealtimeHubPath` (default `"/_kern/realtime"`). It is omitted when no live props exist and preserved across deferred and partial reloads. See [Multi-Node Realtime & Broadcasting](realtime.md) for the full `_kernLive` contract, `useKernLive` hook convention, and playground example.
 
 ## Dotted-Key & Shared Prop Merging
 

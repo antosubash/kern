@@ -17,6 +17,8 @@ internal sealed class InertiaResolvedProps
     public List<string> MatchPropsOn { get; } = [];
 
     public Dictionary<string, object> OnceProps { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, List<string>> LiveChannels { get; } = new(StringComparer.Ordinal);
 }
 
 internal static class InertiaPropResolver
@@ -79,6 +81,9 @@ internal static class InertiaPropResolver
     {
         if (rawValue is InertiaProp prop)
         {
+            // Record live channel subscriptions even when a prop is deferred or excluded from a partial reload.
+            RecordLiveChannels(path, prop, result);
+
             if (!ShouldIncludeProp(path, prop, reload, result))
             {
                 return;
@@ -234,6 +239,23 @@ internal static class InertiaPropResolver
             }
 
             result.OnceProps[onceKey] = onceEntry;
+        }
+    }
+
+    private static void RecordLiveChannels(string path, InertiaProp prop, InertiaResolvedProps result)
+    {
+        foreach (string channel in prop.LiveChannels)
+        {
+            if (!result.LiveChannels.TryGetValue(channel, out List<string>? propKeys))
+            {
+                propKeys = [];
+                result.LiveChannels[channel] = propKeys;
+            }
+
+            if (!propKeys.Contains(path))
+            {
+                propKeys.Add(path);
+            }
         }
     }
 

@@ -16,6 +16,8 @@ public sealed class KernInertiaOptions
 
     public bool UseVite { get; set; } = true;
 
+    public string RealtimeHubPath { get; set; } = "/_kern/realtime";
+
     public KernViteOptions Vite { get; } = new();
 
     public Func<HttpContext, CancellationToken, Task<InertiaProps>>? Share { get; set; }

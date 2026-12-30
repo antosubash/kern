@@ -9,6 +9,7 @@ namespace Kern.Inertia;
 internal sealed class InertiaResult(string component, InertiaProps props) : IResult
 {
     private const string _embeddedTemplateResourceName = "Kern.Inertia.Templates.app.html";
+    internal const string LivePropKey = "_kernLive";
 
     private static readonly Lazy<string> _embeddedTemplate = new(LoadEmbeddedTemplate);
     private static readonly JsonSerializerOptions _pageJsonOptions = CreatePageJsonOptions();
@@ -30,6 +31,15 @@ internal sealed class InertiaResult(string component, InertiaProps props) : IRes
             state.ValidationErrors,
             timeProvider,
             cancellationToken);
+
+        if (resolved.LiveChannels.Count > 0)
+        {
+            resolved.Props[LivePropKey] = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["hubUrl"] = state.Options.RealtimeHubPath,
+                ["channels"] = resolved.LiveChannels,
+            };
+        }
 
         string url = $"{httpContext.Request.PathBase}{httpContext.Request.Path}{httpContext.Request.QueryString}";
         Dictionary<string, object?> payload = BuildPagePayload(component, resolved, url, state);

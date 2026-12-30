@@ -3,6 +3,7 @@ using Kern.Jobs;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
+using Kern.Realtime;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,13 +25,13 @@ public static class TasksHandler
             "Tasks",
             new InertiaProps
             {
-                ["tasks"] = Kern.Inertia.Inertia.Always(tasks),
+                ["tasks"] = Kern.Inertia.Inertia.Always(tasks).Live("tasks"),
                 ["stats"] = Kern.Inertia.Inertia.Defer(
                     static async (ctx, ct) =>
                     {
                         ITaskRepository scopedRepository = ctx.RequestServices.GetRequiredService<ITaskRepository>();
                         return await ComputeStatsAsync(scopedRepository, ct);
-                    }),
+                    }).Live("tasks"),
                 ["tips"] = Kern.Inertia.Inertia.Optional(GetTips),
                 ["summary"] = Kern.Inertia.Inertia.Lazy(
                     static async (ctx, ct) =>
@@ -38,7 +39,7 @@ public static class TasksHandler
                         ITaskRepository scopedRepository = ctx.RequestServices.GetRequiredService<ITaskRepository>();
                         int count = await scopedRepository.CountAsync(ct);
                         return (object?)$"{count} total tasks";
-                    }),
+                    }).Live("tasks"),
             });
     }
 
@@ -48,14 +49,17 @@ public static class TasksHandler
         CreateTaskRequest request,
         ITaskRepository repository,
         IKernQueue queue,
+        IKernBroadcaster broadcaster,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(broadcaster);
 
         TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
         _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
+        await broadcaster.InvalidateAsync("tasks", cancellationToken);
         return Results.Redirect("/tasks");
     }
 

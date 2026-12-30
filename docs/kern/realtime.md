@@ -158,6 +158,49 @@ public interface IRealtimeBackplane
 - **No raw payloads in logs or errors:** Malformed `NOTIFY` envelopes, connection failures, and subscriber exceptions never log message payloads, raw JSON parser messages, or connection strings. Warning logs record only channel identifiers, exception type names, and retry delays.
 - **Envelope size cap:** Keeping `MaxPayloadBytes` at its `7000`-byte default ensures serialized envelopes fit comfortably below PostgreSQL's 8,000-byte `NOTIFY` limit while bounding broadcast memory per event.
 
+## Inertia .Live() Prop Bridge
+
+`Kern.Inertia` bridges server-defined props directly to `Kern.Realtime` channels so Inertia pages stay fresh via invalidation without pushing domain data over pub/sub.
+
+### Server API
+
+- **Fluent modifier:** Chain `.Live(params string[] channels)` onto any `InertiaProp` (eager, `Always`, `Optional`, `Lazy`, or `Defer`). Each channel must match `^[a-z][a-z0-9:._-]{0,127}$` (no trailing `:` or `::`). Repeated calls merge and deduplicate channel names.
+- **Factory helpers:** `Inertia.Live(string channel, object? value)`, `Inertia.Live(string channel, Func<object?> factory)`, and `Inertia.Live(string channel, Func<HttpContext, CancellationToken, Task<object?>> factory)` create an eager prop subscribed to `channel`.
+- **Hub path option:** `KernInertiaOptions.RealtimeHubPath` defaults to `"/_kern/realtime"` and is validated during `AddKernInertia` (non-null, starts with `'/'`, length `2..128`, no whitespace, `'?'`, or `'#'`).
+
+```csharp
+return Inertia.Render("Tasks/Index", new InertiaProps
+{
+    ["tasks"] = Inertia.Live("tasks", LoadTasksAsync),
+    ["stats"] = Inertia.Defer(LoadStatsAsync).Live("tasks"),
+});
+```
+
+### `_kernLive` Page Metadata
+
+When at least one prop carries live channels, `InertiaResult` emits a metadata-only `_kernLive` object inside `props`:
+
+```json
+{
+  "hubUrl": "/_kern/realtime",
+  "channels": {
+    "tasks": ["tasks", "stats"]
+  }
+}
+```
+
+- **Metadata only:** Contains only the hub URL and channel-to-prop-path map — never domain rows or secrets.
+- **Omitted when unused:** `_kernLive` is not emitted when a page has no `.Live(...)` props.
+- **Preserved across reloads:** Live channel registrations are collected before inclusion checks, so `_kernLive` remains intact for deferred props and partial reloads.
+
+### Client Hook Convention (`useKernLive`)
+
+The frontend connects to `props._kernLive.hubUrl` using `@microsoft/signalr` `11.0.0`, subscribes to each channel key in `channels`, and coalesces incoming invalidation events with a **75 ms debounce** into `router.reload({ only })` for the union of affected prop paths. It re-subscribes automatically on reconnect and tears down subscriptions and the connection on unmount.
+
+### Playground Example
+
+In `samples/Kern.Playground`, the tasks page marks its task list and stats with `.Live("tasks")`. Mutations via `POST /tasks`, `POST /api/tasks`, and `TaskApprovalWorkflowHandler` call `IKernBroadcaster.InvalidateAsync("tasks")`, triggering connected clients to refetch only the invalidated props over HTTP.
+
 ## Testing
 
 Per `RULES.md`:

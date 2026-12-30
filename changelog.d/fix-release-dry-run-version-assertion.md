@@ -1,0 +1,1 @@
+- Fixed `scripts/release-dry-run.sh` to compare `next-version.sh --current none` against `Directory.Build.props`'s `<VersionPrefix>` instead of a hardcoded `0.0.1`, preventing release workflow failures when `<VersionPrefix>` is updated before running the dry-run check.

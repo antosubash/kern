@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Kern.Core.Diagnostics;
 using Kern.Jobs.Workflows;
 using Kern.Realtime;
 using Microsoft.Agents.AI;
@@ -142,76 +144,126 @@ public static class WorkflowAgentExtensions
         IKernBroadcaster? broadcaster,
         CancellationToken cancellationToken)
     {
-        await sessionStore.EnsureSchemaAsync(cancellationToken);
+        TimeProvider timeProvider = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        long startTimestamp = timeProvider.GetTimestamp();
+        using Activity? activity = KernDiagnostics.AISource.StartActivity("kern.ai.turn");
+        activity?.SetTag("kern.ai.agent", agentName);
+        activity?.SetTag("kern.ai.round", round);
 
-        AIAgent agent = registry.GetRequiredAgent(agentName, services);
-        AgentSessionRecord? existing = await sessionStore.GetAsync(sessionId, cancellationToken);
-
-        AgentSession session;
-        int expectedVersion;
-        if (existing is not null)
+        int pendingApprovalCount = 0;
+        bool recorded = false;
+        try
         {
-            using JsonDocument document = JsonDocument.Parse(existing.StateJson);
-            session = await agent.DeserializeSessionAsync(document.RootElement, cancellationToken: cancellationToken);
-            expectedVersion = existing.Version;
-        }
-        else
-        {
-            session = await agent.CreateSessionAsync(cancellationToken);
-            expectedVersion = 0;
-        }
+            await sessionStore.EnsureSchemaAsync(cancellationToken);
 
-        AgentRunOptions? runOptions = options?.AdditionalTools is { Count: > 0 }
-            ? new ChatClientAgentRunOptions(new ChatOptions { Tools = [.. options.AdditionalTools] })
-            : null;
+            AIAgent agent = registry.GetRequiredAgent(agentName, services);
+            AgentSessionRecord? existing = await sessionStore.GetAsync(sessionId, cancellationToken);
 
-        List<AgentResponseUpdate> updates = [];
-        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session, runOptions, cancellationToken))
-        {
-            updates.Add(update);
-
-            if (!string.IsNullOrEmpty(update.Text) &&
-                !string.IsNullOrEmpty(options?.StreamChannel) &&
-                broadcaster is not null)
+            AgentSession session;
+            int expectedVersion;
+            if (existing is not null)
             {
-                await broadcaster.BroadcastAsync(
-                    options.StreamChannel,
-                    "agent.delta",
-                    new
-                    {
-                        runId,
-                        sessionId,
-                        round,
-                        delta = update.Text,
-                    },
-                    cancellationToken);
+                using JsonDocument document = JsonDocument.Parse(existing.StateJson);
+                session = await agent.DeserializeSessionAsync(document.RootElement, cancellationToken: cancellationToken);
+                expectedVersion = existing.Version;
             }
+            else
+            {
+                session = await agent.CreateSessionAsync(cancellationToken);
+                expectedVersion = 0;
+            }
+
+            AgentRunOptions? runOptions = options?.AdditionalTools is { Count: > 0 }
+                ? new ChatClientAgentRunOptions(new ChatOptions { Tools = [.. options.AdditionalTools] })
+                : null;
+
+            List<AgentResponseUpdate> updates = [];
+            await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session, runOptions, cancellationToken))
+            {
+                updates.Add(update);
+
+                if (!string.IsNullOrEmpty(update.Text) &&
+                    !string.IsNullOrEmpty(options?.StreamChannel) &&
+                    broadcaster is not null)
+                {
+                    await broadcaster.BroadcastAsync(
+                        options.StreamChannel,
+                        "agent.delta",
+                        new
+                        {
+                            runId,
+                            sessionId,
+                            round,
+                            delta = update.Text,
+                        },
+                        cancellationToken);
+                }
+            }
+
+            AgentResponse response = updates.ToAgentResponse();
+            List<ToolApprovalRequestContent> approvalRequests = ExtractApprovalRequests(response);
+            List<PendingToolApproval> pendingApprovals = BuildPendingApprovals(approvalRequests);
+            pendingApprovalCount = pendingApprovals.Count;
+
+            string? pendingRequestsJson = approvalRequests.Count > 0
+                ? SerializeApprovalRequests(approvalRequests)
+                : null;
+
+            JsonElement serializedSession = await agent.SerializeSessionAsync(session, cancellationToken: cancellationToken);
+            AgentSessionSaveResult save = await sessionStore.SaveAsync(
+                sessionId,
+                agentName,
+                serializedSession.GetRawText(),
+                expectedVersion,
+                cancellationToken);
+
+            if (!save.Saved)
+            {
+                RecordAITurnTelemetry(activity, agentName, "conflict", pendingApprovalCount, timeProvider, startTimestamp);
+                recorded = true;
+                throw new InvalidOperationException(
+                    $"Optimistic concurrency conflict while saving session '{sessionId}' for agent '{agentName}' " +
+                    $"(expected version {expectedVersion}, current version {save.Version}).");
+            }
+
+            string outcome = pendingApprovalCount > 0 ? "awaiting_approval" : "completed";
+            RecordAITurnTelemetry(activity, agentName, outcome, pendingApprovalCount, timeProvider, startTimestamp);
+            recorded = true;
+            return new AgentTurnOutcome(response.Text, save.Version, pendingApprovals, pendingRequestsJson);
         }
-
-        AgentResponse response = updates.ToAgentResponse();
-        List<ToolApprovalRequestContent> approvalRequests = ExtractApprovalRequests(response);
-        List<PendingToolApproval> pendingApprovals = BuildPendingApprovals(approvalRequests);
-
-        string? pendingRequestsJson = approvalRequests.Count > 0
-            ? SerializeApprovalRequests(approvalRequests)
-            : null;
-
-        JsonElement serializedSession = await agent.SerializeSessionAsync(session, cancellationToken: cancellationToken);
-        AgentSessionSaveResult save = await sessionStore.SaveAsync(
-            sessionId,
-            agentName,
-            serializedSession.GetRawText(),
-            expectedVersion,
-            cancellationToken);
-
-        if (!save.Saved)
+        catch
         {
-            throw new InvalidOperationException(
-                $"Optimistic concurrency conflict while saving session '{sessionId}' for agent '{agentName}' " +
-                $"(expected version {expectedVersion}, current version {save.Version}).");
+            if (!recorded)
+            {
+                RecordAITurnTelemetry(activity, agentName, "failed", pendingApprovalCount, timeProvider, startTimestamp);
+            }
+
+            throw;
+        }
+    }
+
+    private static void RecordAITurnTelemetry(
+        Activity? activity,
+        string agentName,
+        string outcome,
+        int pendingApprovals,
+        TimeProvider timeProvider,
+        long startTimestamp)
+    {
+        activity?.SetTag("kern.ai.outcome", outcome);
+        activity?.SetTag("kern.ai.pending_approvals", pendingApprovals);
+        if (outcome is "conflict" or "failed")
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
         }
 
-        return new AgentTurnOutcome(response.Text, save.Version, pendingApprovals, pendingRequestsJson);
+        TagList tags = new()
+        {
+            { "kern.ai.agent", agentName },
+            { "kern.ai.outcome", outcome },
+        };
+        KernDiagnostics.AITurns.Add(1, tags);
+        KernDiagnostics.AITurnDurationMs.Record(timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, tags);
     }
 
     private static List<ToolApprovalRequestContent> ExtractApprovalRequests(AgentResponse response)

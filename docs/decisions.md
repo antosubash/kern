@@ -56,6 +56,12 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
 | `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
 | `ModelContextProtocol.Core` | `2.5.0` | MIT | Official MCP C# SDK client transports and `McpClientTool` discovery (`Kern.AI`) |
+| `Npgsql.OpenTelemetry` | `11.0.0` | PostgreSQL | PostgreSQL command tracing for Npgsql (`Kern.Observability`) |
+| `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `1.22.0` | Apache-2.0 | Standard OTLP trace, metric, and log exporter (`Kern.Observability`) |
+| `OpenTelemetry.Extensions.Hosting` | `1.22.0` | Apache-2.0 | OpenTelemetry DI and hosted SDK lifecycle integration (`Kern.Observability`) |
+| `OpenTelemetry.Instrumentation.AspNetCore` | `1.22.0` | Apache-2.0 | ASP.NET Core HTTP server tracing and metrics (`Kern.Observability`) |
+| `OpenTelemetry.Instrumentation.Http` | `1.22.0` | Apache-2.0 | Outbound `HttpClient` tracing and metrics (`Kern.Observability`) |
+| `OpenTelemetry.Instrumentation.Runtime` | `1.22.0` | Apache-2.0 | .NET runtime GC, thread pool, and memory metrics (`Kern.Observability`) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -109,6 +115,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *`Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`:* Unnecessary EF Core package dependency and schema churn for a 3-column key table; a lean synchronous `IXmlRepository` over Npgsql avoids extra packages and matches `Kern.Jobs`/`Kern.AI` lock-free DDL fast-path conventions.
   - *Custom password hashing or token signing:* Use ASP.NET Core `PasswordHasher<TUser>` and Data Protection directly (Rules 5 & 8).
   - *Sticky sessions or node-local `IMemoryCache` ticket stores:* Violate multi-node defaults (Rule 9).
+
+### 15. Phase 7 (PR #16): Zero-dependency KernDiagnostics & OpenTelemetry SDK package (Rules 5, 6, 8 & 14)
+- **Decision:** Keep shared `ActivitySource` and `Meter` descriptors inside `Kern.Core` (`KernDiagnostics`) using only `System.Diagnostics` and `System.Diagnostics.Metrics` with zero external NuGet dependencies, so every subsystem (`Kern.Jobs`, `Kern.Workflows`, `Kern.Realtime`, `Kern.AI`, `Kern.Auth`, `Kern.Cache`, `Kern.RateLimiting`) emits OpenTelemetry-compatible traces and metrics regardless of whether an exporter SDK is installed. Ship `src/Kern.Observability` (`KernObservabilityPackage`, `KernObservabilityOptions`, `KernObservabilityValidator`, `telemetry:info`) as an opt-in package built directly on official OpenTelemetry SDK packages (`OpenTelemetry.Extensions.Hosting` `1.22.0`, `OpenTelemetry.Instrumentation.AspNetCore` `1.22.0`, `OpenTelemetry.Instrumentation.Http` `1.22.0`, `OpenTelemetry.Instrumentation.Runtime` `1.22.0`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` `1.22.0`, and `Npgsql.OpenTelemetry` `11.0.0` — all Apache-2.0 / PostgreSQL licensed, widely used, and actively released). Keep spans and metrics strictly redacted (Rule 14): no prompts, payloads, tokens, session IDs, user IDs, emails, URI userinfo/queries, or exception messages; realtime channel tags emit only the static prefix via `KernDiagnostics.GetChannelPrefix`.
+- **Rejected packages & ideas:**
+  - *Custom trace, metric, or log exporters:* Duplicates standard OpenTelemetry Protocol (OTLP) and .NET SDK primitives (Rules 5 & 8).
+  - *Pulling OpenTelemetry SDK packages into `Kern.Core`:* Forces heavyweight exporter dependencies onto minimal apps and unit tests that only attach `ActivityListener`/`MeterListener` or run without an OTLP collector.
+  - *Logging raw payloads, prompts, secrets, or exception messages in spans/metrics:* Violates Rule 14 privacy and secret-hygiene guarantees across every telemetry sink.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

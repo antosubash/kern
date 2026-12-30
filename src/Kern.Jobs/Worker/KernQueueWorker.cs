@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
+using Kern.Core.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -233,6 +235,12 @@ public sealed class KernQueueWorker
 
     private async Task ExecuteJobAsync(ReservedJob job, CancellationToken hostCancellationToken)
     {
+        long startTimestamp = _timeProvider.GetTimestamp();
+        using Activity? activity = KernDiagnostics.JobsSource.StartActivity("kern.job.execute");
+        activity?.SetTag("kern.job.type", job.JobType);
+        activity?.SetTag("kern.job.queue", job.Queue);
+        activity?.SetTag("kern.job.attempt", job.Attempts);
+
         if (!_registry.TryGet(job.JobType, out KernJobRegistration? registration) || registration is null)
         {
             if (_logger.IsEnabled(LogLevel.Warning))
@@ -248,6 +256,7 @@ public sealed class KernQueueWorker
                 job,
                 "UnregisteredJobException",
                 $"Job type '{job.JobType}' is not registered.");
+            RecordJobTelemetry(activity, job, "unregistered", startTimestamp);
             return;
         }
 
@@ -330,18 +339,21 @@ public sealed class KernQueueWorker
                     job.JobType);
             }
 
+            RecordJobTelemetry(activity, job, "lease_lost", startTimestamp);
             return;
         }
 
         if (succeeded)
         {
             await TryAckAsync(job);
+            RecordJobTelemetry(activity, job, "succeeded", startTimestamp);
             return;
         }
 
         if (failureException is null)
         {
             await TryReleaseAsync(job, TimeSpan.Zero);
+            RecordJobTelemetry(activity, job, "cancelled", startTimestamp);
             return;
         }
 
@@ -349,6 +361,7 @@ public sealed class KernQueueWorker
         {
             // Never propagate JsonException messages because they can include raw job payload fragments.
             await TryFailAsync(job, failureException.GetType().Name, "Job payload could not be deserialized.");
+            RecordJobTelemetry(activity, job, "failed", startTimestamp);
             return;
         }
 
@@ -356,6 +369,7 @@ public sealed class KernQueueWorker
         {
             TimeSpan delay = GetBackoffDelay(registration.Options.Backoff, job.Attempts);
             await TryReleaseAsync(job, delay);
+            RecordJobTelemetry(activity, job, "retried", startTimestamp);
             return;
         }
 
@@ -365,6 +379,25 @@ public sealed class KernQueueWorker
             : SanitizeMessage(failureException.Message);
 
         await TryFailAsync(job, exceptionType, message);
+        RecordJobTelemetry(activity, job, "failed", startTimestamp);
+    }
+
+    private void RecordJobTelemetry(Activity? activity, ReservedJob job, string outcome, long startTimestamp)
+    {
+        activity?.SetTag("kern.job.outcome", outcome);
+        if (outcome is "failed" or "unregistered")
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+        }
+
+        TagList tags = new()
+        {
+            { "kern.job.type", job.JobType },
+            { "kern.job.queue", job.Queue },
+            { "kern.job.outcome", outcome },
+        };
+        KernDiagnostics.JobsExecuted.Add(1, tags);
+        KernDiagnostics.JobDurationMs.Record(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, tags);
     }
 
     private async Task RenewLeaseLoopAsync(

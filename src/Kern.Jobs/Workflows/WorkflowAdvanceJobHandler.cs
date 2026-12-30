@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Kern.Core.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -64,6 +66,11 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
             return;
         }
 
+        long startTimestamp = _timeProvider.GetTimestamp();
+        using Activity? activity = KernDiagnostics.WorkflowsSource.StartActivity("kern.workflow.advance");
+        activity?.SetTag("kern.workflow.name", leased.WorkflowName);
+        activity?.SetTag("kern.workflow.queue", leased.Queue);
+
         if (!_registry.TryGet(leased.WorkflowName, out KernWorkflowRegistration? registration) || registration is null)
         {
             if (_logger.IsEnabled(LogLevel.Warning))
@@ -78,6 +85,7 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
                 leased,
                 "UnregisteredWorkflowException",
                 $"Workflow '{leased.WorkflowName}' is not registered.");
+            RecordWorkflowTelemetry(activity, leased, "unregistered", startTimestamp);
             return;
         }
 
@@ -155,6 +163,7 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
         if (suspended is not null)
         {
             await ScheduleWakeupAsync(leased, suspended);
+            RecordWorkflowTelemetry(activity, leased, "suspended", startTimestamp);
             return;
         }
 
@@ -168,17 +177,20 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
                     leased.WorkflowName);
             }
 
+            RecordWorkflowTelemetry(activity, leased, "lease_lost", startTimestamp);
             return;
         }
 
         if (hostCancelled)
         {
+            RecordWorkflowTelemetry(activity, leased, "cancelled", startTimestamp);
             return;
         }
 
         if (succeeded)
         {
             await TryCompleteRunAsync(leased);
+            RecordWorkflowTelemetry(activity, leased, "completed", startTimestamp);
             return;
         }
 
@@ -188,6 +200,7 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
                 leased,
                 replayException.GetType().Name,
                 SanitizeMessage(replayException.Message));
+            RecordWorkflowTelemetry(activity, leased, "failed", startTimestamp);
             return;
         }
 
@@ -198,12 +211,14 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
                 leased,
                 jsonException.GetType().Name,
                 "Workflow input or step payload could not be deserialized.");
+            RecordWorkflowTelemetry(activity, leased, "failed", startTimestamp);
             return;
         }
 
         if (failureException is not null)
         {
-            await RecordFailureAndScheduleRetryAsync(leased, registration.Options, failureException);
+            string outcome = await RecordFailureAndScheduleRetryAsync(leased, registration.Options, failureException);
+            RecordWorkflowTelemetry(activity, leased, outcome, startTimestamp);
         }
     }
 
@@ -288,7 +303,7 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
         }
     }
 
-    private async Task RecordFailureAndScheduleRetryAsync(
+    private async Task<string> RecordFailureAndScheduleRetryAsync(
         LeasedWorkflowRun leased,
         KernWorkflowOptions workflowOptions,
         Exception failureException)
@@ -316,12 +331,34 @@ internal sealed class WorkflowAdvanceJobHandler : IKernJobHandler<WorkflowAdvanc
                         DeduplicationKey = $"wf-retry:{leased.RunId:N}:{outcome.FailureCount}",
                     },
                     settlementCts.Token);
+                return "retried";
             }
+
+            return outcome.LeaseValid ? "failed" : "lease_lost";
         }
         catch (Exception ex) when (IsTransient(ex) || ex is OperationCanceledException)
         {
             LogTransientWarning("record workflow failure", ex);
+            return "failed";
         }
+    }
+
+    private void RecordWorkflowTelemetry(Activity? activity, LeasedWorkflowRun leased, string outcome, long startTimestamp)
+    {
+        activity?.SetTag("kern.workflow.outcome", outcome);
+        if (outcome is "failed" or "unregistered")
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+        }
+
+        TagList tags = new()
+        {
+            { "kern.workflow.name", leased.WorkflowName },
+            { "kern.workflow.queue", leased.Queue },
+            { "kern.workflow.outcome", outcome },
+        };
+        KernDiagnostics.WorkflowsAdvanced.Add(1, tags);
+        KernDiagnostics.WorkflowDurationMs.Record(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, tags);
     }
 
     private async Task RenewLeaseLoopAsync(

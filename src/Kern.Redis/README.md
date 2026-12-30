@@ -1,6 +1,6 @@
 # Kern.Redis
 
-Optional Redis backplane drivers for [Kern](https://github.com/antosubash/kern) multi-node subsystems that outgrow PostgreSQL `LISTEN`/`NOTIFY` or PostgreSQL-backed cache, rate-limiting, and auth session stores.
+Optional Redis backplane drivers for [Kern](https://github.com/antosubash/kern) multi-node subsystems that outgrow PostgreSQL `LISTEN`/`NOTIFY` or PostgreSQL-backed cache, rate-limiting, auth session, and distributed lock stores.
 
 ## Included Drivers
 
@@ -8,6 +8,7 @@ Optional Redis backplane drivers for [Kern](https://github.com/antosubash/kern) 
 - `RedisCacheStore` (`IKernCacheStore` / `IDistributedCache`) — Hash + expiry ZSET + atomic Lua scripts backing `HybridCache` L2 using Redis server `TIME`, with native synchronous `IDatabase` methods.
 - `RedisRateLimitStore` (`IRateLimitStore`) — Atomic fixed-window Lua scripts using Redis server `TIME` with SHA-256 hashed Redis key names so raw partition keys and IPs never appear in keyspace listings.
 - `RedisAuthSessionStore` (`IAuthSessionStore`) — TTL-bound hashed session records with key-hash lookup and per-user revocation index ZSETs.
+- `RedisLockStore` (`ILockStore`) — Atomic Lua scripts using Redis server `TIME`, persistent `INCR` fencing counters with no TTL, Cluster-safe `{prefix:lock}` hash tag, and SHA-256 hashed keys/values.
 
 ## Quick Start
 

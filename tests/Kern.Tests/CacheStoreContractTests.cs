@@ -347,6 +347,10 @@ public sealed class CacheStoreContractTests
         await using ServiceProvider nodeA = servicesA.BuildServiceProvider();
         await using ServiceProvider nodeB = servicesB.BuildServiceProvider();
 
+        IKernCacheStore storeA = nodeA.GetRequiredService<IKernCacheStore>();
+        IKernCacheStore storeB = nodeB.GetRequiredService<IKernCacheStore>();
+        await storeA.EnsureSchemaAsync(ct);
+
         HybridCache hybridCacheA = nodeA.GetRequiredService<HybridCache>();
         HybridCache hybridCacheB = nodeB.GetRequiredService<HybridCache>();
 
@@ -364,6 +368,21 @@ public sealed class CacheStoreContractTests
 
         Assert.Equal("value-from-node-a", fromA);
         Assert.Equal(1, factoryCallsA);
+
+        // HybridCache writes to L2 asynchronously in the background; wait until Node B can observe the entry.
+        bool persistedToL2 = false;
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            if (await storeB.CountActiveAsync(ct) >= 1)
+            {
+                persistedToL2 = true;
+                break;
+            }
+
+            await Task.Delay(20, ct);
+        }
+
+        Assert.True(persistedToL2, "Expected Node A's HybridCache entry to persist to shared PostgreSQL L2.");
 
         string fromB = await hybridCacheB.GetOrCreateAsync(
             "shared-key",

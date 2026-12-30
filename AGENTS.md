@@ -64,7 +64,8 @@ See [RULES.md](RULES.md) for the full numbered rulebook. In particular:
 
 A bug fix needs none of this.
 
-- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it and all checks pass.
+- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it, all checks pass, and benchmarks have been run.
+- Always run benchmarks after creating a new feature to verify there are no performance regressions (and add or update benchmarks when a feature introduces a new hot path).
 - Read `docs/decisions.md` and the current plan before designing changes.
 - Ask the user only what changes the goal or scope, cannot be undone, costs money, needs a new account or real data, or trades away security or privacy. Ask it all at once with your recommendation.
 - Decide internal names, file layout, tests and small wording yourself.
@@ -75,7 +76,7 @@ A bug fix needs none of this.
 - Test bad input as well as good input: blank, wrong type, unknown fields, too long, too large.
 - Every subsystem has a fake for tests; all drivers pass one shared set of tests.
 - Give each test process its own database so tests can run in parallel.
-- Measure plain-request speed against raw ASP.NET Core Minimal APIs from the first week; profile before optimizing.
+- Always run benchmarks after creating new features and measure plain-request speed against raw ASP.NET Core Minimal APIs; profile before optimizing.
 - Never skip or weaken a test to make it pass.
 
 ### Commands

@@ -43,6 +43,7 @@ Each pull request gets one full review for bugs, maintainability and code reuse.
 - `CancellationToken` is propagated through every async I/O boundary.
 - Every new package is recorded in `docs/decisions.md` with its reason, license, and release check.
 - A feature is exercised by `samples/Kern.Playground` before being marked finished.
+- Benchmarks have been run after creating a new feature to verify there are no performance regressions.
 - Files and tests are named after their subject, never after a phase, round or ticket.
 - `RULES.md`, `AGENTS.md`, `docs/decisions.md`, READMEs and guides still match the code.
 

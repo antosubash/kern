@@ -28,11 +28,26 @@ public sealed class AuthPruneCommand : IKernCommand
         if (pruned == 0)
         {
             context.Console.MarkupLine("[grey]No expired or revoked auth sessions to prune.[/]");
-            return 0;
+        }
+        else
+        {
+            string noun = pruned == 1 ? "session" : "sessions";
+            context.Console.MarkupLine($"[green]{Markup.Escape($"Pruned {pruned} expired or revoked auth {noun}.")}[/]");
         }
 
-        string noun = pruned == 1 ? "session" : "sessions";
-        context.Console.MarkupLine($"[green]{Markup.Escape($"Pruned {pruned} expired or revoked auth {noun}.")}[/]");
+        IApiTokenStore? tokenStore = context.App.Services.GetService<IApiTokenStore>();
+        if (tokenStore is not null)
+        {
+            await tokenStore.EnsureSchemaAsync(cancellationToken);
+            int prunedTokens = await tokenStore.PruneExpiredAsync(cancellationToken);
+            if (prunedTokens > 0)
+            {
+                string tokenNoun = prunedTokens == 1 ? "token" : "tokens";
+                context.Console.MarkupLine(
+                    $"[green]{Markup.Escape($"Pruned {prunedTokens} expired or revoked API {tokenNoun}.")}[/]");
+            }
+        }
+
         return 0;
     }
 }

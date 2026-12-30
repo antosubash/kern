@@ -35,6 +35,8 @@ public sealed class KernAuthPackage : IKernPackage
         app.Commands(
             new AuthSessionsCommand(),
             new AuthRevokeCommand(),
-            new AuthPruneCommand());
+            new AuthPruneCommand(),
+            new AuthTokensCommand(),
+            new AuthTokenRevokeCommand());
     }
 }

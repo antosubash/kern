@@ -13,6 +13,7 @@
     <Project Path="src/Kern.Inertia/Kern.Inertia.csproj" />
     <Project Path="src/Kern.Jobs/Kern.Jobs.csproj" />
     <Project Path="src/Kern.Observability/Kern.Observability.csproj" />
+    <Project Path="src/Kern.RateLimiting/Kern.RateLimiting.csproj" />
     <Project Path="src/Kern.Realtime/Kern.Realtime.csproj" />
   </Folder>
   <Folder Name="/tests/">

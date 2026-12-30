@@ -80,6 +80,11 @@ public static class KernDiagnostics
         unit: "ms",
         description: "Duration of background job execution in milliseconds.");
 
+    public static Counter<long> SchedulesTriggered { get; } = JobsMeter.CreateCounter<long>(
+        "kern.schedules.triggered",
+        unit: "{trigger}",
+        description: "Number of recurring schedule dispatch triggers processed by Kern.");
+
     public static Counter<long> WorkflowsAdvanced { get; } = WorkflowsMeter.CreateCounter<long>(
         "kern.workflows.advanced",
         unit: "{run}",

@@ -75,33 +75,57 @@ public sealed class KernScheduler : IKernScheduler
 
         int enqueuedCount = 0;
 
-        foreach (ClaimedScheduleSlot slot in claimed)
+        if (claimed.Count == 1)
         {
-            if (!_registry.TryGet(slot.Name, out KernScheduleRegistry.KernScheduleEntry? entry))
+            if (await DispatchClaimedSlotAsync(claimed[0], cancellationToken))
             {
-                continue;
+                enqueuedCount = 1;
             }
 
-            string deduplicationKey = BuildDeduplicationKey(slot.Name, slot.ScheduledFor);
-            QueueEnqueueResult? result = await DispatchEntryAsync(
-                entry!,
-                triggerKind: "scheduled",
-                deduplicationKey: deduplicationKey,
-                cancellationToken);
-
-            if (result is null)
-            {
-                continue;
-            }
-
-            if (result.Enqueued)
-            {
-                enqueuedCount++;
-                await _store.RecordRunAsync(slot.Name, slot.ScheduledFor, result.JobId, cancellationToken);
-            }
+            return enqueuedCount;
         }
 
+        ParallelOptions parallelOptions = new()
+        {
+            MaxDegreeOfParallelism = Math.Min(claimed.Count, 8),
+            CancellationToken = cancellationToken,
+        };
+
+        await Parallel.ForEachAsync(
+            claimed,
+            parallelOptions,
+            async (slot, token) =>
+            {
+                if (await DispatchClaimedSlotAsync(slot, token))
+                {
+                    Interlocked.Increment(ref enqueuedCount);
+                }
+            });
+
         return enqueuedCount;
+    }
+
+    private async Task<bool> DispatchClaimedSlotAsync(ClaimedScheduleSlot slot, CancellationToken cancellationToken)
+    {
+        if (!_registry.TryGet(slot.Name, out KernScheduleRegistry.KernScheduleEntry? entry))
+        {
+            return false;
+        }
+
+        string deduplicationKey = BuildDeduplicationKey(slot.Name, slot.ScheduledFor);
+        QueueEnqueueResult? result = await DispatchEntryAsync(
+            entry!,
+            triggerKind: "scheduled",
+            deduplicationKey: deduplicationKey,
+            cancellationToken);
+
+        if (result is null || !result.Enqueued)
+        {
+            return false;
+        }
+
+        await _store.RecordRunAsync(slot.Name, slot.ScheduledFor, result.JobId, cancellationToken);
+        return true;
     }
 
     public async Task<ScheduleTriggerResult> TriggerAsync(string name, CancellationToken cancellationToken = default)

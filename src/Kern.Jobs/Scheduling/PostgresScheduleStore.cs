@@ -8,34 +8,31 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
     private const string _selectServerNowSql = "SELECT now();";
 
     private const string _selectExistingForUpdateSql = """
-        SELECT name, cron_expression, time_zone, next_run_at
+        SELECT name, cron_expression, time_zone, job_type, queue, next_run_at
         FROM kern_schedules
         WHERE name = ANY(@names)
         ORDER BY name ASC
         FOR UPDATE;
         """;
 
-    private const string _insertScheduleSql = """
+    private const string _bulkUpsertSchedulesSql = """
         INSERT INTO kern_schedules (
             name, cron_expression, time_zone, job_type, queue,
             next_run_at, last_run_at, last_enqueued_job_id, updated_at
         )
-        VALUES (
-            @name, @cronExpression, @timeZone, @jobType, @queue,
-            @nextRunAt, NULL, NULL, @updatedAt
-        )
-        ON CONFLICT (name) DO NOTHING;
-        """;
-
-    private const string _updateScheduleSql = """
-        UPDATE kern_schedules
-        SET cron_expression = @cronExpression,
-            time_zone = @timeZone,
-            job_type = @jobType,
-            queue = @queue,
-            next_run_at = @nextRunAt,
-            updated_at = @updatedAt
-        WHERE name = @name;
+        SELECT
+            v.name, v.cron_expression, v.time_zone, v.job_type, v.queue,
+            v.next_run_at, NULL, NULL, @updatedAt
+        FROM unnest(
+            @names, @cronExpressions, @timeZones, @jobTypes, @queues, @nextRunAts
+        ) AS v(name, cron_expression, time_zone, job_type, queue, next_run_at)
+        ON CONFLICT (name) DO UPDATE
+        SET cron_expression = EXCLUDED.cron_expression,
+            time_zone = EXCLUDED.time_zone,
+            job_type = EXCLUDED.job_type,
+            queue = EXCLUDED.queue,
+            next_run_at = EXCLUDED.next_run_at,
+            updated_at = EXCLUDED.updated_at;
         """;
 
     private const string _claimDueSql = """
@@ -49,15 +46,24 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
         LIMIT @limit;
         """;
 
-    private const string _advanceClaimedSql = """
-        UPDATE kern_schedules
-        SET last_run_at = @lastRunAt,
-            next_run_at = @nextRunAt,
+    private const string _bulkAdvanceClaimedSql = """
+        UPDATE kern_schedules AS s
+        SET last_run_at = v.last_run_at,
+            next_run_at = v.next_run_at,
             updated_at = @updatedAt
+        FROM unnest(@names, @lastRunAts, @nextRunAts) AS v(name, last_run_at, next_run_at)
+        WHERE s.name = v.name;
+        """;
+
+    private const string _recordRunServerClockSql = """
+        UPDATE kern_schedules
+        SET last_run_at = GREATEST(COALESCE(last_run_at, @runAt), @runAt),
+            last_enqueued_job_id = @jobId,
+            updated_at = now()
         WHERE name = @name;
         """;
 
-    private const string _recordRunSql = """
+    private const string _recordRunClientClockSql = """
         UPDATE kern_schedules
         SET last_run_at = GREATEST(COALESCE(last_run_at, @runAt), @runAt),
             last_enqueued_job_id = @jobId,
@@ -132,15 +138,24 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
             while (await reader.ReadAsync(cancellationToken))
             {
                 string rowName = reader.GetString(0);
-                DateTimeOffset? nextRunAt = await reader.IsDBNullAsync(3, cancellationToken)
+                DateTimeOffset? nextRunAt = await reader.IsDBNullAsync(5, cancellationToken)
                     ? null
-                    : await reader.GetFieldValueAsync<DateTimeOffset>(3, cancellationToken);
+                    : await reader.GetFieldValueAsync<DateTimeOffset>(5, cancellationToken);
                 existing[rowName] = new ExistingScheduleRow(
                     reader.GetString(1),
                     reader.GetString(2),
+                    reader.GetString(3),
+                    reader.GetString(4),
                     nextRunAt);
             }
         }
+
+        List<string> upsertNames = [];
+        List<string> upsertCrons = [];
+        List<string> upsertTimeZones = [];
+        List<string> upsertJobTypes = [];
+        List<string> upsertQueues = [];
+        List<DateTimeOffset?> upsertNextRuns = [];
 
         foreach (ScheduleDefinition definition in schedules)
         {
@@ -150,36 +165,48 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
                     !string.Equals(row.CronExpression, definition.CronExpression, StringComparison.Ordinal) ||
                     !string.Equals(row.TimeZone, definition.TimeZone, StringComparison.Ordinal);
 
+                bool metadataChanged =
+                    !string.Equals(row.JobType, definition.JobType, StringComparison.Ordinal) ||
+                    !string.Equals(row.Queue, definition.Queue, StringComparison.Ordinal);
+
+                if (!scheduleChanged && !metadataChanged && row.NextRunAt is not null)
+                {
+                    continue;
+                }
+
                 DateTimeOffset? nextRunAt = scheduleChanged || row.NextRunAt is null
                     ? computeNextRun(definition.Name, now)
                     : row.NextRunAt;
 
-                await using NpgsqlCommand updateCommand = new(_updateScheduleSql, connection, transaction);
-                updateCommand.Parameters.AddWithValue("name", definition.Name);
-                updateCommand.Parameters.AddWithValue("cronExpression", definition.CronExpression);
-                updateCommand.Parameters.AddWithValue("timeZone", definition.TimeZone);
-                updateCommand.Parameters.AddWithValue("jobType", definition.JobType);
-                updateCommand.Parameters.AddWithValue("queue", definition.Queue);
-                updateCommand.Parameters.Add("nextRunAt", NpgsqlDbType.TimestampTz).Value =
-                    nextRunAt.HasValue ? nextRunAt.Value : DBNull.Value;
-                updateCommand.Parameters.Add("updatedAt", NpgsqlDbType.TimestampTz).Value = now;
-                await updateCommand.ExecuteNonQueryAsync(cancellationToken);
+                upsertNames.Add(definition.Name);
+                upsertCrons.Add(definition.CronExpression);
+                upsertTimeZones.Add(definition.TimeZone);
+                upsertJobTypes.Add(definition.JobType);
+                upsertQueues.Add(definition.Queue);
+                upsertNextRuns.Add(nextRunAt);
             }
             else
             {
-                DateTimeOffset? nextRunAt = computeNextRun(definition.Name, now);
-
-                await using NpgsqlCommand insertCommand = new(_insertScheduleSql, connection, transaction);
-                insertCommand.Parameters.AddWithValue("name", definition.Name);
-                insertCommand.Parameters.AddWithValue("cronExpression", definition.CronExpression);
-                insertCommand.Parameters.AddWithValue("timeZone", definition.TimeZone);
-                insertCommand.Parameters.AddWithValue("jobType", definition.JobType);
-                insertCommand.Parameters.AddWithValue("queue", definition.Queue);
-                insertCommand.Parameters.Add("nextRunAt", NpgsqlDbType.TimestampTz).Value =
-                    nextRunAt.HasValue ? nextRunAt.Value : DBNull.Value;
-                insertCommand.Parameters.Add("updatedAt", NpgsqlDbType.TimestampTz).Value = now;
-                await insertCommand.ExecuteNonQueryAsync(cancellationToken);
+                upsertNames.Add(definition.Name);
+                upsertCrons.Add(definition.CronExpression);
+                upsertTimeZones.Add(definition.TimeZone);
+                upsertJobTypes.Add(definition.JobType);
+                upsertQueues.Add(definition.Queue);
+                upsertNextRuns.Add(computeNextRun(definition.Name, now));
             }
+        }
+
+        if (upsertNames.Count > 0)
+        {
+            await using NpgsqlCommand upsertCommand = new(_bulkUpsertSchedulesSql, connection, transaction);
+            upsertCommand.Parameters.Add("names", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = upsertNames.ToArray();
+            upsertCommand.Parameters.Add("cronExpressions", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = upsertCrons.ToArray();
+            upsertCommand.Parameters.Add("timeZones", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = upsertTimeZones.ToArray();
+            upsertCommand.Parameters.Add("jobTypes", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = upsertJobTypes.ToArray();
+            upsertCommand.Parameters.Add("queues", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = upsertQueues.ToArray();
+            upsertCommand.Parameters.Add("nextRunAts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz).Value = upsertNextRuns.ToArray();
+            upsertCommand.Parameters.Add("updatedAt", NpgsqlDbType.TimestampTz).Value = now;
+            await upsertCommand.ExecuteNonQueryAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -228,20 +255,30 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
             return [];
         }
 
-        List<ClaimedScheduleSlot> claimed = new(dueRows.Count);
-        foreach ((string name, DateTimeOffset scheduledFor) in dueRows)
+        int count = dueRows.Count;
+        string[] claimedNames = new string[count];
+        DateTimeOffset[] lastRunAts = new DateTimeOffset[count];
+        DateTimeOffset?[] nextRunAts = new DateTimeOffset?[count];
+        ClaimedScheduleSlot[] claimed = new ClaimedScheduleSlot[count];
+
+        for (int i = 0; i < count; i++)
         {
+            (string name, DateTimeOffset scheduledFor) = dueRows[i];
             DateTimeOffset? nextRunAt = computeNextRun(name, now);
 
-            await using NpgsqlCommand advanceCommand = new(_advanceClaimedSql, connection, transaction);
-            advanceCommand.Parameters.AddWithValue("name", name);
-            advanceCommand.Parameters.Add("lastRunAt", NpgsqlDbType.TimestampTz).Value = scheduledFor;
-            advanceCommand.Parameters.Add("nextRunAt", NpgsqlDbType.TimestampTz).Value =
-                nextRunAt.HasValue ? nextRunAt.Value : DBNull.Value;
+            claimedNames[i] = name;
+            lastRunAts[i] = scheduledFor;
+            nextRunAts[i] = nextRunAt;
+            claimed[i] = new ClaimedScheduleSlot(name, scheduledFor, nextRunAt);
+        }
+
+        await using (NpgsqlCommand advanceCommand = new(_bulkAdvanceClaimedSql, connection, transaction))
+        {
+            advanceCommand.Parameters.Add("names", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = claimedNames;
+            advanceCommand.Parameters.Add("lastRunAts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz).Value = lastRunAts;
+            advanceCommand.Parameters.Add("nextRunAts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz).Value = nextRunAts;
             advanceCommand.Parameters.Add("updatedAt", NpgsqlDbType.TimestampTz).Value = now;
             await advanceCommand.ExecuteNonQueryAsync(cancellationToken);
-
-            claimed.Add(new ClaimedScheduleSlot(name, scheduledFor, nextRunAt));
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -257,13 +294,19 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        DateTimeOffset now = await GetAuthoritativeNowAsync(connection, transaction: null, cancellationToken);
+        string sql = _useClientClock ? _recordRunClientClockSql : _recordRunServerClockSql;
 
-        await using NpgsqlCommand command = new(_recordRunSql, connection);
+#pragma warning disable CA2100 // Both branches are compile-time const SQL literals.
+        await using NpgsqlCommand command = new(sql, connection);
+#pragma warning restore CA2100
         command.Parameters.AddWithValue("name", name);
         command.Parameters.Add("runAt", NpgsqlDbType.TimestampTz).Value = runAt;
         command.Parameters.Add("jobId", NpgsqlDbType.Bigint).Value = jobId.HasValue ? jobId.Value : DBNull.Value;
-        command.Parameters.Add("updatedAt", NpgsqlDbType.TimestampTz).Value = now;
+        if (_useClientClock)
+        {
+            command.Parameters.Add("updatedAt", NpgsqlDbType.TimestampTz).Value = _timeProvider.GetUtcNow();
+        }
+
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -330,5 +373,7 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
     private sealed record ExistingScheduleRow(
         string CronExpression,
         string TimeZone,
+        string JobType,
+        string Queue,
         DateTimeOffset? NextRunAt);
 }

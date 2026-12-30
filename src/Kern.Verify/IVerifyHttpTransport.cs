@@ -115,8 +115,9 @@ internal sealed class LiveVerifyTransport : IVerifyHttpTransport
     private readonly IServiceProvider _services;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly Uri _baseUrl;
+    private readonly WebApplication? _app;
 
-    public LiveVerifyTransport(IServiceProvider services, Uri baseUrl)
+    public LiveVerifyTransport(IServiceProvider services, Uri baseUrl, WebApplication? app = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(baseUrl);
@@ -124,13 +125,14 @@ internal sealed class LiveVerifyTransport : IVerifyHttpTransport
         _services = services;
         _httpClientFactory = services.GetRequiredService<IHttpClientFactory>();
         _baseUrl = baseUrl;
+        _app = app;
     }
 
     public string TargetDescription => _baseUrl.ToString();
 
     public IServiceProvider Services => _services;
 
-    public WebApplication? App => null;
+    public WebApplication? App => _app;
 
     public HttpClient CreateClient()
     {

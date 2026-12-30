@@ -33,8 +33,12 @@ public sealed class AuthMatrixVerifier : IKernVerifier
             return VerifyOutcome.Skip("AuthMatrix verification is not enabled.");
         }
 
+        IEnumerable<EndpointDataSource> dataSources = context.App is IEndpointRouteBuilder routeBuilder
+            ? routeBuilder.DataSources
+            : context.Services.GetServices<EndpointDataSource>();
+
         IReadOnlyDictionary<string, DiscoveredEndpoint> endpoints = DiscoverEndpoints(
-            context.Services.GetServices<EndpointDataSource>(),
+            dataSources,
             context.AppOptions.HealthPath,
             matrix.IgnoredRoutePrefixes);
 
@@ -215,27 +219,77 @@ public sealed class AuthMatrixVerifier : IKernVerifier
 
         await minter.ApplyAuthenticationAsync(context.Services, persona, request, cancellationToken);
 
-        using HttpResponseMessage response = await context.Http.SendAsync(request, cancellationToken);
-        int statusCode = (int)response.StatusCode;
-
-        if (rule.PersonaExpectedStatuses.TryGetValue(persona.Name, out int explicitStatus))
+        HttpResponseMessage response;
+        try
         {
-            bool matches = statusCode == explicitStatus;
+            response = await context.Http.SendAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Isolate per-cell route exceptions into failed matrix cells so remaining endpoints still verify.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            int? inferredStatus = ex is HttpRequestException ? null : StatusCodes.Status500InternalServerError;
             return new VerifyAuthMatrixCellResult(
                 rule.Method,
                 rule.Pattern,
                 requestPath,
                 persona.Name,
-                $"HTTP {explicitStatus}",
-                statusCode,
-                matches,
-                matches
-                    ? $"Returned expected HTTP {statusCode}."
-                    : $"Expected HTTP {explicitStatus}, got HTTP {statusCode}.");
+                DetermineExpectedLabel(matrix, rule, requestPath, persona),
+                inferredStatus,
+                false,
+                $"Request threw {ex.GetType().Name}: {VerifySecretRedactor.RedactText(ex.Message)}");
+        }
+
+        using (response)
+        {
+            int statusCode = (int)response.StatusCode;
+
+            if (rule.PersonaExpectedStatuses.TryGetValue(persona.Name, out int explicitStatus))
+            {
+                bool matches = statusCode == explicitStatus;
+                return new VerifyAuthMatrixCellResult(
+                    rule.Method,
+                    rule.Pattern,
+                    requestPath,
+                    persona.Name,
+                    $"HTTP {explicitStatus}",
+                    statusCode,
+                    matches,
+                    matches
+                        ? $"Returned expected HTTP {statusCode}."
+                        : $"Expected HTTP {explicitStatus}, got HTTP {statusCode}.");
+            }
+
+            ExpectedAccess access = DetermineExpectedAccess(rule, persona);
+            return EvaluateStatus(matrix, rule, requestPath, persona, access, response, statusCode);
+        }
+    }
+
+    private static string DetermineExpectedLabel(
+        KernAuthMatrixOptions matrix,
+        AuthMatrixRule rule,
+        string requestPath,
+        VerifyPersona persona)
+    {
+        if (rule.PersonaExpectedStatuses.TryGetValue(persona.Name, out int explicitStatus))
+        {
+            return $"HTTP {explicitStatus}";
         }
 
         ExpectedAccess access = DetermineExpectedAccess(rule, persona);
-        return EvaluateStatus(matrix, rule, requestPath, persona, access, response, statusCode);
+        bool isApi = IsApiPath(requestPath, matrix.ApiPrefix);
+        return access switch
+        {
+            ExpectedAccess.Unauthenticated when rule.ExpectInertia => $"409 + {_inertiaLocationHeader}",
+            ExpectedAccess.Unauthenticated when isApi => "401 Unauthorized",
+            ExpectedAccess.Unauthenticated => $"302 -> {matrix.LoginPath}",
+            ExpectedAccess.Forbidden => isApi || rule.ExpectInertia ? "403 Forbidden" : "403 or 302 AccessDenied",
+            _ => rule.ExpectedAllowedStatus.HasValue ? $"HTTP {rule.ExpectedAllowedStatus.Value}" : "2xx/3xx (allowed)",
+        };
     }
 
     private static ExpectedAccess DetermineExpectedAccess(AuthMatrixRule rule, VerifyPersona persona)

@@ -24,6 +24,8 @@ public sealed class EphemeralLoopbackHost : IAsyncDisposable
 
     public Uri BaseUrl { get; }
 
+    public IServiceProvider Services => _app.Services;
+
     public static async Task<EphemeralLoopbackHost> StartAsync(
         KernOptions sourceOptions,
         CancellationToken cancellationToken)

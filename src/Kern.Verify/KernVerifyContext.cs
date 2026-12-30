@@ -24,7 +24,7 @@ public sealed class VerifyEvidenceCollector
 public sealed class KernVerifyContext
 {
     private readonly IBrowserVerifier? _browserVerifier;
-    private readonly Func<CancellationToken, Task<Uri>>? _resolveBrowserBaseUrlAsync;
+    private readonly Func<CancellationToken, Task<(Uri BaseUrl, IServiceProvider Services)>>? _resolveBrowserTargetAsync;
 
     public KernVerifyContext(
         IServiceProvider services,
@@ -35,7 +35,7 @@ public sealed class KernVerifyContext
         KernVerifyOptions verifyOptions,
         WebApplication? app = null,
         IBrowserVerifier? browserVerifier = null,
-        Func<CancellationToken, Task<Uri>>? resolveBrowserBaseUrlAsync = null)
+        Func<CancellationToken, Task<(Uri BaseUrl, IServiceProvider Services)>>? resolveBrowserTargetAsync = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(http);
@@ -52,7 +52,7 @@ public sealed class KernVerifyContext
         VerifyOptions = verifyOptions;
         App = app;
         _browserVerifier = browserVerifier;
-        _resolveBrowserBaseUrlAsync = resolveBrowserBaseUrlAsync;
+        _resolveBrowserTargetAsync = resolveBrowserTargetAsync;
     }
 
     public IServiceProvider Services { get; }
@@ -71,18 +71,28 @@ public sealed class KernVerifyContext
 
     public VerifyEvidenceCollector Evidence { get; } = new();
 
+    public Task<(Uri BaseUrl, IServiceProvider Services)> ResolveBrowserTargetAsync(CancellationToken cancellationToken)
+    {
+        if (_resolveBrowserTargetAsync is null)
+        {
+            throw new InvalidOperationException("No browser target resolver is configured for this verification run.");
+        }
+
+        return _resolveBrowserTargetAsync(cancellationToken);
+    }
+
     public async Task<BrowserCheckResult> CheckBrowserPageAsync(
         BrowserCheckRequest request,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (_browserVerifier is null || _resolveBrowserBaseUrlAsync is null)
+        if (_browserVerifier is null || _resolveBrowserTargetAsync is null)
         {
             return BrowserCheckResult.Unavailable("No browser verifier is configured for this verification run.");
         }
 
-        Uri baseUrl = await _resolveBrowserBaseUrlAsync(cancellationToken);
+        (Uri baseUrl, _) = await _resolveBrowserTargetAsync(cancellationToken);
         return await _browserVerifier.CheckPageAsync(baseUrl, request, cancellationToken);
     }
 }

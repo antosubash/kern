@@ -2,6 +2,7 @@ using Kern.Core;
 using Kern.Verify.Commands;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Kern.Verify;
 
@@ -20,6 +21,12 @@ public static class KernVerifyExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton<KernVerifyRunner>();
+
+        services.AddLogging(static logging =>
+        {
+            logging.AddFilter("System.Net.Http.HttpClient.Kern.Verify.Live", Microsoft.Extensions.Logging.LogLevel.Warning);
+            logging.AddFilter("Microsoft.AspNetCore.StaticFiles.StaticFileMiddleware", Microsoft.Extensions.Logging.LogLevel.Error);
+        });
 
         services.AddHttpClient(LiveVerifyTransport.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler

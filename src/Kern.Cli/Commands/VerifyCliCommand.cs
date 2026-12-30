@@ -145,7 +145,13 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
 
         if (settings.StaticOnly && settings.AppOnly)
         {
-            ConsolePanels.WriteError(_console, "Invalid Options", "Cannot combine --static-only and --app-only.");
+            await WriteCliErrorAsync("Invalid Options", "Cannot combine --static-only and --app-only.", settings.JsonOutput, cancellationToken);
+            return 2;
+        }
+
+        if (settings.StaticOnly && settings.ListOnly)
+        {
+            await WriteCliErrorAsync("Invalid Options", "Cannot combine --static-only and --list.", settings.JsonOutput, cancellationToken);
             return 2;
         }
 
@@ -153,7 +159,11 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
         ProjectDiscoveryResult discovery = ProjectLocator.FindProject(workingDirectory, settings.Project);
         if (discovery.ProjectPath is null)
         {
-            ConsolePanels.WriteError(_console, "Project Not Found", discovery.Error ?? "Could not locate a .csproj file.");
+            await WriteCliErrorAsync(
+                "Project Not Found",
+                discovery.Error ?? "Could not locate a .csproj file.",
+                settings.JsonOutput,
+                cancellationToken);
             return 2;
         }
 
@@ -162,26 +172,34 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
         long totalStart = _timeProvider.GetTimestamp();
 
         List<CliCheckStepResult> staticChecks = [];
+        bool buildSucceeded = false;
         if (!settings.AppOnly && !settings.ListOnly)
         {
-            await RunStaticChecksAsync(projectPath, projectDirectory, staticChecks, cancellationToken);
+            buildSucceeded = await RunStaticChecksAsync(projectPath, projectDirectory, staticChecks, cancellationToken);
         }
 
         JsonElement? appReportJson = null;
         string? appRawOutput = null;
         int appExitCode = 0;
 
-        if (!settings.StaticOnly)
+        bool shouldRunApp = !settings.StaticOnly && (settings.AppOnly || settings.ListOnly || buildSucceeded);
+        if (shouldRunApp)
         {
             List<string> appArgs =
             [
                 "run",
                 "--no-launch-profile",
-                "--project",
-                projectPath,
-                "--",
-                "verify",
             ];
+
+            if (buildSucceeded)
+            {
+                appArgs.Add("--no-build");
+            }
+
+            appArgs.Add("--project");
+            appArgs.Add(projectPath);
+            appArgs.Add("--");
+            appArgs.Add("verify");
 
             foreach (string feature in settings.Features)
             {
@@ -278,50 +296,58 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
         return allPassed ? 0 : (appExitCode == 2 ? 2 : 1);
     }
 
-    private async Task RunStaticChecksAsync(
+    private async Task<bool> RunStaticChecksAsync(
         string projectPath,
         string projectDirectory,
         List<CliCheckStepResult> results,
         CancellationToken cancellationToken)
     {
-        results.Add(await ExecuteCheckAsync(
+        CliCheckStepResult buildResult = await ExecuteCheckAsync(
             "dotnet:build",
             "dotnet",
             ["build", projectPath, "-warnaserror"],
             projectDirectory,
-            cancellationToken));
+            cancellationToken);
+        results.Add(buildResult);
+
+        if (!buildResult.Passed)
+        {
+            return false;
+        }
 
         results.Add(await ExecuteCheckAsync(
             "dotnet:format",
             "dotnet",
-            ["format", projectPath, "--verify-no-changes"],
+            ["format", projectPath, "--no-restore", "--verify-no-changes"],
             projectDirectory,
             cancellationToken));
 
         string packageJsonPath = Path.Combine(projectDirectory, "package.json");
         if (File.Exists(packageJsonPath))
         {
-            string packageJson = await File.ReadAllTextAsync(packageJsonPath, cancellationToken);
-            if (packageJson.Contains("\"types:check\"", StringComparison.Ordinal))
+            HashSet<string> scripts = await ReadNpmScriptNamesAsync(packageJsonPath, cancellationToken);
+            if (scripts.Contains("types:check"))
             {
                 results.Add(await ExecuteCheckAsync(
                     "frontend:types",
                     "npm",
-                    ["run", "types:check"],
+                    ["run", "--silent", "types:check"],
                     projectDirectory,
                     cancellationToken));
             }
 
-            if (packageJson.Contains("\"check\"", StringComparison.Ordinal))
+            if (scripts.Contains("check"))
             {
                 results.Add(await ExecuteCheckAsync(
                     "frontend:lint",
                     "npm",
-                    ["run", "check"],
+                    ["run", "--silent", "check"],
                     projectDirectory,
                     cancellationToken));
             }
         }
+
+        return true;
     }
 
     private async Task<CliCheckStepResult> ExecuteCheckAsync(
@@ -337,9 +363,34 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
 
         string message = result.ExitCode == 0
             ? "Passed"
-            : FirstNonEmptyLine(result.StandardError, result.StandardOutput) ?? $"Exited with code {result.ExitCode}.";
+            : ExtractFailureMessage(result.StandardError, result.StandardOutput) ?? $"Exited with code {result.ExitCode}.";
 
         return new CliCheckStepResult(name, result.ExitCode == 0, result.ExitCode, durationMs, message);
+    }
+
+    private async Task WriteCliErrorAsync(
+        string title,
+        string message,
+        bool jsonOutput,
+        CancellationToken cancellationToken)
+    {
+        if (jsonOutput)
+        {
+            string json = JsonSerializer.Serialize(
+                new
+                {
+                    schemaVersion = 1,
+                    passed = false,
+                    timestampUtc = _timeProvider.GetUtcNow(),
+                    error = message,
+                },
+                _jsonOptions);
+
+            await _console.Profile.Out.Writer.WriteLineAsync(json.AsMemory(), cancellationToken);
+            return;
+        }
+
+        ConsolePanels.WriteError(_console, title, message);
     }
 
     private void RenderStaticTable(IReadOnlyList<CliCheckStepResult> checks)
@@ -360,6 +411,32 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
         }
 
         _console.Write(table);
+    }
+
+    private static async Task<HashSet<string>> ReadNpmScriptNamesAsync(
+        string packageJsonPath,
+        CancellationToken cancellationToken)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        try
+        {
+            string content = await File.ReadAllTextAsync(packageJsonPath, cancellationToken);
+            using JsonDocument doc = JsonDocument.Parse(content);
+            if (doc.RootElement.TryGetProperty("scripts", out JsonElement scriptsElement)
+                && scriptsElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty property in scriptsElement.EnumerateObject())
+                {
+                    names.Add(property.Name);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Malformed package.json is ignored here; frontend tools will surface any error if invoked directly.
+        }
+
+        return names;
     }
 
     private static bool TryParseJsonElement(string raw, out JsonElement element)
@@ -383,24 +460,48 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
         }
     }
 
-    private static string? FirstNonEmptyLine(string primary, string fallback)
+    private static string? ExtractFailureMessage(string stderr, string stdout)
     {
-        string source = !string.IsNullOrWhiteSpace(primary) ? primary : fallback;
-        if (string.IsNullOrWhiteSpace(source))
+        string combined = string.IsNullOrWhiteSpace(stderr)
+            ? stdout
+            : string.IsNullOrWhiteSpace(stdout)
+                ? stderr
+                : $"{stderr}\n{stdout}";
+
+        if (string.IsNullOrWhiteSpace(combined))
         {
             return null;
         }
 
-        foreach (string line in source.Split('\n'))
+        string[] lines = combined.Split('\n');
+
+        // Prefer explicit compiler/analyzer error lines (e.g. "Program.cs(3,9): error CS0029: ...").
+        foreach (string line in lines)
         {
             string trimmed = line.Trim();
-            if (trimmed.Length > 0)
+            if (trimmed.Contains(": error ", StringComparison.OrdinalIgnoreCase))
             {
                 return trimmed;
             }
         }
 
-        return null;
+        // Otherwise return the first meaningful non-noise line.
+        foreach (string line in lines)
+        {
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0
+                || trimmed.StartsWith("npm notice", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("Determining projects to restore", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("All projects are up-to-date for restore", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("Restored ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return trimmed;
+        }
+
+        return lines.Select(static l => l.Trim()).FirstOrDefault(static l => l.Length > 0);
     }
 
     private sealed record CliCheckStepResult(

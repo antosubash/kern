@@ -70,6 +70,20 @@ public sealed class KernVerifyRunner
             }
         }
 
+        if (_verifyOptions.SpecDirectories.Count > 0 || _verifyOptions.SpecFiles.Count > 0)
+        {
+            (IReadOnlyList<Specs.LoadedVerifySpec> specs, _) =
+                Specs.VerifySpecLoader.LoadAll(_verifyOptions.SpecDirectories, _verifyOptions.SpecFiles);
+            foreach (Specs.LoadedVerifySpec spec in specs)
+            {
+                Specs.SpecKernVerifier specVerifier = new(spec);
+                if (seen.Add(specVerifier.Name))
+                {
+                    all.Add(specVerifier);
+                }
+            }
+        }
+
         if (services is not null)
         {
             foreach (IKernVerifier registered in services.GetServices<IKernVerifier>())
@@ -197,7 +211,8 @@ public sealed class KernVerifyRunner
             _timeProvider,
             appOptions,
             runOptions,
-            _verifyOptions);
+            _verifyOptions,
+            transport.App);
 
         VerifyOutcome outcome;
         try

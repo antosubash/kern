@@ -1,0 +1,1 @@
+- Add strict declarative JSON verification spec runner (`*.verify.json`) to `Kern.Verify` with `JsonUnmappedMemberHandling.Disallow`, startup validation, HTTP/Inertia/persona/CLI step execution, and sample specs in `samples/Kern.Playground/Verify/`.

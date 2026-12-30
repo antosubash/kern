@@ -8,10 +8,28 @@ public sealed class KernVerifyOptions
 
     public KernAuthMatrixOptions AuthMatrix { get; } = new();
 
+    public IList<string> SpecDirectories { get; } = [];
+
+    public IList<string> SpecFiles { get; } = [];
+
     public KernVerifyOptions AddVerifier(IKernVerifier verifier)
     {
         ArgumentNullException.ThrowIfNull(verifier);
         Verifiers.Add(verifier);
+        return this;
+    }
+
+    public KernVerifyOptions AddSpecDirectory(string directoryPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        SpecDirectories.Add(directoryPath);
+        return this;
+    }
+
+    public KernVerifyOptions AddSpecFile(string filePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        SpecFiles.Add(filePath);
         return this;
     }
 

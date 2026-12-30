@@ -1,4 +1,5 @@
 using Kern.Core;
+using Microsoft.AspNetCore.Builder;
 
 namespace Kern.Verify;
 
@@ -27,7 +28,8 @@ public sealed class KernVerifyContext
         TimeProvider timeProvider,
         KernOptions appOptions,
         VerifyRunOptions runOptions,
-        KernVerifyOptions verifyOptions)
+        KernVerifyOptions verifyOptions,
+        WebApplication? app = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(http);
@@ -42,6 +44,7 @@ public sealed class KernVerifyContext
         AppOptions = appOptions;
         RunOptions = runOptions;
         VerifyOptions = verifyOptions;
+        App = app;
     }
 
     public IServiceProvider Services { get; }
@@ -55,6 +58,8 @@ public sealed class KernVerifyContext
     public VerifyRunOptions RunOptions { get; }
 
     public KernVerifyOptions VerifyOptions { get; }
+
+    public WebApplication? App { get; }
 
     public VerifyEvidenceCollector Evidence { get; } = new();
 }

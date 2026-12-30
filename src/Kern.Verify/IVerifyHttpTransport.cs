@@ -16,6 +16,8 @@ public interface IVerifyHttpTransport : IAsyncDisposable
 
     IServiceProvider Services { get; }
 
+    WebApplication? App { get; }
+
     HttpClient CreateClient();
 }
 
@@ -33,6 +35,8 @@ internal sealed class InProcessVerifyTransport : IVerifyHttpTransport
     public string TargetDescription => "in-process";
 
     public IServiceProvider Services => _app.Services;
+
+    public WebApplication? App => _app;
 
     public static async Task<InProcessVerifyTransport> StartAsync(
         KernOptions sourceOptions,
@@ -125,6 +129,8 @@ internal sealed class LiveVerifyTransport : IVerifyHttpTransport
     public string TargetDescription => _baseUrl.ToString();
 
     public IServiceProvider Services => _services;
+
+    public WebApplication? App => null;
 
     public HttpClient CreateClient()
     {

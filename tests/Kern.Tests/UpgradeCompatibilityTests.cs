@@ -145,6 +145,41 @@ public sealed class UpgradeCompatibilityTests
                 cancellationToken);
         }
 
+        Guid apiTokenId = Guid.CreateVersion7();
+        const string apiTokenHash = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        await using (PostgresApiTokenStore tokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await tokenStore.EnsureSchemaAsync(cancellationToken);
+            _ = await tokenStore.CreateAsync(
+                apiTokenId,
+                apiTokenHash,
+                _sessionUserId,
+                "Upgrade Probe Token",
+                ["tasks:read"],
+                sessionExpiresAt,
+                cancellationToken);
+        }
+
+        Guid authTokenId = Guid.CreateVersion7();
+        const string authTokenHash = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        await using (PostgresAuthTokenStore authTokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await authTokenStore.EnsureSchemaAsync(cancellationToken);
+            _ = await authTokenStore.CreateAsync(
+                authTokenId,
+                authTokenHash,
+                _sessionUserId,
+                AuthTokenPurposes.EmailVerify,
+                sessionExpiresAt,
+                cancellationToken);
+        }
+
         await using (PostgresCacheStore cacheStore = new(
             database.ConnectionString,
             cacheOptions,
@@ -272,6 +307,44 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(_ticketBytes, persistedSession.TicketBytes);
             Assert.Equal(sessionExpiresAt, persistedSession.ExpiresAt);
             Assert.Null(persistedSession.RevokedAt);
+        }
+
+        await using (PostgresApiTokenStore upgradedTokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedTokenStore.EnsureSchemaAsync(cancellationToken);
+            ApiTokenSummary? persistedToken = await upgradedTokenStore.ValidateAndTouchByHashAsync(
+                apiTokenHash,
+                cancellationToken);
+
+            Assert.NotNull(persistedToken);
+            Assert.Equal(apiTokenId, persistedToken.TokenId);
+            Assert.Equal(_sessionUserId, persistedToken.UserId);
+            Assert.Equal("Upgrade Probe Token", persistedToken.Name);
+            Assert.Equal(["tasks:read"], persistedToken.Scopes);
+            Assert.Equal(sessionExpiresAt, persistedToken.ExpiresAt);
+            Assert.Null(persistedToken.RevokedAt);
+        }
+
+        await using (PostgresAuthTokenStore upgradedAuthTokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedAuthTokenStore.EnsureSchemaAsync(cancellationToken);
+            AuthTokenRecord? consumedAuthToken = await upgradedAuthTokenStore.ConsumeByHashAsync(
+                authTokenHash,
+                AuthTokenPurposes.EmailVerify,
+                cancellationToken);
+
+            Assert.NotNull(consumedAuthToken);
+            Assert.Equal(authTokenId, consumedAuthToken.TokenId);
+            Assert.Equal(_sessionUserId, consumedAuthToken.UserId);
+            Assert.Equal(AuthTokenPurposes.EmailVerify, consumedAuthToken.Purpose);
+            Assert.Equal(sessionExpiresAt, consumedAuthToken.ExpiresAt);
+            Assert.NotNull(consumedAuthToken.ConsumedAt);
         }
 
         await using (PostgresCacheStore upgradedCacheStore = new(

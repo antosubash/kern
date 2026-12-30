@@ -62,6 +62,7 @@ public sealed record TeamSummaryProps(Guid Id, string Name);
 | `IEnumerable<T>`, `IReadOnlyCollection<T>`, `IReadOnlyList<T>`, `ICollection<T>`, `IList<T>`, `List<T>`, `HashSet<T>`, `ISet<T>`, `IReadOnlySet<T>`, `Collection<T>`, `ReadOnlyCollection<T>` | `readonly T[]` | Wrapped as `readonly (T)[]` when `T` contains `\|` or starts with `readonly `. |
 | `IDictionary<string, TValue>`, `IReadOnlyDictionary<string, TValue>`, `Dictionary<string, TValue>` | `Readonly<Record<string, TValue>>` | Key must be non-nullable `string`. Non-`string` or `string?` keys fail with `KERN001`. |
 | Non-generic nested or self-referencing `[KernProps]` type | `{TypeName}` | Annotated with `[Kern.Inertia.KernProps]`. |
+| `Sometimes<T>` (`Kern.Core.Sometimes<T>`) | `readonly prop?: T` | Emits an optional TypeScript property (`?:`) and validates `T` recursively (unsupported inner types still emit `KERN001`). |
 | `[JsonPropertyName("name")]` | `readonly name: ...` | Overrides default camelCase naming when non-empty. |
 | `[JsonIgnore]` | *(omitted)* | Excluded from generated interface and type checking. |
 

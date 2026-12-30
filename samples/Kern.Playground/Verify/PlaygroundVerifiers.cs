@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Kern.Auth;
 using Kern.Playground.Models;
+using Kern.Playground.Services;
 using Kern.Verify;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Playground.Verify;
 
@@ -14,6 +17,8 @@ public static class PlaygroundVerification
 
         verify.AddVerifier(new TasksFeatureVerifier());
         verify.AddVerifier(new SsrFeatureVerifier());
+        verify.AddVerifier(new StorageFeatureVerifier());
+        verify.AddVerifier(new AuthAccountFlowsVerifier());
 
         string specDir = Path.Combine(AppContext.BaseDirectory, "Verify");
         if (Directory.Exists(specDir))
@@ -63,6 +68,12 @@ public static class PlaygroundVerification
                 expectedStatus: StatusCodes.Status201Created,
                 requestBody: """{"title":"Auth matrix smoke task"}""");
             matrix.AllowAnonymous(
+                "PATCH",
+                "/api/tasks/{id:int}",
+                samplePath: "/api/tasks/999999",
+                expectedStatus: StatusCodes.Status404NotFound,
+                requestBody: """{"done":true}""");
+            matrix.AllowAnonymous(
                 "POST",
                 "/api/tasks/{id:int}/approval",
                 samplePath: "/api/tasks/999999/approval",
@@ -94,16 +105,66 @@ public static class PlaygroundVerification
                 "/api/auth/login",
                 expectedStatus: StatusCodes.Status401Unauthorized,
                 requestBody: """{"email":"unknown@example.com","password":"wrong-password"}""");
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/auth/email/verify",
+                expectedStatus: StatusCodes.Status400BadRequest,
+                requestBody: """{"token":"invalid-verify-token"}""");
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/auth/password/forgot",
+                expectedStatus: StatusCodes.Status202Accepted,
+                requestBody: """{"email":"unknown@example.com"}""");
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/auth/password/reset",
+                expectedStatus: StatusCodes.Status400BadRequest,
+                requestBody: """{"token":"invalid-reset-token","newPassword":"new-password-123"}""");
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/storage/files",
+                expectedStatus: StatusCodes.Status400BadRequest);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/storage/files/{*key}",
+                samplePath: "/api/storage/files/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/storage/metadata/{*key}",
+                samplePath: "/api/storage/metadata/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "DELETE",
+                "/api/storage/files/{*key}",
+                samplePath: "/api/storage/files/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
 
             // Authenticated & Role-Protected API routes
             matrix.RequireAuthenticated("GET", "/api/me", expectedStatus: StatusCodes.Status200OK);
             matrix.RequireAuthenticated("GET", "/api/auth/me", expectedStatus: StatusCodes.Status200OK);
+            matrix.RequireAuthenticated(
+                "POST",
+                "/api/auth/email/verification-notification",
+                expectedStatus: StatusCodes.Status202Accepted);
             matrix.RequireAuthenticated("GET", "/api/auth/sessions", expectedStatus: StatusCodes.Status200OK);
             matrix.RequireAuthenticated(
                 "DELETE",
                 "/api/auth/sessions/{sessionId:guid}",
                 samplePath: $"/api/auth/sessions/{Guid.Empty}",
                 expectedStatus: StatusCodes.Status404NotFound);
+            matrix.RequireAuthenticated("GET", "/api/auth/tokens", expectedStatus: StatusCodes.Status200OK);
+            matrix.RequireAuthenticated(
+                "POST",
+                "/api/auth/tokens",
+                expectedStatus: StatusCodes.Status201Created,
+                requestBody: """{"name":"Auth matrix smoke token","scopes":["tasks:read"]}""");
+            matrix.RequireAuthenticated(
+                "DELETE",
+                "/api/auth/tokens/{tokenId:guid}",
+                samplePath: $"/api/auth/tokens/{Guid.Empty}",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.RequireAuthenticated("GET", "/api/tokens/verify", expectedStatus: StatusCodes.Status200OK);
             matrix.RequireRoles("GET", "/api/admin/audit", ["Admin"], expectedStatus: StatusCodes.Status200OK);
 
             // Keep session-revoking routes last so persona cookies remain valid for earlier checks.
@@ -120,7 +181,7 @@ public sealed class TasksFeatureVerifier : IKernVerifier
 
     public string Name => "tasks:api-roundtrip";
 
-    public string Description => "Verifies creating and listing tasks via /api/tasks";
+    public string Description => "Verifies creating, partially updating, and listing tasks via /api/tasks";
 
     public VerifyCategory Category => VerifyCategory.Feature;
 
@@ -129,6 +190,7 @@ public sealed class TasksFeatureVerifier : IKernVerifier
         ArgumentNullException.ThrowIfNull(context);
 
         const string title = "Verify framework roundtrip task";
+        const string updatedTitle = "Verify framework patched task";
         using HttpResponseMessage createResponse = await context.Http.PostAsJsonAsync(
             "/api/tasks",
             new { title, notes = "created by TasksFeatureVerifier" },
@@ -138,6 +200,56 @@ public sealed class TasksFeatureVerifier : IKernVerifier
         if (createResponse.StatusCode != HttpStatusCode.Created)
         {
             return VerifyOutcome.Fail($"POST /api/tasks returned {(int)createResponse.StatusCode} instead of 201.");
+        }
+
+        TaskItem? created = await createResponse.Content.ReadFromJsonAsync<TaskItem>(cancellationToken);
+        if (created is null)
+        {
+            return VerifyOutcome.Fail("POST /api/tasks did not return a valid TaskItem body.");
+        }
+
+        // First PATCH: update only done (omit title and notes to verify they remain unchanged).
+        using HttpResponseMessage patchDoneResponse = await context.Http.PatchAsJsonAsync(
+            $"/api/tasks/{created.Id}",
+            new { done = true },
+            cancellationToken);
+        context.Evidence.Add("patchDoneStatus", (int)patchDoneResponse.StatusCode);
+        if (patchDoneResponse.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"PATCH /api/tasks/{created.Id} (done) returned {(int)patchDoneResponse.StatusCode} instead of 200.");
+        }
+
+        TaskItem? afterDonePatch = await patchDoneResponse.Content.ReadFromJsonAsync<TaskItem>(cancellationToken);
+        if (afterDonePatch is null ||
+            !afterDonePatch.Done ||
+            !string.Equals(afterDonePatch.Title, title, StringComparison.Ordinal) ||
+            !string.Equals(afterDonePatch.Notes, "created by TasksFeatureVerifier", StringComparison.Ordinal))
+        {
+            return VerifyOutcome.Fail("PATCH /api/tasks/{id} did not preserve omitted title/notes when updating done.");
+        }
+
+        // Second PATCH: update title and explicitly clear notes with null (omit done).
+        using StringContent clearNotesBody = new(
+            $$"""{"title":"{{updatedTitle}}","notes":null}""",
+            System.Text.Encoding.UTF8,
+            "application/json");
+        using HttpResponseMessage patchClearResponse = await context.Http.PatchAsync(
+            new Uri($"/api/tasks/{created.Id}", UriKind.Relative),
+            clearNotesBody,
+            cancellationToken);
+        context.Evidence.Add("patchClearStatus", (int)patchClearResponse.StatusCode);
+        if (patchClearResponse.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"PATCH /api/tasks/{created.Id} (clear notes) returned {(int)patchClearResponse.StatusCode} instead of 200.");
+        }
+
+        TaskItem? afterClearPatch = await patchClearResponse.Content.ReadFromJsonAsync<TaskItem>(cancellationToken);
+        if (afterClearPatch is null ||
+            !afterClearPatch.Done ||
+            !string.Equals(afterClearPatch.Title, updatedTitle, StringComparison.Ordinal) ||
+            afterClearPatch.Notes.Length != 0)
+        {
+            return VerifyOutcome.Fail("PATCH /api/tasks/{id} did not apply updated title and explicit null notes while preserving done.");
         }
 
         using HttpResponseMessage listResponse = await context.Http.GetAsync(
@@ -153,11 +265,11 @@ public sealed class TasksFeatureVerifier : IKernVerifier
         using JsonDocument doc = JsonDocument.Parse(json);
         bool found = doc.RootElement.EnumerateArray().Any(item =>
             item.TryGetProperty("title", out JsonElement titleProp)
-            && string.Equals(titleProp.GetString(), title, StringComparison.Ordinal));
+            && string.Equals(titleProp.GetString(), updatedTitle, StringComparison.Ordinal));
 
         return found
-            ? VerifyOutcome.Pass("Task created and returned by GET /api/tasks.")
-            : VerifyOutcome.Fail("Created task was not found in GET /api/tasks response.");
+            ? VerifyOutcome.Pass("Task created, partially updated via PATCH, and returned by GET /api/tasks.")
+            : VerifyOutcome.Fail("Patched task was not found in GET /api/tasks response.");
     }
 }
 
@@ -194,3 +306,170 @@ public sealed class SsrFeatureVerifier : IKernVerifier
             : VerifyOutcome.Fail("GET /ssr response did not contain an HTML document.");
     }
 }
+
+public sealed class StorageFeatureVerifier : IKernVerifier
+{
+    public string Feature => "storage";
+
+    public string Name => "storage:api-roundtrip";
+
+    public string Description => "Verifies uploading, reading metadata, downloading, and deleting a file via /api/storage";
+
+    public VerifyCategory Category => VerifyCategory.Feature;
+
+    public async Task<VerifyOutcome> VerifyAsync(KernVerifyContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        const string key = "verify/hello.txt";
+        const string payload = "hello from Kern.Storage verifier";
+
+        using StringContent uploadBody = new(payload, System.Text.Encoding.UTF8, "text/plain");
+        using HttpResponseMessage uploadResponse = await context.Http.PostAsync(
+            new Uri($"/api/storage/files?key={Uri.EscapeDataString(key)}", UriKind.Relative),
+            uploadBody,
+            cancellationToken);
+
+        context.Evidence.Add("uploadStatus", (int)uploadResponse.StatusCode);
+        if (uploadResponse.StatusCode != HttpStatusCode.Created)
+        {
+            return VerifyOutcome.Fail($"POST /api/storage/files returned {(int)uploadResponse.StatusCode} instead of 201.");
+        }
+
+        using HttpResponseMessage downloadResponse = await context.Http.GetAsync(
+            new Uri($"/api/storage/files/{key}", UriKind.Relative),
+            cancellationToken);
+        context.Evidence.Add("downloadStatus", (int)downloadResponse.StatusCode);
+        if (downloadResponse.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"GET /api/storage/files/{key} returned {(int)downloadResponse.StatusCode} instead of 200.");
+        }
+
+        string downloaded = await downloadResponse.Content.ReadAsStringAsync(cancellationToken);
+        if (!string.Equals(downloaded, payload, StringComparison.Ordinal))
+        {
+            return VerifyOutcome.Fail("Downloaded file contents did not match uploaded payload.");
+        }
+
+        using HttpResponseMessage deleteResponse = await context.Http.DeleteAsync(
+            new Uri($"/api/storage/files/{key}", UriKind.Relative),
+            cancellationToken);
+        context.Evidence.Add("deleteStatus", (int)deleteResponse.StatusCode);
+
+        return deleteResponse.StatusCode == HttpStatusCode.OK
+            ? VerifyOutcome.Pass("Uploaded, downloaded, and deleted file cleanly via /api/storage.")
+            : VerifyOutcome.Fail($"DELETE /api/storage/files/{key} returned {(int)deleteResponse.StatusCode} instead of 200.");
+    }
+}
+
+public sealed class AuthAccountFlowsVerifier : IKernVerifier
+{
+    public string Feature => "auth";
+
+    public string Name => "auth:account-flows";
+
+    public string Description => "Verifies anti-enumeration forgot password, email verification, cross-purpose rejection, and password reset flows";
+
+    public VerifyCategory Category => VerifyCategory.Feature;
+
+    public async Task<VerifyOutcome> VerifyAsync(KernVerifyContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        IKernAuthTokenManager tokenManager = context.Services.GetRequiredService<IKernAuthTokenManager>();
+        IPlaygroundUserStore userStore = context.Services.GetRequiredService<IPlaygroundUserStore>();
+
+        using HttpResponseMessage knownForgot = await context.Http.PostAsJsonAsync(
+            new Uri("/api/auth/password/forgot", UriKind.Relative),
+            new { email = PlaygroundUserStore.DemoEmail },
+            cancellationToken);
+        using HttpResponseMessage unknownForgot = await context.Http.PostAsJsonAsync(
+            new Uri("/api/auth/password/forgot", UriKind.Relative),
+            new { email = "nonexistent-verify@example.com" },
+            cancellationToken);
+
+        string knownBody = await knownForgot.Content.ReadAsStringAsync(cancellationToken);
+        string unknownBody = await unknownForgot.Content.ReadAsStringAsync(cancellationToken);
+
+        context.Evidence.Add("knownForgotStatus", (int)knownForgot.StatusCode);
+        context.Evidence.Add("unknownForgotStatus", (int)unknownForgot.StatusCode);
+
+        if (knownForgot.StatusCode != HttpStatusCode.Accepted
+            || unknownForgot.StatusCode != HttpStatusCode.Accepted
+            || !string.Equals(knownBody, unknownBody, StringComparison.Ordinal))
+        {
+            return VerifyOutcome.Fail("POST /api/auth/password/forgot did not return identical 202 Accepted responses.");
+        }
+
+        IssuedAuthToken verifyIssued = await tokenManager.IssueEmailVerificationTokenAsync(
+            "demo-user",
+            cancellationToken: cancellationToken);
+
+        using HttpResponseMessage verifyOk = await context.Http.PostAsJsonAsync(
+            new Uri("/api/auth/email/verify", UriKind.Relative),
+            new { token = verifyIssued.PlaintextToken },
+            cancellationToken);
+        context.Evidence.Add("verifyStatus", (int)verifyOk.StatusCode);
+        if (verifyOk.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"POST /api/auth/email/verify returned {(int)verifyOk.StatusCode} instead of 200.");
+        }
+
+        using HttpResponseMessage verifyReplay = await context.Http.PostAsJsonAsync(
+            new Uri("/api/auth/email/verify", UriKind.Relative),
+            new { token = verifyIssued.PlaintextToken },
+            cancellationToken);
+        context.Evidence.Add("verifyReplayStatus", (int)verifyReplay.StatusCode);
+        if (verifyReplay.StatusCode != HttpStatusCode.BadRequest)
+        {
+            return VerifyOutcome.Fail($"Replayed email verification returned {(int)verifyReplay.StatusCode} instead of 400.");
+        }
+
+        IssuedAuthToken resetIssued = await tokenManager.IssuePasswordResetTokenAsync(
+            "demo-user",
+            cancellationToken: cancellationToken);
+
+        using HttpResponseMessage wrongPurpose = await context.Http.PostAsJsonAsync(
+            new Uri("/api/auth/email/verify", UriKind.Relative),
+            new { token = resetIssued.PlaintextToken },
+            cancellationToken);
+        context.Evidence.Add("wrongPurposeStatus", (int)wrongPurpose.StatusCode);
+        if (wrongPurpose.StatusCode != HttpStatusCode.BadRequest)
+        {
+            return VerifyOutcome.Fail($"Cross-purpose token accepted by email verify ({(int)wrongPurpose.StatusCode}).");
+        }
+
+        string? configuredSeed = Environment.GetEnvironmentVariable("PLAYGROUND_DEMO_PASSWORD");
+        string originalPassword = string.IsNullOrWhiteSpace(configuredSeed) ? "kern-demo-pass" : configuredSeed;
+
+        try
+        {
+            using HttpResponseMessage resetOk = await context.Http.PostAsJsonAsync(
+                new Uri("/api/auth/password/reset", UriKind.Relative),
+                new { token = resetIssued.PlaintextToken, newPassword = "verified-temp-password" },
+                cancellationToken);
+            context.Evidence.Add("resetStatus", (int)resetOk.StatusCode);
+            if (resetOk.StatusCode != HttpStatusCode.OK)
+            {
+                return VerifyOutcome.Fail($"POST /api/auth/password/reset returned {(int)resetOk.StatusCode} instead of 200.");
+            }
+
+            using HttpResponseMessage resetReplay = await context.Http.PostAsJsonAsync(
+                new Uri("/api/auth/password/reset", UriKind.Relative),
+                new { token = resetIssued.PlaintextToken, newPassword = "another-temp-password" },
+                cancellationToken);
+            context.Evidence.Add("resetReplayStatus", (int)resetReplay.StatusCode);
+            if (resetReplay.StatusCode != HttpStatusCode.BadRequest)
+            {
+                return VerifyOutcome.Fail($"Replayed password reset returned {(int)resetReplay.StatusCode} instead of 400.");
+            }
+        }
+        finally
+        {
+            _ = await userStore.UpdatePasswordAsync("demo-user", originalPassword, cancellationToken);
+        }
+
+        return VerifyOutcome.Pass("Verified anti-enumeration, email verification, cross-purpose rejection, and password reset flows.");
+    }
+}
+

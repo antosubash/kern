@@ -12,6 +12,7 @@
 | `DistributedFixedWindowRateLimiter` | `System.Threading.RateLimiting.RateLimiter` subclass delegating permit acquisition to `IRateLimitStore` and emitting redacted diagnostics. |
 | `IRateLimitStore` | Driver interface for `TryAcquireFixedWindowAsync`, `ResetPartitionAsync`, `PruneExpiredAsync`, `ListActiveAsync`, and `EnsureSchemaAsync`. |
 | `PostgresRateLimitStore` | Multi-node PostgreSQL store using an atomic CTE upsert on `kern_rate_limits`, lock-free DDL fast-path, and authoritative database `now()` clock. |
+| `RedisRateLimitStore` (`Kern.Redis`) | Optional Redis store using atomic fixed-window Lua scripts on Redis `TIME` with SHA-256 hashed keyspace identifiers; see [Redis Backplane Drivers](./redis.md). |
 | `InMemoryRateLimitStore` | Thread-safe, `TimeProvider`-driven in-memory fake implementing the same `IRateLimitStore` contract for unit tests and local dev. |
 | `KernRateLimitingValidator` | Aggregates all invalid policy, path, and connection string settings before the first request without echoing raw credentials (Rules 10 & 14). |
 | CLI Commands | `ratelimit:list`, `ratelimit:reset`, and `ratelimit:prune` registered through `KernRateLimitingPackage`. |

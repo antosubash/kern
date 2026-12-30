@@ -22,6 +22,48 @@ public sealed class LoginRequest
 #pragma warning restore CA1056
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class CreateApiTokenRequest
+{
+    [Required(ErrorMessage = "Token name is required.")]
+    [StringLength(128, MinimumLength = 1)]
+    public string Name { get; set; } = string.Empty;
+
+    public IReadOnlyList<string>? Scopes { get; set; }
+
+    [Range(1, 365, ErrorMessage = "ExpiresInDays must be between 1 and 365.")]
+    public int? ExpiresInDays { get; set; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class VerifyEmailRequest
+{
+    [Required(ErrorMessage = "Token is required.")]
+    [StringLength(256, MinimumLength = 1)]
+    public string Token { get; set; } = string.Empty;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class ForgotPasswordRequest
+{
+    [Required(ErrorMessage = "Email is required.")]
+    [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+    [StringLength(200)]
+    public string Email { get; set; } = string.Empty;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class ResetPasswordRequest
+{
+    [Required(ErrorMessage = "Token is required.")]
+    [StringLength(256, MinimumLength = 1)]
+    public string Token { get; set; } = string.Empty;
+
+    [Required(ErrorMessage = "New password is required.")]
+    [StringLength(200, MinimumLength = 8, ErrorMessage = "New password must be between 8 and 200 characters.")]
+    public string NewPassword { get; set; } = string.Empty;
+}
+
 [KernProps]
 public sealed record AuthUserSummary(string Id, string Email, string Name);
 
@@ -53,4 +95,9 @@ public sealed record AccountPageProps(
     string RealtimeHubPath,
     IReadOnlyList<AccountSessionItem> Sessions);
 
-public sealed record PlaygroundUserRecord(string Id, string Email, string Name, string PasswordHash);
+public sealed record PlaygroundUserRecord(
+    string Id,
+    string Email,
+    string Name,
+    string PasswordHash,
+    DateTimeOffset? EmailVerifiedAt = null);

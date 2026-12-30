@@ -5,17 +5,19 @@ internal static class SsrTemplates
     public static IReadOnlyDictionary<string, string> Build(
         string appName,
         string rootNamespace,
-        string packageVersion)
+        string packageVersion,
+        ScaffoldFeatures? features = null)
     {
-        return new Dictionary<string, string>(StringComparer.Ordinal)
+        ScaffoldFeatures resolvedFeatures = features ?? ScaffoldFeatures.None;
+        Dictionary<string, string> files = new(StringComparer.Ordinal)
         {
             [$"{appName}.slnx"] = Slnx(appName),
-            [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion),
+            [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion, resolvedFeatures),
             ["Properties/launchSettings.json"] = LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
-            ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace),
+            ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace, resolvedFeatures),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
-            ["Routes/ApiRoutes.cs"] = ApiRoutesCs(rootNamespace),
+            ["Routes/ApiRoutes.cs"] = PresetTemplates.BuildApiRoutesCs(rootNamespace, resolvedFeatures),
             ["Handlers/Home/HomeHandler.cs"] = HomeHandlerCs(rootNamespace),
             ["Components/_Imports.razor"] = ImportsRazor(rootNamespace),
             ["Components/Pages/HomePage.razor"] = HomePageRazor(appName),
@@ -23,6 +25,9 @@ internal static class SsrTemplates
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
         };
+
+        PresetTemplates.AddPresetFiles(files, rootNamespace, resolvedFeatures);
+        return files;
     }
 
     internal static string LaunchSettingsJson() =>
@@ -50,25 +55,28 @@ internal static class SsrTemplates
         </Solution>
         """;
 
-    private static string Csproj(string rootNamespace, string packageVersion) =>
-        $$"""
-        <Project Sdk="Microsoft.NET.Sdk.Web">
+    private static string Csproj(string rootNamespace, string packageVersion, ScaffoldFeatures features)
+    {
+        string extraPackages = PresetTemplates.BuildPackageReferences(features, packageVersion);
+        return $$"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
 
-          <PropertyGroup>
-            <TargetFramework>net11.0</TargetFramework>
-            <Nullable>enable</Nullable>
-            <ImplicitUsings>enable</ImplicitUsings>
-            <RootNamespace>{{rootNamespace}}</RootNamespace>
-            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-          </PropertyGroup>
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>enable</ImplicitUsings>
+                <RootNamespace>{{rootNamespace}}</RootNamespace>
+                <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+              </PropertyGroup>
 
-          <ItemGroup>
-            <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
-            <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
-          </ItemGroup>
+              <ItemGroup>
+                <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
+            {{extraPackages}}  </ItemGroup>
 
-        </Project>
-        """;
+            </Project>
+            """;
+    }
 
     private static string ProgramCs(string rootNamespace) =>
         $$"""
@@ -78,40 +86,87 @@ internal static class SsrTemplates
         return await KernApp.RunAsync(args, AppOptions.Create());
         """;
 
-    private static string AppOptionsCs(string appName, string rootNamespace) =>
-        $$"""
-        using Kern.Core;
-        using Kern.Verify;
-        using {{rootNamespace}}.Routes;
-
-        namespace {{rootNamespace}}.Bootstrap;
-
-        /// <summary>
-        /// Single-file application wiring for {{appName}}.
-        /// </summary>
-        public static class AppOptions
+    private static string AppOptionsCs(string appName, string rootNamespace, ScaffoldFeatures features)
+    {
+        if (!features.HasAny)
         {
-            public const string AppName = "{{appName}}";
+            return $$"""
+                using Kern.Core;
+                using Kern.Verify;
+                using {{rootNamespace}}.Routes;
 
-            public static KernOptions Create() =>
-                new()
+                namespace {{rootNamespace}}.Bootstrap;
+
+                /// <summary>
+                /// Single-file application wiring for {{appName}}.
+                /// </summary>
+                public static class AppOptions
                 {
-                    AppName = AppName,
-                    HealthPath = "/up",
-                    EnableRazorComponents = true,
-                    EnableStaticAssets = true,
-                    Packages =
-                    {
-                        new KernVerifyPackage(),
-                    },
-                    Routes =
-                    {
-                        Web = WebRoutes.Map,
-                        Api = ApiRoutes.Map,
-                    },
-                };
+                    public const string AppName = "{{appName}}";
+
+                    public static KernOptions Create() =>
+                        new()
+                        {
+                            AppName = AppName,
+                            HealthPath = "/up",
+                            EnableRazorComponents = true,
+                            EnableStaticAssets = true,
+                            Packages =
+                            {
+                                new KernVerifyPackage(),
+                            },
+                            Routes =
+                            {
+                                Web = WebRoutes.Map,
+                                Api = ApiRoutes.Map,
+                            },
+                        };
+                }
+                """;
         }
-        """;
+
+        string usings = PresetTemplates.BuildAppOptionsUsings(rootNamespace, features, includeInertia: false);
+        string databaseUrlSetup = PresetTemplates.BuildDatabaseUrlSetup(features);
+        string packageWiring = PresetTemplates.BuildPackageWiring(features);
+
+        return $$"""
+            {{usings}}
+
+            namespace {{rootNamespace}}.Bootstrap;
+
+            /// <summary>
+            /// Single-file application wiring for {{appName}}.
+            /// </summary>
+            public static class AppOptions
+            {
+                public const string AppName = "{{appName}}";
+
+                public static KernOptions Create()
+                {
+            {{databaseUrlSetup}}        KernOptions options = new()
+                    {
+                        AppName = AppName,
+                        HealthPath = "/up",
+                        EnableRazorComponents = true,
+                        EnableStaticAssets = true,
+                        ConfigureServices = static services =>
+                        {
+                            // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
+                            services.AddValidation();
+                        },
+                    };
+
+            {{packageWiring}}        options.Packages.Add(new KernVerifyPackage());
+
+                    options.Routes.Web = WebRoutes.Map;
+                    options.Routes.Api = ApiRoutes.Map;
+
+                    return options;
+                }
+            }
+
+            """;
+    }
 
     private static string WebRoutesCs(string rootNamespace) =>
         $$"""
@@ -127,22 +182,6 @@ internal static class SsrTemplates
 
                 endpoints.MapGet("/", HomeHandler.Show)
                     .WithName("home");
-            }
-        }
-        """;
-
-    private static string ApiRoutesCs(string rootNamespace) =>
-        $$"""
-        namespace {{rootNamespace}}.Routes;
-
-        public static class ApiRoutes
-        {
-            public static void Map(IEndpointRouteBuilder endpoints)
-            {
-                ArgumentNullException.ThrowIfNull(endpoints);
-
-                endpoints.MapGet("/ping", static () => "pong")
-                    .WithName("api.ping");
             }
         }
         """;

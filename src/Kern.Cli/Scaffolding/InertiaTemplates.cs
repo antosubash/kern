@@ -5,18 +5,20 @@ internal static class InertiaTemplates
     public static IReadOnlyDictionary<string, string> Build(
         string appName,
         string rootNamespace,
-        string packageVersion)
+        string packageVersion,
+        ScaffoldFeatures? features = null)
     {
-        return new Dictionary<string, string>(StringComparer.Ordinal)
+        ScaffoldFeatures resolvedFeatures = features ?? ScaffoldFeatures.None;
+        Dictionary<string, string> files = new(StringComparer.Ordinal)
         {
             [$"{appName}.slnx"] = Slnx(appName),
-            [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion),
+            [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion, resolvedFeatures),
             ["Properties/launchSettings.json"] = SsrTemplates.LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
-            ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace),
+            ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace, resolvedFeatures),
             ["Models/HomeProps.cs"] = HomePropsCs(rootNamespace),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
-            ["Routes/ApiRoutes.cs"] = ApiRoutesCs(rootNamespace),
+            ["Routes/ApiRoutes.cs"] = PresetTemplates.BuildApiRoutesCs(rootNamespace, resolvedFeatures),
             ["Handlers/Home/HomeHandler.cs"] = HomeHandlerCs(rootNamespace),
             ["Resources/views/app.html"] = AppHtml(),
             ["Resources/css/app.css"] = AppCss(),
@@ -31,6 +33,9 @@ internal static class InertiaTemplates
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
         };
+
+        PresetTemplates.AddPresetFiles(files, rootNamespace, resolvedFeatures);
+        return files;
     }
 
     private static string Slnx(string appName) =>
@@ -40,27 +45,30 @@ internal static class InertiaTemplates
         </Solution>
         """;
 
-    private static string Csproj(string rootNamespace, string packageVersion) =>
-        $$"""
-        <Project Sdk="Microsoft.NET.Sdk.Web">
+    private static string Csproj(string rootNamespace, string packageVersion, ScaffoldFeatures features)
+    {
+        string extraPackages = PresetTemplates.BuildPackageReferences(features, packageVersion);
+        return $$"""
+            <Project Sdk="Microsoft.NET.Sdk.Web">
 
-          <PropertyGroup>
-            <TargetFramework>net11.0</TargetFramework>
-            <Nullable>enable</Nullable>
-            <ImplicitUsings>enable</ImplicitUsings>
-            <RootNamespace>{{rootNamespace}}</RootNamespace>
-            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-          </PropertyGroup>
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>enable</ImplicitUsings>
+                <RootNamespace>{{rootNamespace}}</RootNamespace>
+                <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+              </PropertyGroup>
 
-          <ItemGroup>
-            <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
-            <PackageReference Include="Kern.Inertia" Version="{{packageVersion}}" />
-            <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
-            <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" />
-          </ItemGroup>
+              <ItemGroup>
+                <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Inertia" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" />
+            {{extraPackages}}  </ItemGroup>
 
-        </Project>
-        """;
+            </Project>
+            """;
+    }
 
     private static string ProgramCs(string rootNamespace) =>
         $$"""
@@ -70,49 +78,63 @@ internal static class InertiaTemplates
         return await KernApp.RunAsync(args, AppOptions.Create());
         """;
 
-    private static string AppOptionsCs(string appName, string rootNamespace) =>
-        $$"""
-        using Kern.Core;
-        using Kern.Inertia;
-        using Kern.Verify;
-        using {{rootNamespace}}.Routes;
+    private static string AppOptionsCs(string appName, string rootNamespace, ScaffoldFeatures features)
+    {
+        string usings = PresetTemplates.BuildAppOptionsUsings(rootNamespace, features, includeInertia: true);
+        string databaseUrlSetup = PresetTemplates.BuildDatabaseUrlSetup(features);
+        string packageWiring = PresetTemplates.BuildPackageWiring(features);
+        string configureServices = features.HasAny
+            ? """
+                        ConfigureServices = static services =>
+                        {
+                            // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
+                            services.AddValidation();
+                        },
 
-        namespace {{rootNamespace}}.Bootstrap;
+                """
+            : string.Empty;
 
-        /// <summary>
-        /// Single-file application wiring for {{appName}}.
-        /// </summary>
-        public static class AppOptions
-        {
-            public const string AppName = "{{appName}}";
+        return $$"""
+            {{usings}}
 
-            public static KernOptions Create()
+            namespace {{rootNamespace}}.Bootstrap;
+
+            /// <summary>
+            /// Single-file application wiring for {{appName}}.
+            /// </summary>
+            public static class AppOptions
             {
-                KernOptions options = new()
-                {
-                    AppName = AppName,
-                    HealthPath = "/up",
-                };
+                public const string AppName = "{{appName}}";
 
-                options.Packages.Add(new KernInertiaPackage(static inertia =>
+                public static KernOptions Create()
                 {
-                    inertia.DefaultTitle = AppName;
-                    inertia.UseVite = true;
-                    inertia.Vite.EntryPoint = "Resources/js/app.tsx";
-                    inertia.Share = static (_, _) => Task.FromResult(new InertiaProps
+            {{databaseUrlSetup}}        KernOptions options = new()
                     {
-                        ["appName"] = AppName,
-                    });
-                }));
-                options.Packages.Add(new KernVerifyPackage());
+                        AppName = AppName,
+                        HealthPath = "/up",
+            {{configureServices}}        };
 
-                options.Routes.Web = WebRoutes.Map;
-                options.Routes.Api = ApiRoutes.Map;
+            {{packageWiring}}        options.Packages.Add(new KernInertiaPackage(static inertia =>
+                    {
+                        inertia.DefaultTitle = AppName;
+                        inertia.UseVite = true;
+                        inertia.Vite.EntryPoint = "Resources/js/app.tsx";
+                        inertia.Share = static (_, _) => Task.FromResult(new InertiaProps
+                        {
+                            ["appName"] = AppName,
+                        });
+                    }));
+                    options.Packages.Add(new KernVerifyPackage());
 
-                return options;
+                    options.Routes.Web = WebRoutes.Map;
+                    options.Routes.Api = ApiRoutes.Map;
+
+                    return options;
+                }
             }
-        }
-        """;
+
+            """;
+    }
 
     private static string HomePropsCs(string rootNamespace) =>
         $$"""
@@ -138,22 +160,6 @@ internal static class InertiaTemplates
 
                 endpoints.MapGet("/", HomeHandler.Show)
                     .WithName("home");
-            }
-        }
-        """;
-
-    private static string ApiRoutesCs(string rootNamespace) =>
-        $$"""
-        namespace {{rootNamespace}}.Routes;
-
-        public static class ApiRoutes
-        {
-            public static void Map(IEndpointRouteBuilder endpoints)
-            {
-                ArgumentNullException.ThrowIfNull(endpoints);
-
-                endpoints.MapGet("/ping", static () => "pong")
-                    .WithName("api.ping");
             }
         }
         """;

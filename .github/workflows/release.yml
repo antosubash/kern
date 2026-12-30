@@ -48,9 +48,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
       KERN_TEST_POSTGRES_URL: Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern
+      KERN_TEST_REDIS_URL: 127.0.0.1:6379
 
     steps:
       - name: Checkout
@@ -142,7 +152,7 @@ jobs:
       - name: Release dry-run (changelog, version rules, pack all packages, scaffold smoke apps)
         run: bash scripts/release-dry-run.sh
 
-      - name: Pack all 14 Kern.* packages
+      - name: Pack all 16 Kern.* packages
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -150,8 +160,8 @@ jobs:
           mkdir -p ./artifacts/nupkgs
           dotnet pack Kern.slnx -c Release --no-restore -o ./artifacts/nupkgs -warnaserror
           count="$(find ./artifacts/nupkgs -maxdepth 1 -type f -name "Kern.*.${RELEASE_VERSION}.nupkg" | wc -l | tr -d '[:space:]')"
-          if [[ "$count" != "14" ]]; then
-            echo "ERROR: Expected 14 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
+          if [[ "$count" != "16" ]]; then
+            echo "ERROR: Expected 16 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
             ls -la ./artifacts/nupkgs >&2
             exit 1
           fi

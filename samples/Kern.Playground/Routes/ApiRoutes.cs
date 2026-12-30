@@ -2,21 +2,15 @@ using System.Globalization;
 using System.Security.Claims;
 using Kern.AI;
 using Kern.Auth;
-using Kern.Jobs;
 using Kern.Jobs.Workflows;
-using Kern.Mail;
-using Kern.Playground.Components.Mail;
 using Kern.Playground.Handlers.Auth;
-using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
-using Kern.Realtime;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Kern.Playground.Routes;
 
@@ -28,6 +22,9 @@ public static class ApiRoutes
 
         routes.MapGet("/ping", static () => "pong").WithName("api.ping");
         MapAuthRoutes(routes);
+        AuthAccountRoutes.Map(routes);
+        StorageRoutes.Map(routes);
+        TaskRoutes.Map(routes);
 
         routes.MapGet(
             "/me",
@@ -48,80 +45,6 @@ public static class ApiRoutes
             }))
             .RequireAuthorization(static policy => policy.RequireRole("Admin"))
             .WithName("api.admin.audit");
-
-        routes.MapGet(
-            "/tasks",
-            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))
-            .WithName("api.tasks.index");
-
-        routes.MapGet(
-            "/tasks/stats",
-            static async (
-                HybridCache cache,
-                ITaskRepository repository,
-                CancellationToken cancellationToken) =>
-                TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
-            .WithName("api.tasks.stats");
-
-        routes.MapPost(
-            "/tasks",
-            static async (
-                CreateTaskRequest request,
-                ITaskRepository repository,
-                HybridCache cache,
-                IKernQueue queue,
-                IKernMailer mailer,
-                IKernBroadcaster broadcaster,
-                CancellationToken cancellationToken) =>
-            {
-                TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
-                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
-                _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
-                string safeTitle = task.Title.Replace('\r', ' ').Replace('\n', ' ');
-                _ = await mailer.SendTemplateAsync<TaskCreatedEmail>(
-                    new KernMailTemplateMessage
-                    {
-                        To = [new KernMailAddress("tasks@kern.playground.local", "Playground Team")],
-                        Subject = $"New task created: {safeTitle}",
-                    },
-                    new Dictionary<string, object?>
-                    {
-                        ["TaskId"] = task.Id,
-                        ["TaskTitle"] = task.Title,
-                        ["Notes"] = task.Notes,
-                    },
-                    cancellationToken: cancellationToken);
-                await broadcaster.InvalidateAsync("tasks", cancellationToken);
-                return TypedResults.Created($"/api/tasks/{task.Id}", task);
-            })
-            .WithName("api.tasks.store");
-
-        routes.MapPost(
-            "/tasks/{id:int}/approval",
-            static async (
-                int id,
-                ITaskRepository repository,
-                IKernWorkflowEngine workflows,
-                CancellationToken cancellationToken) =>
-            {
-                IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
-                TaskItem? task = tasks.FirstOrDefault(item => item.Id == id);
-                if (task is null)
-                {
-                    return Results.NotFound();
-                }
-
-                WorkflowStartResult result = await workflows.StartAsync(
-                    new TaskApprovalWorkflow(task.Id, task.Title),
-                    new WorkflowStartOptions { DeduplicationKey = $"task-approval:{task.Id}" },
-                    cancellationToken);
-
-                return Results.Accepted(
-                    $"/api/workflows/{result.RunId}",
-                    new { runId = result.RunId, created = result.Created });
-            })
-            .WithName("api.tasks.approval");
 
         routes.MapGet(
             "/workflows/{runId:guid}",
@@ -420,5 +343,155 @@ public static class ApiRoutes
             })
             .RequireAuthorization()
             .WithName("api.auth.sessions.revokeAll");
+
+        routes.MapGet(
+            "/auth/tokens",
+            static async (
+                HttpContext httpContext,
+                IKernApiTokenManager tokenManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                IReadOnlyList<ApiTokenSummary> tokens = await tokenManager.ListActiveTokensAsync(
+                    currentUser.Id,
+                    limit: 50,
+                    cancellationToken);
+
+                return Results.Ok(new
+                {
+                    tokens = tokens.Select(static token => new
+                    {
+                        tokenId = token.TokenId.ToString("D", CultureInfo.InvariantCulture),
+                        name = token.Name,
+                        scopes = token.Scopes,
+                        createdAt = token.CreatedAt,
+                        lastUsedAt = token.LastUsedAt,
+                        expiresAt = token.ExpiresAt,
+                    }),
+                });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tokens:read"))
+            .WithName("api.auth.tokens.index");
+
+        routes.MapPost(
+            "/auth/tokens",
+            static async (
+                CreateApiTokenRequest request,
+                HttpContext httpContext,
+                IKernApiTokenManager tokenManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                if (string.IsNullOrWhiteSpace(request.Name))
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["name"] = ["Token name must not be blank."],
+                    });
+                }
+
+                IReadOnlyList<string> scopes = request.Scopes is { Count: > 0 }
+                    ? request.Scopes
+                    : ["tasks:read"];
+
+                TimeSpan? lifetime = request.ExpiresInDays is int days
+                    ? TimeSpan.FromDays(days)
+                    : null;
+
+                IssuedApiToken issued;
+                try
+                {
+                    issued = await tokenManager.CreateTokenAsync(
+                        currentUser.Id,
+                        request.Name,
+                        scopes,
+                        lifetime,
+                        cancellationToken);
+                }
+                catch (ArgumentException ex)
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["scopes"] = [ex.Message],
+                    });
+                }
+
+                string tokenId = issued.Token.TokenId.ToString("D", CultureInfo.InvariantCulture);
+                return Results.Created(
+                    $"/api/auth/tokens/{tokenId}",
+                    new
+                    {
+                        token = new
+                        {
+                            tokenId,
+                            name = issued.Token.Name,
+                            scopes = issued.Token.Scopes,
+                            createdAt = issued.Token.CreatedAt,
+                            expiresAt = issued.Token.ExpiresAt,
+                        },
+                        plaintextToken = issued.PlaintextToken,
+                    });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tokens:write"))
+            .WithName("api.auth.tokens.store");
+
+        routes.MapDelete(
+            "/auth/tokens/{tokenId:guid}",
+            static async (
+                Guid tokenId,
+                HttpContext httpContext,
+                IKernApiTokenManager tokenManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                IReadOnlyList<ApiTokenSummary> ownedTokens = await tokenManager.ListActiveTokensAsync(
+                    currentUser.Id,
+                    limit: 100,
+                    cancellationToken);
+
+                if (!ownedTokens.Any(token => token.TokenId == tokenId))
+                {
+                    return Results.NotFound();
+                }
+
+                _ = await tokenManager.RevokeTokenAsync(tokenId, cancellationToken);
+                return Results.Ok(new
+                {
+                    revoked = true,
+                    tokenId = tokenId.ToString("D", CultureInfo.InvariantCulture),
+                });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tokens:write"))
+            .WithName("api.auth.tokens.destroy");
+
+        routes.MapGet(
+            "/tokens/verify",
+            static (HttpContext httpContext) =>
+            {
+                string? userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+                string? tokenId = httpContext.User.FindFirstValue(KernAuthDefaults.ApiTokenIdClaimType);
+                string[] scopes = [.. httpContext.User
+                    .FindAll(KernAuthDefaults.ApiTokenScopeClaimType)
+                    .Select(static claim => claim.Value)];
+
+                return Results.Ok(new { userId, tokenId, scopes });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tasks:read"))
+            .WithName("api.tokens.verify");
     }
 }

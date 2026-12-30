@@ -18,6 +18,7 @@ public static class KernDiagnostics
     public const string CacheName = "Kern.Cache";
     public const string RateLimitingName = "Kern.RateLimiting";
     public const string MailName = "Kern.Mail";
+    public const string StorageName = "Kern.Storage";
 
     public const string Version = "1.0.0";
 
@@ -31,6 +32,7 @@ public static class KernDiagnostics
         CacheName,
         RateLimitingName,
         MailName,
+        StorageName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -43,6 +45,7 @@ public static class KernDiagnostics
         CacheName,
         RateLimitingName,
         MailName,
+        StorageName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -61,6 +64,8 @@ public static class KernDiagnostics
 
     public static ActivitySource MailSource { get; } = new(MailName, Version);
 
+    public static ActivitySource StorageSource { get; } = new(StorageName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -76,6 +81,8 @@ public static class KernDiagnostics
     public static Meter RateLimitingMeter { get; } = new(RateLimitingName, Version);
 
     public static Meter MailMeter { get; } = new(MailName, Version);
+
+    public static Meter StorageMeter { get; } = new(StorageName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -141,6 +148,16 @@ public static class KernDiagnostics
         "kern.mail.duration",
         unit: "ms",
         description: "Duration of transactional email transport delivery in milliseconds.");
+
+    public static Counter<long> StorageOperations { get; } = StorageMeter.CreateCounter<long>(
+        "kern.storage.operations",
+        unit: "{operation}",
+        description: "Number of object storage operations.");
+
+    public static Counter<long> StorageBytes { get; } = StorageMeter.CreateCounter<long>(
+        "kern.storage.bytes",
+        unit: "By",
+        description: "Number of bytes written to or read from object storage.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

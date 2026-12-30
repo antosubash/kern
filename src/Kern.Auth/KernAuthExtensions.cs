@@ -41,6 +41,18 @@ public static class KernAuthExtensions
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
+            services.AddSingleton<IApiTokenStore>(sp =>
+                new PostgresApiTokenStore(
+                    connectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
+            services.AddSingleton<IAuthTokenStore>(sp =>
+                new PostgresAuthTokenStore(
+                    connectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
             services.AddSingleton<IXmlRepository>(
                 _ => new PostgresDataProtectionKeyRepository(connectionString));
         }
@@ -48,6 +60,12 @@ public static class KernAuthExtensions
         {
             services.AddSingleton<IAuthSessionStore>(sp =>
                 new InMemoryAuthSessionStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<IApiTokenStore>(sp =>
+                new InMemoryApiTokenStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<IAuthTokenStore>(sp =>
+                new InMemoryAuthTokenStore(sp.GetRequiredService<TimeProvider>()));
 
             services.AddSingleton<IXmlRepository, InMemoryDataProtectionKeyRepository>();
         }
@@ -69,21 +87,58 @@ public static class KernAuthExtensions
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetService<IKernRealtimeRevoker>()));
 
-        services.AddAuthentication(KernAuthDefaults.AuthenticationScheme)
-            .AddCookie(KernAuthDefaults.AuthenticationScheme, cookie =>
+        services.AddSingleton<IKernApiTokenManager>(sp =>
+            new KernApiTokenManager(
+                sp.GetRequiredService<IApiTokenStore>(),
+                sp.GetRequiredService<TimeProvider>()));
+
+        services.AddSingleton<IKernAuthTokenManager>(sp =>
+            new KernAuthTokenManager(
+                sp.GetRequiredService<IAuthTokenStore>(),
+                sp.GetRequiredService<IKernSessionManager>(),
+                options,
+                sp.GetRequiredService<TimeProvider>()));
+
+        AuthenticationBuilder authBuilder = services.AddAuthentication(static auth =>
+        {
+            auth.DefaultScheme = KernAuthDefaults.SmartScheme;
+            auth.DefaultAuthenticateScheme = KernAuthDefaults.SmartScheme;
+            auth.DefaultChallengeScheme = KernAuthDefaults.SmartScheme;
+            auth.DefaultForbidScheme = KernAuthDefaults.SmartScheme;
+            auth.DefaultSignInScheme = KernAuthDefaults.AuthenticationScheme;
+            auth.DefaultSignOutScheme = KernAuthDefaults.AuthenticationScheme;
+        });
+
+        authBuilder.AddPolicyScheme(
+            KernAuthDefaults.SmartScheme,
+            "Kern Cookie or API Token",
+            static policy =>
             {
-                cookie.Cookie.Name = options.CookieName;
-                cookie.Cookie.HttpOnly = true;
-                cookie.Cookie.SameSite = options.SameSite;
-                cookie.Cookie.SecurePolicy = options.RequireHttpsCookie
-                    ? CookieSecurePolicy.Always
-                    : CookieSecurePolicy.SameAsRequest;
-                cookie.ExpireTimeSpan = options.SessionLifetime;
-                cookie.SlidingExpiration = options.SlidingExpiration;
-                cookie.LoginPath = options.LoginPath;
-                cookie.Events.OnRedirectToLogin = ctx => HandleRedirectToLogin(ctx, options);
-                cookie.Events.OnRedirectToAccessDenied = ctx => HandleRedirectToAccessDenied(ctx, options);
+                policy.ForwardDefaultSelector = static context =>
+                    context.Request.Headers.TryGetValue("Authorization", out StringValues headerValues)
+                    && headerValues.Count > 0
+                        ? KernAuthDefaults.ApiTokenScheme
+                        : KernAuthDefaults.AuthenticationScheme;
             });
+
+        authBuilder.AddCookie(KernAuthDefaults.AuthenticationScheme, cookie =>
+        {
+            cookie.Cookie.Name = options.CookieName;
+            cookie.Cookie.HttpOnly = true;
+            cookie.Cookie.SameSite = options.SameSite;
+            cookie.Cookie.SecurePolicy = options.RequireHttpsCookie
+                ? CookieSecurePolicy.Always
+                : CookieSecurePolicy.SameAsRequest;
+            cookie.ExpireTimeSpan = options.SessionLifetime;
+            cookie.SlidingExpiration = options.SlidingExpiration;
+            cookie.LoginPath = options.LoginPath;
+            cookie.Events.OnRedirectToLogin = ctx => HandleRedirectToLogin(ctx, options);
+            cookie.Events.OnRedirectToAccessDenied = ctx => HandleRedirectToAccessDenied(ctx, options);
+        });
+
+        authBuilder.AddScheme<KernApiTokenAuthenticationOptions, KernApiTokenAuthenticationHandler>(
+            KernAuthDefaults.ApiTokenScheme,
+            static _ => { });
 
         services.AddOptions<CookieAuthenticationOptions>(KernAuthDefaults.AuthenticationScheme)
             .Configure<KernAuthTicketStore, TimeProvider>(static (cookie, ticketStore, timeProvider) =>
@@ -91,6 +146,14 @@ public static class KernAuthExtensions
                 cookie.SessionStore = ticketStore;
                 cookie.TimeProvider = timeProvider;
             });
+
+        services.AddOptions<KernApiTokenAuthenticationOptions>(KernAuthDefaults.ApiTokenScheme)
+            .Configure<TimeProvider>(static (tokenOptions, timeProvider) =>
+            {
+                tokenOptions.TimeProvider = timeProvider;
+            });
+
+        KernExternalAuthWiring.RegisterProviders(services, authBuilder, options);
 
         services.AddAuthorization();
 
@@ -113,6 +176,8 @@ public static class KernAuthExtensions
         options.Commands.Add(new AuthSessionsCommand());
         options.Commands.Add(new AuthRevokeCommand());
         options.Commands.Add(new AuthPruneCommand());
+        options.Commands.Add(new AuthTokensCommand());
+        options.Commands.Add(new AuthTokenRevokeCommand());
         return options;
     }
 

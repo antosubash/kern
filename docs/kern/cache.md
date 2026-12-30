@@ -9,6 +9,7 @@
 | `HybridCache` (`Microsoft.Extensions.Caching.Hybrid` `11.1.0`) | Provides fast node-local L1 memory caching, built-in stampede protection (single-flight factory execution), serialization, and logical expiration over L2. |
 | `IKernCacheStore` (`: IDistributedCache`) | Extends ASP.NET Core's `IDistributedCache` with `DriverName` and prefix-scoped `CountActiveAsync`, `PruneExpiredAsync`, `ClearAsync`, and `EnsureSchemaAsync`. Registered as the same singleton instance for both `IKernCacheStore` and `IDistributedCache`. |
 | `PostgresCacheStore` | Multi-node L2 PostgreSQL store persisting cache payloads in `kern_cache_entries` with lock-free DDL initialization and authoritative database clock expiration checks. |
+| `RedisCacheStore` (`Kern.Redis`) | Optional Redis L2 store using hashes, expiry ZSETs, and atomic Lua scripts on Redis `TIME`; see [Redis Backplane Drivers](./redis.md). |
 | `InMemoryCacheStore` | Thread-safe, `TimeProvider`-driven in-memory L2 fake implementing the exact same `IKernCacheStore` contract for unit tests and local development without PostgreSQL. |
 | `KernCacheValidator` | Collects and reports all invalid cache configuration settings at once before Kestrel binds (Rule 10), without echoing raw connection strings or passwords (Rule 14). |
 | CLI Commands | `cache:stats`, `cache:prune`, and `cache:clear --force` registered through `KernCachePackage`. |

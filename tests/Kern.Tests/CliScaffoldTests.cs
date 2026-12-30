@@ -231,6 +231,223 @@ public sealed partial class CliScaffoldTests
         }
     }
 
+    [Fact]
+    public async Task NewSsrWithAllPresets_WiresPackagesInOrderAndCreatesStarterFiles()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            using TestConsole console = CreateConsole();
+            int exitCode = await KernCliApp.RunAsync(
+                [
+                    "new",
+                    "PresetSsr",
+                    "--template",
+                    "ssr",
+                    "--with-postgres",
+                    "--with-auth",
+                    "--with-jobs",
+                    "--with-realtime",
+                    "--with-ai",
+                    "-o",
+                    tempDir,
+                ],
+                console,
+                new FakeTimeProvider(_fixedNow),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(0, exitCode);
+            await AssertCommonScaffoldContractsAsync(
+                tempDir,
+                "PresetSsr",
+                ["Kern.Core", "Kern.Data", "Kern.Jobs", "Kern.Auth", "Kern.Realtime", "Kern.AI"],
+                TestContext.Current.CancellationToken);
+
+            Assert.True(File.Exists(Path.Combine(tempDir, "Data/AppDbContext.cs")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "Jobs/WelcomeJob.cs")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "Handlers/Auth/AuthHandler.cs")));
+            Assert.True(File.Exists(Path.Combine(tempDir, "Services/StarterChatClient.cs")));
+
+            string appOptions = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("DATABASE_URL", appOptions, StringComparison.Ordinal);
+            Assert.Contains("services.AddValidation();", appOptions, StringComparison.Ordinal);
+            AssertPackageOrder(
+                appOptions,
+                "KernPostgresPackage",
+                "KernJobsPackage",
+                "KernAuthPackage",
+                "KernRealtimePackage",
+                "KernAIPackage");
+
+            string apiRoutes = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Routes/ApiRoutes.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("/auth/me", apiRoutes, StringComparison.Ordinal);
+            Assert.Contains(".RequireAuthorization()", apiRoutes, StringComparison.Ordinal);
+            AssertAllGeneratedSourceFilesRespectLineCap(tempDir);
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(tempDir);
+        }
+    }
+
+    [Fact]
+    public async Task NewInertiaWithAllPresets_PlacesInertiaAfterAuthAndAI()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            using TestConsole console = CreateConsole();
+            int exitCode = await KernCliApp.RunAsync(
+                [
+                    "new",
+                    "PresetInertia",
+                    "--template",
+                    "inertia",
+                    "--with-postgres",
+                    "--with-auth",
+                    "--with-jobs",
+                    "--with-realtime",
+                    "--with-ai",
+                    "-o",
+                    tempDir,
+                ],
+                console,
+                new FakeTimeProvider(_fixedNow),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(0, exitCode);
+            await AssertCommonScaffoldContractsAsync(
+                tempDir,
+                "PresetInertia",
+                ["Kern.Core", "Kern.Inertia", "Kern.Generators", "Kern.Data", "Kern.Jobs", "Kern.Auth", "Kern.Realtime", "Kern.AI"],
+                TestContext.Current.CancellationToken);
+
+            string appOptions = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("services.AddValidation();", appOptions, StringComparison.Ordinal);
+            AssertPackageOrder(
+                appOptions,
+                "KernPostgresPackage",
+                "KernJobsPackage",
+                "KernAuthPackage",
+                "KernRealtimePackage",
+                "KernAIPackage",
+                "KernInertiaPackage");
+            AssertAllGeneratedSourceFilesRespectLineCap(tempDir);
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(tempDir);
+        }
+    }
+
+    [Fact]
+    public async Task NewWithSingleJobsPreset_IncludesOnlyJobsPackageAndFile()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            using TestConsole console = CreateConsole();
+            int exitCode = await KernCliApp.RunAsync(
+                ["new", "JobsOnly", "--template", "ssr", "--with-jobs", "-o", tempDir],
+                console,
+                new FakeTimeProvider(_fixedNow),
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(0, exitCode);
+            await AssertCommonScaffoldContractsAsync(
+                tempDir,
+                "JobsOnly",
+                ["Kern.Core", "Kern.Jobs"],
+                TestContext.Current.CancellationToken);
+
+            string csproj = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "JobsOnly.csproj"),
+                TestContext.Current.CancellationToken);
+            Assert.DoesNotContain("Kern.Data", csproj, StringComparison.Ordinal);
+            Assert.DoesNotContain("Kern.Auth", csproj, StringComparison.Ordinal);
+            Assert.DoesNotContain("Kern.Realtime", csproj, StringComparison.Ordinal);
+            Assert.DoesNotContain("Kern.AI", csproj, StringComparison.Ordinal);
+
+            Assert.True(File.Exists(Path.Combine(tempDir, "Jobs/WelcomeJob.cs")));
+            Assert.False(File.Exists(Path.Combine(tempDir, "Data/AppDbContext.cs")));
+            Assert.False(File.Exists(Path.Combine(tempDir, "Handlers/Auth/AuthHandler.cs")));
+            Assert.False(File.Exists(Path.Combine(tempDir, "Services/StarterChatClient.cs")));
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(tempDir);
+        }
+    }
+
+    [Fact]
+    public async Task NewWithUnknownPresetFlag_ExitsNonZero()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            using TestConsole console = CreateConsole();
+            int exitCode = await KernCliApp.RunAsync(
+                ["new", "BadPreset", "--with-bogus", "-o", tempDir],
+                console,
+                new FakeTimeProvider(_fixedNow),
+                TestContext.Current.CancellationToken);
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(tempDir));
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(tempDir);
+        }
+    }
+
+    [Fact]
+    public async Task ScaffoldRequest_FourArgumentConstructor_RemainsSupported()
+    {
+        string tempDir = CreateTempDirectory();
+        try
+        {
+            Kern.Cli.Scaffolding.ScaffoldRequest request = new("CompatApp", "ssr", tempDir, Force: false);
+            Kern.Cli.Scaffolding.ScaffoldResult result = await Kern.Cli.Scaffolding.ProjectScaffolder.ScaffoldAsync(
+                request,
+                TestContext.Current.CancellationToken);
+
+            Assert.NotEmpty(result.CreatedFiles);
+            Assert.False(request.Features.HasAny);
+        }
+        finally
+        {
+            DeleteDirectoryIfExists(tempDir);
+        }
+    }
+
+    private static void AssertPackageOrder(string appOptions, params string[] orderedPackages)
+    {
+        int previousIndex = -1;
+        foreach (string packageName in orderedPackages)
+        {
+            int currentIndex = appOptions.IndexOf(packageName, StringComparison.Ordinal);
+            Assert.True(currentIndex >= 0, $"Expected '{packageName}' to be wired in Bootstrap/AppOptions.cs.");
+            Assert.True(currentIndex > previousIndex, $"Expected '{packageName}' to appear after the previous package.");
+            previousIndex = currentIndex;
+        }
+    }
+
+    private static void AssertAllGeneratedSourceFilesRespectLineCap(string directory)
+    {
+        foreach (string file in Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
+        {
+            int lines = File.ReadLines(file).Count();
+            Assert.InRange(lines, 1, 600);
+        }
+    }
+
     private static async Task AssertCommonScaffoldContractsAsync(
         string projectDir,
         string appName,

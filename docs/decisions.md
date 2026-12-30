@@ -9,12 +9,12 @@ Record every architectural decision, approved package (Rule 6), and rejected ide
 - **Reason:** Keeps the framework readable, predictable for humans and coding agents, and free of hidden magic or runtime reflection scanning.
 
 ### 2. Own only the core; reuse .NET 11 / ASP.NET Core built-ins (Rules 5 & 8)
-- **Decision:** Build directly on ASP.NET Core Minimal APIs (`WebApplication`, `IResult`, `EndpointDataSource`), `AddHealthChecks()`/`MapHealthChecks("/up")`, source-generated `AddValidation()` + `JsonUnmappedMemberHandling.Disallow`, `AddRazorComponents()`, `MapStaticAssets()`, and `RazorComponentResult<TComponent>`.
+- **Decision:** Build directly on ASP.NET Core Minimal APIs (`WebApplication`, `IResult`, `EndpointDataSource`), `AddHealthChecks()`/`MapHealthChecks("/up")`, source-generated `AddValidation()` + `JsonUnmappedMemberHandling.Disallow` + `Sometimes<T>` (for partial `PATCH` payloads), `AddRazorComponents()`, `MapStaticAssets()`, and `RazorComponentResult<TComponent>`.
 - **Rejected ideas:**
   - *Custom validation engine (`KernValidationErrors` / `KernResults.Fail`):* Replaced by ASP.NET Core's built-in `AddValidation()` and `ValidationProblemDetails`.
   - *Custom `/up` health handler:* Replaced by `MapHealthChecks("/up")`.
   - *`KernResults.Page<T>()` rename-wrapper:* Handlers return `new RazorComponentResult<TComponent>(...)` directly.
-  - *`Sometimes<T>` in initial core:* Deferred until a real PATCH handler in `samples/Kern.Playground` needs it (Rules 2 & 3).
+  - *`Sometimes<T>` in initial core (superseded):* Deferred until a real `PATCH` handler in `samples/Kern.Playground` needed it (Rules 2 & 3). Now implemented in `Kern.Core` (`Sometimes<T>`, `SometimesJsonConverterFactory`, `SometimesValidatableInfoResolver`) with `Kern.Generators` optional TypeScript property support (`prop?: T`) to back `PATCH /api/tasks/{id}` in `samples/Kern.Playground` while preserving `JsonUnmappedMemberHandling.Disallow` (Rule 11).
 
 ### 3. Single database: PostgreSQL (Rule 4)
 - **Decision:** PostgreSQL via EF Core 11 and `Npgsql.EntityFrameworkCore.PostgreSQL` (added in the data phase) is the sole supported database until the maintainer decides to add a second.
@@ -38,10 +38,13 @@ All packages are widely used, actively released within the last 12 months, and p
 
 | Package | Version | License | Purpose |
 | --- | --- | --- | --- |
+| `AWSSDK.S3` | `4.1.100.3` | Apache-2.0 | Official AWS S3 client supporting AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces, and SigV4 presigned URLs (`Kern.Storage`) |
 | `Spectre.Console` | `0.58.0` | MIT | Rich terminal tables, panels, trees, and spinners (`Kern.Core`, `Kern.Cli`) |
 | `Spectre.Console.Cli` | `0.58.0` | MIT | Strictly parsed CLI commands with DI and `IAnsiConsole` injection (`Kern.Cli`) |
 | `Spectre.Console.Testing` | `0.58.0` | MIT | In-memory `TestConsole` for deterministic CLI tests (`Kern.Tests`) |
 | `Microsoft.CodeAnalysis.BannedApiAnalyzers` | `5.6.0` | MIT | Enforces `BannedSymbols.txt` (async-only, `TimeProvider`, `IHttpClientFactory`) |
+| `Microsoft.AspNetCore.Authentication.OpenIdConnect` | `11.0.1` | MIT | Official ASP.NET Core OpenID Connect authentication handler for external OIDC sign-in (`Kern.Auth`) |
+| `Microsoft.Bcl.Cryptography` | `11.0.1` | MIT | Pins the transitive cryptography dependency of `OpenIdConnect` to 11.0.1 to remediate GHSA-jhxf-6qff-p2jg (`Kern.Auth`) |
 | `Microsoft.AspNetCore.Mvc.Testing` | `11.0.1` | MIT | `WebApplicationFactory` integration testing (`Kern.Tests`) |
 | `Microsoft.Extensions.TimeProvider.Testing` | `11.1.0` | MIT | `FakeTimeProvider` for deterministic time-based tests (`Kern.Tests`) |
 | `Microsoft.NET.Test.Sdk` | `18.13.0` | MIT | Test host runner (`Kern.Tests`) |
@@ -67,6 +70,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `OpenTelemetry.Instrumentation.Http` | `1.22.0` | Apache-2.0 | Outbound `HttpClient` tracing and metrics (`Kern.Observability`) |
 | `OpenTelemetry.Instrumentation.Runtime` | `1.22.0` | Apache-2.0 | .NET runtime GC, thread pool, and memory metrics (`Kern.Observability`) |
 | `MailKit` | `5.2.1` | MIT | Production async SMTP client and RFC 5322 MIME parsing/formatting (`Kern.Mail`) |
+| `StackExchange.Redis` | `3.6.0` | MIT | Multiplexed async/sync Redis client powering optional Pub/Sub, cache, rate-limiting, and auth session drivers (`Kern.Redis`) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -179,6 +183,27 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom template engine or `FluentEmail` wrapper:* Duplicates ASP.NET Core's built-in Blazor SSR `HtmlRenderer` and wraps transport APIs unnecessarily (Rules 5 & 8).
   - *Synchronous HTTP-request-blocking sends by default:* Blocks web threads on SMTP/API latency and loses mail on transient failures; default `SendAsync` / `SendTemplateAsync` dispatches via `Kern.Jobs`, with `SendNowAsync` available for explicit direct sends and `mail:test`.
   - *Logging recipient addresses, subjects, bodies, reset links, or SMTP/API credentials:* Violates Rule 14 PII and secret hygiene across logs, telemetry, error messages, and CLI output.
+
+### 23. External OAuth/OIDC Login & Multi-Node Personal Access / API Tokens (Rules 5, 6, 8, 9, 13 & 14)
+- **Decision:** Expand `Kern.Auth` using ASP.NET Core's built-in `Microsoft.AspNetCore.Authentication.OAuth` (`Microsoft.AspNetCore.App`) and official `Microsoft.AspNetCore.Authentication.OpenIdConnect` `11.0.1` (MIT license, released with .NET 11) with full startup validation (`KernAuthValidator`), open-redirect sanitization (`KernRedirectValidator`), and fresh `"kern:sid"` stamping in `OnTicketReceived` to prevent session fixation. For multi-node Personal Access / API Tokens, store only `SHA-256(token)` hashes in `kern_api_tokens` behind `IApiTokenStore` (`PostgresApiTokenStore` with a read-only `SELECT` fast-path and 60-second throttled `last_used_at` `UPDATE`s against authoritative DB `now()` + `InMemoryApiTokenStore` fake), expose `IKernApiTokenManager`, authenticate `Authorization: Bearer` headers through `KernApiTokenAuthenticationHandler` routed via ASP.NET Core's `AddPolicyScheme` (`Kern.Smart`), enforce scopes via `RequireScope` / `RequireApiTokenScope`, redact tokens from all logs/traces/responses, and ship `auth:tokens` and `auth:token-revoke` CLI commands.
+- **Rejected packages & ideas:**
+  - *Custom OAuth/OIDC protocol handler:* Reinvents ASP.NET Core's battle-tested `OAuthHandler` and `OpenIdConnectHandler` (Rules 5 & 8).
+  - *Stateless self-contained JWTs for Personal Access Tokens:* Cannot be immediately revoked across all nodes without a shared revocation store and risk leaking claims in bearer payloads; opaque high-entropy `kern_pat_` tokens stored as SHA-256 hashes in PostgreSQL provide immediate cross-node revocation and `last_used_at` tracking (Rules 9, 13 & 14).
+  - *Storing plaintext API tokens or echoing tokens in errors/telemetry:* Violates Rule 14; plaintext tokens are returned once at creation time and never persisted or logged.
+
+### 24. Multi-node Object & File Storage (`Kern.Storage`) over `AWSSDK.S3` (Rules 5, 6, 8, 9, 11, 14 & 19)
+- **Decision:** Build `src/Kern.Storage` around `IKernStorage` with streaming `PutAsync`/`GetAsync`/`DeleteAsync`/`ExistsAsync`/`GetMetadataAsync`, time-limited signed download/upload URLs (`CreateSignedDownloadUrlAsync`/`CreateSignedUploadUrlAsync`), and `CheckHealthAsync`. Ship three drivers behind `IKernStorage`: `S3Storage` on `AWSSDK.S3` `4.1.100.3` (Apache-2.0, actively released, supporting AWS S3, Cloudflare R2, MinIO, and DigitalOcean Spaces), `LocalFileStorage` strictly for zero-config local dev with canonical path-traversal guards, symlink escape checks, and atomic writes, and `InMemoryStorage` for deterministic tests. Enforce strict defaults in `KernStorageValidator` (rejecting path traversal, control/null characters, disallowed content types, oversized streams, and invalid signed URL lifetimes) and aggregate startup errors in `KernStoragePackage.OnAfterRegister`. Emit redacted `KernDiagnostics.StorageSource` / `StorageMeter` telemetry and redact credentials/signed URL query tokens in `StorageSignedUrl.ToString()`, `KernStorageHealthCheck`, `storage:info`, and `storage:check`.
+- **Rejected packages & ideas:**
+  - *Storing user uploads on node-local disk in production:* Breaks multi-node horizontal scaling (Rule 9); `LocalFileStorage` is scoped strictly to zero-config local development.
+  - *Custom S3 SigV4 HTTP client:* Reinvents signing, retry, and S3-compatible endpoint handling already battle-tested in `AWSSDK.S3` (Rules 5 & 8).
+  - *Allowing arbitrary MIME types (such as `text/html` or `image/svg+xml`) by default:* Enables stored XSS when downloads are served inline; `AllowedContentTypes` ships with a safe non-executable default allowlist that apps can extend explicitly.
+
+### 25. Optional Redis Backplane Drivers (`Kern.Redis`) over `StackExchange.Redis` (Rules 5, 6, 8, 9, 10, 11, 14 & 19)
+- **Decision:** Add `src/Kern.Redis` (`KernRedisPackage`, `KernRedisOptions`, `KernRedisValidator`, `KernRedisHealthCheck`, `RedisRealtimeBackplane`, `RedisCacheStore`, `RedisRateLimitStore`, `RedisAuthSessionStore`) built directly on `StackExchange.Redis` `3.6.0` (MIT license, actively released in 2026, widely adopted, `net10.0`-compatible with `net11.0`). PostgreSQL remains the zero-extra-infrastructure default; `KernRedisPackage` replaces any enabled subset of `IRealtimeBackplane`, `IKernCacheStore`/`IDistributedCache`, `IRateLimitStore`, and `IAuthSessionStore` inside `OnAfterRegister` so package registration order does not matter. Use Redis server `TIME` inside atomic Lua scripts for production expirations and fixed windows, Cluster-safe hash tags (`{prefix:cache}`, `{prefix:rl}`, `{prefix:auth}`), native `PEXPIREAT` TTLs, SHA-256 hashed Redis keyspace identifiers for partition keys and user IDs, native synchronous `IDatabase.ScriptEvaluate` for sync `IDistributedCache` calls, and redacted errors/health checks/telemetry reusing `KernDiagnostics` (Rule 14). Validate all four Redis drivers against the exact same shared contract test suites as PostgreSQL and InMemory (Rule 19).
+- **Rejected ideas:**
+  - *Making Redis mandatory for multi-node deployments:* Violates Kern's zero-extra-infrastructure PostgreSQL default for local dev and smaller clusters.
+  - *Using `.GetAwaiter().GetResult()` inside sync `IDistributedCache` methods:* Violates async/deadlock safety (`BannedSymbols.txt`); `StackExchange.Redis` exposes native synchronous `IDatabase` methods.
+  - *Using `KEYS` or `SCAN` for cache clearing, pruning, or partition resets:* Poor performance and unsafe on large shared Redis instances; dedicated ZSET/SET indexes handle scoping and cleanup in deterministic batches.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

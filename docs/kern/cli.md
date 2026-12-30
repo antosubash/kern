@@ -31,6 +31,13 @@ kern new <name> [-t|--template <TEMPLATE>] [-o|--output <DIR>] [--force]
 
 Validation collects all errors at once (`ProjectScaffolder.Validate`) and prints them in a red error panel with exit code `1`. Every generated file path is verified to remain inside the target directory. On success, `kern new` prints a `Spectre.Console` file `Tree` and a rounded `Next steps` panel with elapsed time from `TimeProvider`.
 
+Each scaffolded project includes:
+
+- A `<name>.slnx` solution file referencing `<name>.csproj`.
+- NuGet `<PackageReference>` entries matching the installed `kern` CLI version (clean SemVer without build metadata): `Kern.Core` for both templates, plus `Kern.Inertia` and `Kern.Generators` for `inertia`.
+- `Program.cs` wired to `KernApp.RunAsync(args, AppOptions.Create())`, `Routes/WebRoutes.cs`, and `Routes/ApiRoutes.cs` (plus `Models/HomeProps.cs`, `KernInertiaPackage` registration, and `Resources/views/app.html` with `{{title}}`/`{{head}}`/`{{body}}` placeholders for `inertia`).
+- All version-matched `docs/kern/*.md` guides embedded directly into the generated app under `docs/kern/` so developers and coding agents have accurate offline documentation matching the scaffolded packages.
+
 ### `kern dev`
 
 ```bash

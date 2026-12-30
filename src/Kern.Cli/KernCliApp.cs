@@ -86,4 +86,16 @@ public static class KernCliApp
 
         return assembly.GetName().Version?.ToString() ?? "0.1.0";
     }
+
+    internal static string GetPackageVersion()
+    {
+        string version = GetVersion().Trim();
+        int metadataIndex = version.IndexOf('+', StringComparison.Ordinal);
+        if (metadataIndex >= 0)
+        {
+            version = version[..metadataIndex].Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(version) ? "0.1.0" : version;
+    }
 }

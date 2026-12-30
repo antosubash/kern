@@ -1,31 +1,45 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Kern.Cli;
 using Microsoft.Extensions.Time.Testing;
 using Spectre.Console.Testing;
 
 namespace Kern.Tests;
 
-public sealed class CliScaffoldTests
+public sealed partial class CliScaffoldTests
 {
     private static readonly DateTimeOffset _fixedNow = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
 
     private static readonly string[] _expectedSsrFiles =
     [
+        "MySsrApp.slnx",
         "MySsrApp.csproj",
         "Program.cs",
         "Bootstrap/AppOptions.cs",
+        "Routes/ApiRoutes.cs",
         "Components/Pages/HomePage.razor",
         "wwwroot/css/kern.css",
         "AGENTS.md",
         "CLAUDE.md",
         "docs/kern/getting-started.md",
+        "docs/kern/cli.md",
+        "docs/kern/packages.md",
+        "docs/kern/auth.md",
+        "docs/kern/ai.md",
+        "docs/kern/observability.md",
+        "docs/kern/cache.md",
+        "docs/kern/rate-limiting.md",
     ];
 
     private static readonly string[] _expectedInertiaFiles =
     [
+        "MyInertiaApp.slnx",
         "MyInertiaApp.csproj",
         "Program.cs",
         "Bootstrap/AppOptions.cs",
+        "Routes/ApiRoutes.cs",
+        "Models/HomeProps.cs",
         "Resources/views/app.html",
         "Resources/js/app.tsx",
         "Resources/js/pages/Home.tsx",
@@ -36,6 +50,13 @@ public sealed class CliScaffoldTests
         "AGENTS.md",
         "CLAUDE.md",
         "docs/kern/getting-started.md",
+        "docs/kern/cli.md",
+        "docs/kern/packages.md",
+        "docs/kern/auth.md",
+        "docs/kern/ai.md",
+        "docs/kern/observability.md",
+        "docs/kern/cache.md",
+        "docs/kern/rate-limiting.md",
     ];
 
     [Fact]
@@ -62,6 +83,12 @@ public sealed class CliScaffoldTests
             }
 
             Assert.False(File.Exists(Path.Combine(tempDir, "package.json")));
+
+            await AssertCommonScaffoldContractsAsync(
+                tempDir,
+                "MySsrApp",
+                ["Kern.Core"],
+                TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -91,6 +118,24 @@ public sealed class CliScaffoldTests
                     File.Exists(Path.Combine(tempDir, relativePath)),
                     $"Expected Inertia template file '{relativePath}' to exist.");
             }
+
+            await AssertCommonScaffoldContractsAsync(
+                tempDir,
+                "MyInertiaApp",
+                ["Kern.Core", "Kern.Inertia", "Kern.Generators"],
+                TestContext.Current.CancellationToken);
+
+            string appOptions = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("KernInertiaPackage", appOptions, StringComparison.Ordinal);
+
+            string appHtml = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Resources/views/app.html"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("{{title}}", appHtml, StringComparison.Ordinal);
+            Assert.Contains("{{head}}", appHtml, StringComparison.Ordinal);
+            Assert.Contains("{{body}}", appHtml, StringComparison.Ordinal);
 
             string packageJson = await File.ReadAllTextAsync(
                 Path.Combine(tempDir, "package.json"),
@@ -142,6 +187,47 @@ public sealed class CliScaffoldTests
             DeleteDirectoryIfExists(tempDir);
         }
     }
+
+    private static async Task AssertCommonScaffoldContractsAsync(
+        string projectDir,
+        string appName,
+        string[] expectedPackages,
+        CancellationToken cancellationToken)
+    {
+        string slnx = await File.ReadAllTextAsync(
+            Path.Combine(projectDir, $"{appName}.slnx"),
+            cancellationToken);
+        XDocument slnxDoc = XDocument.Parse(slnx);
+        Assert.Contains(
+            slnxDoc.Descendants("Project"),
+            element => element.Attribute("Path")?.Value.Contains($"{appName}.csproj", StringComparison.Ordinal) == true);
+
+        string programCs = await File.ReadAllTextAsync(
+            Path.Combine(projectDir, "Program.cs"),
+            cancellationToken);
+        Assert.Contains("KernApp.RunAsync(args, AppOptions.Create())", programCs, StringComparison.Ordinal);
+
+        string csproj = await File.ReadAllTextAsync(
+            Path.Combine(projectDir, $"{appName}.csproj"),
+            cancellationToken);
+        XDocument csprojDoc = XDocument.Parse(csproj);
+        foreach (string packageId in expectedPackages)
+        {
+            XElement? packageRef = csprojDoc
+                .Descendants("PackageReference")
+                .FirstOrDefault(element => string.Equals(element.Attribute("Include")?.Value, packageId, StringComparison.Ordinal));
+
+            Assert.NotNull(packageRef);
+            string? version = packageRef.Attribute("Version")?.Value;
+            Assert.NotNull(version);
+            Assert.False(string.IsNullOrWhiteSpace(version), $"Expected Version attribute on PackageReference '{packageId}'.");
+            Assert.DoesNotContain("+", version, StringComparison.Ordinal);
+            Assert.Matches(CleanSemVerRegex(), version);
+        }
+    }
+
+    [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?$")]
+    private static partial Regex CleanSemVerRegex();
 
     private static string CreateTempDirectory()
     {

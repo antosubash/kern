@@ -2,25 +2,36 @@ namespace Kern.Cli.Scaffolding;
 
 internal static class SsrTemplates
 {
-    public static IReadOnlyDictionary<string, string> Build(string appName, string rootNamespace)
+    public static IReadOnlyDictionary<string, string> Build(
+        string appName,
+        string rootNamespace,
+        string packageVersion)
     {
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [$"{appName}.csproj"] = Csproj(rootNamespace),
+            [$"{appName}.slnx"] = Slnx(appName),
+            [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
+            ["Routes/ApiRoutes.cs"] = ApiRoutesCs(rootNamespace),
             ["Handlers/Home/HomeHandler.cs"] = HomeHandlerCs(rootNamespace),
             ["Components/_Imports.razor"] = ImportsRazor(rootNamespace),
             ["Components/Pages/HomePage.razor"] = HomePageRazor(appName),
             ["wwwroot/css/kern.css"] = KernCss(),
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
-            ["docs/kern/getting-started.md"] = GettingStartedMd(appName),
         };
     }
 
-    private static string Csproj(string rootNamespace) =>
+    private static string Slnx(string appName) =>
+        $$"""
+        <Solution>
+          <Project Path="{{appName}}.csproj" />
+        </Solution>
+        """;
+
+    private static string Csproj(string rootNamespace, string packageVersion) =>
         $$"""
         <Project Sdk="Microsoft.NET.Sdk.Web">
 
@@ -32,55 +43,48 @@ internal static class SsrTemplates
             <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
           </PropertyGroup>
 
-          <!--
-            When Kern.Core is published or referenced locally, add:
-            <PackageReference Include="Kern.Core" Version="0.1.0" />
-            and replace the WebApplication boilerplate in Program.cs with KernApp.RunAsync(args, AppOptions.Configure).
-          -->
+          <ItemGroup>
+            <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+          </ItemGroup>
 
         </Project>
         """;
 
     private static string ProgramCs(string rootNamespace) =>
         $$"""
+        using Kern.Core;
         using {{rootNamespace}}.Bootstrap;
-        using {{rootNamespace}}.Routes;
 
-        WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-        AppOptions.ConfigureServices(builder);
-
-        WebApplication app = builder.Build();
-        AppOptions.ConfigureMiddleware(app);
-        WebRoutes.Map(app);
-
-        await app.RunAsync();
+        return await KernApp.RunAsync(args, AppOptions.Create());
         """;
 
     private static string AppOptionsCs(string appName, string rootNamespace) =>
         $$"""
+        using Kern.Core;
+        using {{rootNamespace}}.Routes;
+
         namespace {{rootNamespace}}.Bootstrap;
 
         /// <summary>
-        /// Single-file application wiring following Kern conventions.
-        /// Swap this to <c>KernApp.RunAsync(args, AppOptions.Configure)</c> when referencing Kern.Core.
+        /// Single-file application wiring for {{appName}}.
         /// </summary>
         public static class AppOptions
         {
             public const string AppName = "{{appName}}";
 
-            public static void ConfigureServices(WebApplicationBuilder builder)
-            {
-                builder.Services.AddHealthChecks();
-                builder.Services.AddRazorComponents();
-                builder.Services.AddSingleton(TimeProvider.System);
-            }
-
-            public static void ConfigureMiddleware(WebApplication app)
-            {
-                app.UseStatusCodePages();
-                app.MapStaticAssets();
-                app.MapHealthChecks("/up");
-            }
+            public static KernOptions Create() =>
+                new()
+                {
+                    AppName = AppName,
+                    HealthPath = "/up",
+                    EnableRazorComponents = true,
+                    EnableStaticAssets = true,
+                    Routes =
+                    {
+                        Web = WebRoutes.Map,
+                        Api = ApiRoutes.Map,
+                    },
+                };
         }
         """;
 
@@ -94,14 +98,33 @@ internal static class SsrTemplates
         {
             public static void Map(IEndpointRouteBuilder endpoints)
             {
+                ArgumentNullException.ThrowIfNull(endpoints);
+
                 endpoints.MapGet("/", HomeHandler.Show)
                     .WithName("home");
             }
         }
         """;
 
+    private static string ApiRoutesCs(string rootNamespace) =>
+        $$"""
+        namespace {{rootNamespace}}.Routes;
+
+        public static class ApiRoutes
+        {
+            public static void Map(IEndpointRouteBuilder endpoints)
+            {
+                ArgumentNullException.ThrowIfNull(endpoints);
+
+                endpoints.MapGet("/ping", static () => "pong")
+                    .WithName("api.ping");
+            }
+        }
+        """;
+
     private static string HomeHandlerCs(string rootNamespace) =>
         $$"""
+        using System.Globalization;
         using {{rootNamespace}}.Bootstrap;
         using {{rootNamespace}}.Components.Pages;
         using Microsoft.AspNetCore.Http.HttpResults;
@@ -110,12 +133,17 @@ internal static class SsrTemplates
 
         public static class HomeHandler
         {
-            public static RazorComponentResult<HomePage> Show(TimeProvider timeProvider) =>
-                new(new
-                {
-                    AppName = AppOptions.AppName,
-                    ServerTimeUtc = timeProvider.GetUtcNow().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture),
-                });
+            public static RazorComponentResult<HomePage> Show(TimeProvider timeProvider)
+            {
+                ArgumentNullException.ThrowIfNull(timeProvider);
+
+                return new RazorComponentResult<HomePage>(
+                    new
+                    {
+                        AppName = AppOptions.AppName,
+                        ServerTimeUtc = timeProvider.GetUtcNow().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+                    });
+            }
         }
         """;
 
@@ -151,11 +179,11 @@ internal static class SsrTemplates
                 <section class="grid" aria-label="Application details">
                     <article class="card">
                         <h2>Single-file wiring</h2>
-                        <p>Configure services and middleware in <code>Bootstrap/AppOptions.cs</code>.</p>
+                        <p>Configure packages, services, and routes in <code>Bootstrap/AppOptions.cs</code>.</p>
                     </article>
                     <article class="card">
                         <h2>Explicit routes</h2>
-                        <p>Map HTTP endpoints in <code>Routes/WebRoutes.cs</code> to handlers under <code>Handlers/</code>.</p>
+                        <p>Map endpoints in <code>Routes/WebRoutes.cs</code> and <code>Routes/ApiRoutes.cs</code> to handlers under <code>Handlers/</code>.</p>
                     </article>
                     <article class="card">
                         <h2>Health check</h2>
@@ -293,41 +321,25 @@ internal static class SsrTemplates
 
         This is a **Kern** .NET 11 Blazor SSR monolith application. Zero Node.js is required.
 
+        Read the bundled framework guides in `docs/kern/` before adding features or wiring packages.
+
         ## Layout
 
-        - `Bootstrap/AppOptions.cs` — single-file service and middleware wiring.
-        - `Routes/WebRoutes.cs` — explicit HTTP route definitions.
+        - `{{appName}}.slnx` — XML solution file.
+        - `Program.cs` — single-binary entry point calling `KernApp.RunAsync(args, AppOptions.Create())`.
+        - `Bootstrap/AppOptions.cs` — single-file wiring for `KernOptions`, `IKernPackage` modules, routes, and commands.
+        - `Routes/WebRoutes.cs` — explicit web HTTP route definitions.
+        - `Routes/ApiRoutes.cs` — explicit `/api` endpoint definitions (including `/api/ping`).
         - `Handlers/` — resource-oriented endpoint handlers returning `RazorComponentResult<T>`.
         - `Components/Pages/` — Blazor SSR components (semantic HTML, minimal CSS, zero JS).
         - `wwwroot/css/kern.css` — responsive light/dark stylesheet using `prefers-color-scheme`.
+        - `docs/kern/` — version-matched Kern framework reference guides.
 
         ## Commands
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
+        - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
         - `kern dev` — start the development server with hot reload (`dotnet watch`).
         - `kern info` — display Kern, .NET SDK, and project diagnostics.
-        """;
-
-    private static string GettingStartedMd(string appName) =>
-        $$"""
-        # Getting Started with {{appName}} (Blazor SSR)
-
-        ## Prerequisites
-
-        - .NET 11 SDK
-
-        ## Run locally
-
-        ```bash
-        kern dev
-        ```
-
-        Or directly with the .NET CLI:
-
-        ```bash
-        dotnet watch run
-        ```
-
-        Visit the printed URL to view `HomePage.razor`, or `/up` for the health check endpoint.
         """;
 }

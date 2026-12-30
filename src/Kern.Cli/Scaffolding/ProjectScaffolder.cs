@@ -29,7 +29,7 @@ public static partial class ProjectScaffolder
 
     private static readonly UTF8Encoding _utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9._-]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex ValidProjectNamePattern();
 
     /// <summary>
@@ -52,40 +52,13 @@ public static partial class ProjectScaffolder
     /// </summary>
     public static ScaffoldResult Scaffold(ScaffoldRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
-
-        IReadOnlyList<string> errors = Validate(request);
-        if (errors.Count > 0)
-        {
-            throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
-        }
-
-        string normalizedTemplate = request.Template.Trim().ToUpperInvariant();
-        string fullTargetDirectory = Path.GetFullPath(request.TargetDirectory);
-        string rootNamespace = ToNamespace(request.Name);
-
-        IReadOnlyDictionary<string, string> files = normalizedTemplate switch
-        {
-            "SSR" => SsrTemplates.Build(request.Name, rootNamespace),
-            "INERTIA" => InertiaTemplates.Build(request.Name, rootNamespace),
-            _ => throw new InvalidOperationException($"Unsupported template '{request.Template}'."),
-        };
-
+        (string fullTargetDirectory, IReadOnlyDictionary<string, string> files) = PrepareScaffold(request);
         Directory.CreateDirectory(fullTargetDirectory);
 
         List<string> createdFiles = new(files.Count);
         foreach ((string relativePath, string content) in files.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
         {
-            string normalizedRelative = relativePath.Replace('\\', '/');
-            string fullPath = Path.GetFullPath(Path.Combine(fullTargetDirectory, relativePath));
-            EnsureWithinTargetDirectory(fullTargetDirectory, fullPath, normalizedRelative);
-
-            string? parentDir = Path.GetDirectoryName(fullPath);
-            if (!string.IsNullOrEmpty(parentDir))
-            {
-                Directory.CreateDirectory(parentDir);
-            }
-
+            (string normalizedRelative, string fullPath) = PrepareOutputPath(fullTargetDirectory, relativePath);
             File.WriteAllText(fullPath, content, _utf8NoBom);
             createdFiles.Add(normalizedRelative);
         }
@@ -100,6 +73,25 @@ public static partial class ProjectScaffolder
         ScaffoldRequest request,
         CancellationToken cancellationToken = default)
     {
+        (string fullTargetDirectory, IReadOnlyDictionary<string, string> files) = PrepareScaffold(request);
+        Directory.CreateDirectory(fullTargetDirectory);
+
+        List<string> createdFiles = new(files.Count);
+        foreach ((string relativePath, string content) in files.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            (string normalizedRelative, string fullPath) = PrepareOutputPath(fullTargetDirectory, relativePath);
+            await File.WriteAllTextAsync(fullPath, content, _utf8NoBom, cancellationToken);
+            createdFiles.Add(normalizedRelative);
+        }
+
+        return new ScaffoldResult(fullTargetDirectory, createdFiles);
+    }
+
+    private static (string FullTargetDirectory, IReadOnlyDictionary<string, string> Files) PrepareScaffold(
+        ScaffoldRequest request)
+    {
         ArgumentNullException.ThrowIfNull(request);
 
         IReadOnlyList<string> errors = Validate(request);
@@ -111,36 +103,43 @@ public static partial class ProjectScaffolder
         string normalizedTemplate = request.Template.Trim().ToUpperInvariant();
         string fullTargetDirectory = Path.GetFullPath(request.TargetDirectory);
         string rootNamespace = ToNamespace(request.Name);
+        string packageVersion = KernCliApp.GetPackageVersion();
 
-        IReadOnlyDictionary<string, string> files = normalizedTemplate switch
+        IReadOnlyDictionary<string, string> templateFiles = normalizedTemplate switch
         {
-            "SSR" => SsrTemplates.Build(request.Name, rootNamespace),
-            "INERTIA" => InertiaTemplates.Build(request.Name, rootNamespace),
+            "SSR" => SsrTemplates.Build(request.Name, rootNamespace, packageVersion),
+            "INERTIA" => InertiaTemplates.Build(request.Name, rootNamespace, packageVersion),
             _ => throw new InvalidOperationException($"Unsupported template '{request.Template}'."),
         };
 
-        Directory.CreateDirectory(fullTargetDirectory);
-
-        List<string> createdFiles = new(files.Count);
-        foreach ((string relativePath, string content) in files.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
+        Dictionary<string, string> files = new(templateFiles, StringComparer.Ordinal);
+        foreach ((string relativePath, string content) in EmbeddedDocsProvider.LoadAll())
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            string normalizedRelative = relativePath.Replace('\\', '/');
-            string fullPath = Path.GetFullPath(Path.Combine(fullTargetDirectory, relativePath));
-            EnsureWithinTargetDirectory(fullTargetDirectory, fullPath, normalizedRelative);
-
-            string? parentDir = Path.GetDirectoryName(fullPath);
-            if (!string.IsNullOrEmpty(parentDir))
+            if (!files.TryAdd(relativePath, content))
             {
-                Directory.CreateDirectory(parentDir);
+                throw new InvalidOperationException(
+                    $"Embedded documentation path '{relativePath}' collides with a template file.");
             }
-
-            await File.WriteAllTextAsync(fullPath, content, _utf8NoBom, cancellationToken);
-            createdFiles.Add(normalizedRelative);
         }
 
-        return new ScaffoldResult(fullTargetDirectory, createdFiles);
+        return (fullTargetDirectory, files);
+    }
+
+    private static (string NormalizedRelative, string FullPath) PrepareOutputPath(
+        string fullTargetDirectory,
+        string relativePath)
+    {
+        string normalizedRelative = relativePath.Replace('\\', '/');
+        string fullPath = Path.GetFullPath(Path.Combine(fullTargetDirectory, relativePath));
+        EnsureWithinTargetDirectory(fullTargetDirectory, fullPath, normalizedRelative);
+
+        string? parentDir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            Directory.CreateDirectory(parentDir);
+        }
+
+        return (normalizedRelative, fullPath);
     }
 
     internal static string ToNamespace(string projectName)

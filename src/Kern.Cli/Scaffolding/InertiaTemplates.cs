@@ -2,16 +2,22 @@ namespace Kern.Cli.Scaffolding;
 
 internal static class InertiaTemplates
 {
-    public static IReadOnlyDictionary<string, string> Build(string appName, string rootNamespace)
+    public static IReadOnlyDictionary<string, string> Build(
+        string appName,
+        string rootNamespace,
+        string packageVersion)
     {
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [$"{appName}.csproj"] = Csproj(rootNamespace),
+            [$"{appName}.slnx"] = Slnx(appName),
+            [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace),
+            ["Models/HomeProps.cs"] = HomePropsCs(rootNamespace),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
+            ["Routes/ApiRoutes.cs"] = ApiRoutesCs(rootNamespace),
             ["Handlers/Home/HomeHandler.cs"] = HomeHandlerCs(rootNamespace),
-            ["Resources/views/app.html"] = AppHtml(appName),
+            ["Resources/views/app.html"] = AppHtml(),
             ["Resources/css/app.css"] = AppCss(),
             ["Resources/js/app.tsx"] = AppTsx(),
             ["Resources/js/pages/Home.tsx"] = HomeTsx(appName),
@@ -21,11 +27,17 @@ internal static class InertiaTemplates
             ["biome.json"] = BiomeJson(),
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
-            ["docs/kern/getting-started.md"] = GettingStartedMd(appName),
         };
     }
 
-    private static string Csproj(string rootNamespace) =>
+    private static string Slnx(string appName) =>
+        $$"""
+        <Solution>
+          <Project Path="{{appName}}.csproj" />
+        </Solution>
+        """;
+
+    private static string Csproj(string rootNamespace, string packageVersion) =>
         $$"""
         <Project Sdk="Microsoft.NET.Sdk.Web">
 
@@ -37,56 +49,73 @@ internal static class InertiaTemplates
             <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
           </PropertyGroup>
 
-          <!--
-            When Kern.Core and Kern.Inertia are published or referenced locally, add:
-            <PackageReference Include="Kern.Core" Version="0.1.0" />
-            <PackageReference Include="Kern.Inertia" Version="0.1.0" />
-            and wire Inertia middleware + KernVite in Bootstrap/AppOptions.cs.
-          -->
+          <ItemGroup>
+            <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+            <PackageReference Include="Kern.Inertia" Version="{{packageVersion}}" />
+            <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+          </ItemGroup>
 
         </Project>
         """;
 
     private static string ProgramCs(string rootNamespace) =>
         $$"""
+        using Kern.Core;
         using {{rootNamespace}}.Bootstrap;
-        using {{rootNamespace}}.Routes;
 
-        WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-        AppOptions.ConfigureServices(builder);
-
-        WebApplication app = builder.Build();
-        AppOptions.ConfigureMiddleware(app);
-        WebRoutes.Map(app);
-
-        await app.RunAsync();
+        return await KernApp.RunAsync(args, AppOptions.Create());
         """;
 
     private static string AppOptionsCs(string appName, string rootNamespace) =>
         $$"""
+        using Kern.Core;
+        using Kern.Inertia;
+        using {{rootNamespace}}.Routes;
+
         namespace {{rootNamespace}}.Bootstrap;
 
         /// <summary>
-        /// Single-file application wiring following Kern conventions.
-        /// Wire Kern.Inertia middleware and Vite manifest resolution here when referencing Kern.Inertia.
+        /// Single-file application wiring for {{appName}}.
         /// </summary>
         public static class AppOptions
         {
             public const string AppName = "{{appName}}";
 
-            public static void ConfigureServices(WebApplicationBuilder builder)
+            public static KernOptions Create()
             {
-                builder.Services.AddHealthChecks();
-                builder.Services.AddSingleton(TimeProvider.System);
-            }
+                KernOptions options = new()
+                {
+                    AppName = AppName,
+                    HealthPath = "/up",
+                };
 
-            public static void ConfigureMiddleware(WebApplication app)
-            {
-                app.UseStatusCodePages();
-                app.UseStaticFiles();
-                app.MapHealthChecks("/up");
+                options.Packages.Add(new KernInertiaPackage(static inertia =>
+                {
+                    inertia.DefaultTitle = AppName;
+                    inertia.UseVite = true;
+                    inertia.Vite.EntryPoint = "Resources/js/app.tsx";
+                    inertia.Share = static (_, _) => Task.FromResult(new InertiaProps
+                    {
+                        ["appName"] = AppName,
+                    });
+                }));
+
+                options.Routes.Web = WebRoutes.Map;
+                options.Routes.Api = ApiRoutes.Map;
+
+                return options;
             }
         }
+        """;
+
+    private static string HomePropsCs(string rootNamespace) =>
+        $$"""
+        using Kern.Inertia;
+
+        namespace {{rootNamespace}}.Models;
+
+        [KernProps]
+        public sealed record HomeProps(string AppName, string ServerTimeUtc);
         """;
 
     private static string WebRoutesCs(string rootNamespace) =>
@@ -99,71 +128,67 @@ internal static class InertiaTemplates
         {
             public static void Map(IEndpointRouteBuilder endpoints)
             {
+                ArgumentNullException.ThrowIfNull(endpoints);
+
                 endpoints.MapGet("/", HomeHandler.Show)
                     .WithName("home");
             }
         }
         """;
 
-    private static string HomeHandlerCs(string rootNamespace) =>
-        $$$"""
-        using System.Text.Json;
-        using {{{rootNamespace}}}.Bootstrap;
+    private static string ApiRoutesCs(string rootNamespace) =>
+        $$"""
+        namespace {{rootNamespace}}.Routes;
 
-        namespace {{{rootNamespace}}}.Handlers.Home;
-
-        public static class HomeHandler
+        public static class ApiRoutes
         {
-            private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-            public static async Task<IResult> Show(
-                HttpContext context,
-                TimeProvider timeProvider,
-                IWebHostEnvironment environment,
-                CancellationToken cancellationToken)
+            public static void Map(IEndpointRouteBuilder endpoints)
             {
-                var page = new
-                {
-                    component = "Home",
-                    props = new
-                    {
-                        appName = AppOptions.AppName,
-                        serverTimeUtc = timeProvider.GetUtcNow().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture),
-                    },
-                    url = context.Request.Path.Value ?? "/",
-                    version = "1",
-                };
+                ArgumentNullException.ThrowIfNull(endpoints);
 
-                if (context.Request.Headers.ContainsKey("X-Inertia"))
-                {
-                    context.Response.Headers["X-Inertia"] = "true";
-                    return Results.Json(page, JsonOptions);
-                }
-
-                string templatePath = Path.Combine(environment.ContentRootPath, "Resources", "views", "app.html");
-                string template = await File.ReadAllTextAsync(templatePath, cancellationToken);
-                string serializedPage = JsonSerializer.Serialize(page, JsonOptions);
-                string encodedPage = System.Net.WebUtility.HtmlEncode(serializedPage);
-                string html = template.Replace("{{INERTIA_PAGE}}", encodedPage, StringComparison.Ordinal);
-
-                return Results.Content(html, "text/html; charset=utf-8");
+                endpoints.MapGet("/ping", static () => "pong")
+                    .WithName("api.ping");
             }
         }
         """;
 
-    private static string AppHtml(string appName) =>
-        $$$"""
+    private static string HomeHandlerCs(string rootNamespace) =>
+        $$"""
+        using System.Globalization;
+        using Kern.Inertia;
+        using {{rootNamespace}}.Bootstrap;
+
+        namespace {{rootNamespace}}.Handlers.Home;
+
+        public static class HomeHandler
+        {
+            public static IResult Show(TimeProvider timeProvider)
+            {
+                ArgumentNullException.ThrowIfNull(timeProvider);
+
+                return Kern.Inertia.Inertia.Render(
+                    "Home",
+                    new InertiaProps
+                    {
+                        ["appName"] = AppOptions.AppName,
+                        ["serverTimeUtc"] = timeProvider.GetUtcNow().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
+                    });
+            }
+        }
+        """;
+
+    private static string AppHtml() =>
+        """
         <!DOCTYPE html>
         <html lang="en">
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>{{{appName}}} — Kern Inertia</title>
-          <script type="module" src="http://localhost:5173/@vite/client"></script>
-          <script type="module" src="http://localhost:5173/Resources/js/app.tsx"></script>
+          <title>{{title}}</title>
+          {{head}}
         </head>
-        <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
-          <div id="app" data-page="{{INERTIA_PAGE}}"></div>
+        <body class="bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100">
+          {{body}}
         </body>
         </html>
         """;
@@ -228,14 +253,14 @@ internal static class InertiaTemplates
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                   <h2 className="font-semibold">Single-file wiring</h2>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                    Configure services and middleware in <code>Bootstrap/AppOptions.cs</code>.
+                    Configure packages, services, and routes in <code>Bootstrap/AppOptions.cs</code>.
                   </p>
                 </article>
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                   <h2 className="font-semibold">Explicit routes</h2>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                    Map routes in <code>Routes/WebRoutes.cs</code> to handlers in{" "}
-                    <code>Handlers/</code>.
+                    Map routes in <code>Routes/WebRoutes.cs</code> and <code>Routes/ApiRoutes.cs</code>{" "}
+                    to handlers in <code>Handlers/</code>.
                   </p>
                 </article>
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -301,6 +326,7 @@ internal static class InertiaTemplates
         import { defineConfig } from "vite";
 
         export default defineConfig({
+          base: "/build/",
           plugins: [react(), tailwindcss()],
           build: {
             outDir: "wwwroot/build",
@@ -372,48 +398,37 @@ internal static class InertiaTemplates
         """;
 
     private static string AgentsMd(string appName) =>
-        $$"""
-        # {{appName}} — Agent Instructions
+        $$$"""
+        # {{{appName}}} — Agent Instructions
 
         This is a **Kern** .NET 11 application using **Inertia v3 + React 19 + TypeScript 7 + Vite 8 + Tailwind 4 + Biome 2**.
 
+        Read the bundled framework guides in `docs/kern/` before adding features or wiring packages.
+
         ## Layout
 
-        - `Bootstrap/AppOptions.cs` — single-file service and middleware wiring.
-        - `Routes/WebRoutes.cs` — explicit HTTP route definitions.
-        - `Handlers/` — resource-oriented endpoint handlers returning Inertia responses.
-        - `Resources/views/app.html` — root Inertia HTML shell.
+        - `{{{appName}}}.slnx` — XML solution file.
+        - `Program.cs` — single-binary entry point calling `KernApp.RunAsync(args, AppOptions.Create())`.
+        - `Bootstrap/AppOptions.cs` — single-file wiring for `KernOptions`, `IKernPackage` modules (including `KernInertiaPackage`), routes, and commands.
+        - `Models/` — typed DTOs and `[KernProps]` records for compile-time TypeScript `.d.ts` generation via `Kern.Generators`.
+        - `Routes/WebRoutes.cs` — explicit web HTTP route definitions.
+        - `Routes/ApiRoutes.cs` — explicit `/api` endpoint definitions (including `/api/ping`).
+        - `Handlers/` — resource-oriented endpoint handlers returning `Kern.Inertia.Inertia.Render(...)`.
+        - `Resources/views/app.html` — root Inertia HTML shell (`{{title}}`, `{{head}}`, `{{body}}`).
         - `Resources/css/app.css` — Tailwind 4 stylesheet entry.
         - `Resources/js/app.tsx` — Inertia React bootstrap.
         - `Resources/js/pages/` — typed React page components.
+        - `docs/kern/` — version-matched Kern framework reference guides.
 
         ## Commands
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
+        - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
         - `npm install` — install frontend dependencies.
         - `npm run types:check` — strict TypeScript 7 type checking.
         - `npm run check` — strict Biome 2 lint and format check (`--error-on-warnings`).
         - `npm run build` — build Vite assets into `wwwroot/build`.
         - `kern dev` — run ASP.NET Core (`dotnet watch`) and Vite concurrently.
         - `kern info` — display Kern, .NET SDK, and project diagnostics.
-        """;
-
-    private static string GettingStartedMd(string appName) =>
-        $$"""
-        # Getting Started with {{appName}} (Inertia v3)
-
-        ## Prerequisites
-
-        - .NET 11 SDK
-        - Node.js 22+
-
-        ## Install & run locally
-
-        ```bash
-        npm install
-        kern dev
-        ```
-
-        `kern dev` starts both `dotnet watch run` and `npm run dev` with live output prefixes.
         """;
 }

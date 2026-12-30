@@ -1,0 +1,1 @@
+- Add the zero-downtime multi-node upgrade guide (`docs/kern/upgrading.md`), link it from `README.md`, record Decision #19 in `docs/decisions.md`, and add `UpgradeCompatibilityTests` verifying persisted EF Core, queue, workflow, Data Protection, auth session, cache, and rate-limit data survives repeated migrations and store reinitialization.

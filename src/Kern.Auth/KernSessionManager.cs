@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Claims;
+using Kern.Core.Diagnostics;
 using Kern.Realtime;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -63,6 +65,7 @@ public sealed class KernSessionManager : IKernSessionManager
             stampedPrincipal,
             effectiveProperties);
 
+        RecordAuthAction("sign_in");
         return sessionId;
     }
 
@@ -81,6 +84,8 @@ public sealed class KernSessionManager : IKernSessionManager
         {
             await _realtimeRevoker.RevokeSessionAsync(sessionId, cancellationToken);
         }
+
+        RecordAuthAction("sign_out");
     }
 
     public async Task<bool> RevokeSessionAsync(
@@ -95,11 +100,16 @@ public sealed class KernSessionManager : IKernSessionManager
         await _store.EnsureSchemaAsync(cancellationToken);
 
         bool revoked = await _store.RevokeByIdAsync(sessionId, cancellationToken);
-        if (revoked && _realtimeRevoker is not null)
+        if (revoked)
         {
-            await _realtimeRevoker.RevokeSessionAsync(
-                sessionId.ToString("D", CultureInfo.InvariantCulture),
-                cancellationToken);
+            if (_realtimeRevoker is not null)
+            {
+                await _realtimeRevoker.RevokeSessionAsync(
+                    sessionId.ToString("D", CultureInfo.InvariantCulture),
+                    cancellationToken);
+            }
+
+            RecordAuthAction("revoke_session");
         }
 
         return revoked;
@@ -114,9 +124,14 @@ public sealed class KernSessionManager : IKernSessionManager
         await _store.EnsureSchemaAsync(cancellationToken);
 
         IReadOnlyList<Guid> revokedIds = await _store.RevokeAllForUserAsync(userId, cancellationToken);
-        if (revokedIds.Count > 0 && _realtimeRevoker is not null)
+        if (revokedIds.Count > 0)
         {
-            await _realtimeRevoker.RevokeUserAsync(userId, cancellationToken);
+            if (_realtimeRevoker is not null)
+            {
+                await _realtimeRevoker.RevokeUserAsync(userId, cancellationToken);
+            }
+
+            RecordAuthAction("revoke_user");
         }
 
         return revokedIds.Count;
@@ -129,6 +144,15 @@ public sealed class KernSessionManager : IKernSessionManager
     {
         await _store.EnsureSchemaAsync(cancellationToken);
         return await _store.ListActiveAsync(userId, limit, cancellationToken);
+    }
+
+    private static void RecordAuthAction(string action)
+    {
+        using Activity? activity = KernDiagnostics.AuthSource.StartActivity($"kern.auth.{action}");
+        activity?.SetTag("kern.auth.action", action);
+
+        TagList tags = new() { { "kern.auth.action", action } };
+        KernDiagnostics.AuthEvents.Add(1, tags);
     }
 
     internal static ClaimsPrincipal StampSessionId(ClaimsPrincipal principal, Guid sessionId)

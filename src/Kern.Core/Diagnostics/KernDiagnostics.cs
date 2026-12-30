@@ -1,0 +1,137 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+
+namespace Kern.Core.Diagnostics;
+
+/// <summary>
+/// Shared, zero-dependency OpenTelemetry-compatible <see cref="ActivitySource"/> and <see cref="Meter"/>
+/// descriptors used across Kern subsystems. Contains no mutable application state; listeners attach
+/// externally via <see cref="ActivityListener"/>, <see cref="MeterListener"/>, or OpenTelemetry SDKs.
+/// </summary>
+public static class KernDiagnostics
+{
+    public const string JobsName = "Kern.Jobs";
+    public const string WorkflowsName = "Kern.Workflows";
+    public const string RealtimeName = "Kern.Realtime";
+    public const string AIName = "Kern.AI";
+    public const string AuthName = "Kern.Auth";
+    public const string CacheName = "Kern.Cache";
+    public const string RateLimitingName = "Kern.RateLimiting";
+
+    public const string Version = "1.0.0";
+
+    public static IReadOnlyList<string> AllSourceNames { get; } =
+    [
+        JobsName,
+        WorkflowsName,
+        RealtimeName,
+        AIName,
+        AuthName,
+        CacheName,
+        RateLimitingName,
+    ];
+
+    public static IReadOnlyList<string> AllMeterNames { get; } =
+    [
+        JobsName,
+        WorkflowsName,
+        RealtimeName,
+        AIName,
+        AuthName,
+        CacheName,
+        RateLimitingName,
+    ];
+
+    public static ActivitySource JobsSource { get; } = new(JobsName, Version);
+
+    public static ActivitySource WorkflowsSource { get; } = new(WorkflowsName, Version);
+
+    public static ActivitySource RealtimeSource { get; } = new(RealtimeName, Version);
+
+    public static ActivitySource AISource { get; } = new(AIName, Version);
+
+    public static ActivitySource AuthSource { get; } = new(AuthName, Version);
+
+    public static ActivitySource CacheSource { get; } = new(CacheName, Version);
+
+    public static ActivitySource RateLimitingSource { get; } = new(RateLimitingName, Version);
+
+    public static Meter JobsMeter { get; } = new(JobsName, Version);
+
+    public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
+
+    public static Meter RealtimeMeter { get; } = new(RealtimeName, Version);
+
+    public static Meter AIMeter { get; } = new(AIName, Version);
+
+    public static Meter AuthMeter { get; } = new(AuthName, Version);
+
+    public static Meter CacheMeter { get; } = new(CacheName, Version);
+
+    public static Meter RateLimitingMeter { get; } = new(RateLimitingName, Version);
+
+    public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
+        "kern.jobs.executed",
+        unit: "{job}",
+        description: "Number of background jobs executed by Kern queue workers.");
+
+    public static Histogram<double> JobDurationMs { get; } = JobsMeter.CreateHistogram<double>(
+        "kern.job.duration",
+        unit: "ms",
+        description: "Duration of background job execution in milliseconds.");
+
+    public static Counter<long> WorkflowsAdvanced { get; } = WorkflowsMeter.CreateCounter<long>(
+        "kern.workflows.advanced",
+        unit: "{run}",
+        description: "Number of workflow advance attempts processed by Kern workers.");
+
+    public static Histogram<double> WorkflowDurationMs { get; } = WorkflowsMeter.CreateHistogram<double>(
+        "kern.workflow.duration",
+        unit: "ms",
+        description: "Duration of a workflow advance execution in milliseconds.");
+
+    public static Counter<long> RealtimeBroadcasts { get; } = RealtimeMeter.CreateCounter<long>(
+        "kern.realtime.broadcasts",
+        unit: "{message}",
+        description: "Number of realtime messages published through the Kern broadcaster.");
+
+    public static Counter<long> AITurns { get; } = AIMeter.CreateCounter<long>(
+        "kern.ai.turns",
+        unit: "{turn}",
+        description: "Number of durable AI agent turns executed.");
+
+    public static Histogram<double> AITurnDurationMs { get; } = AIMeter.CreateHistogram<double>(
+        "kern.ai.turn.duration",
+        unit: "ms",
+        description: "Duration of a durable AI agent turn in milliseconds.");
+
+    public static Counter<long> AuthEvents { get; } = AuthMeter.CreateCounter<long>(
+        "kern.auth.events",
+        unit: "{event}",
+        description: "Number of authentication session lifecycle actions.");
+
+    public static Counter<long> CacheOperations { get; } = CacheMeter.CreateCounter<long>(
+        "kern.cache.operations",
+        unit: "{operation}",
+        description: "Number of distributed cache store operations.");
+
+    public static Counter<long> RateLimitDecisions { get; } = RateLimitingMeter.CreateCounter<long>(
+        "kern.ratelimit.decisions",
+        unit: "{decision}",
+        description: "Number of distributed rate limit permit decisions.");
+
+    /// <summary>
+    /// Returns the static prefix of a realtime channel name before the first ':' delimiter
+    /// so dynamic identifiers (such as user or workflow IDs) never leak into traces or metrics.
+    /// </summary>
+    public static string GetChannelPrefix(string channel)
+    {
+        if (string.IsNullOrEmpty(channel))
+        {
+            return string.Empty;
+        }
+
+        int colonIndex = channel.IndexOf(':', StringComparison.Ordinal);
+        return colonIndex > 0 ? channel[..colonIndex] : channel;
+    }
+}

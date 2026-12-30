@@ -11,7 +11,7 @@ indent_size = 2
 [*.{cs,razor}]
 indent_size = 4
 
-[*.{csproj,props,targets,sln}]
+[*.{csproj,props,targets,slnx}]
 indent_size = 2
 
 [*.md]

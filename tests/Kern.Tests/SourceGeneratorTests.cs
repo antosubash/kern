@@ -521,7 +521,7 @@ public sealed class SourceGeneratorTests
         DirectoryInfo? current = new(AppContext.BaseDirectory);
         while (current is not null)
         {
-            if (File.Exists(Path.Combine(current.FullName, "Kern.sln")))
+            if (File.Exists(Path.Combine(current.FullName, "Kern.slnx")))
             {
                 return current.FullName;
             }
@@ -529,7 +529,7 @@ public sealed class SourceGeneratorTests
             current = current.Parent;
         }
 
-        throw new DirectoryNotFoundException("Could not locate Kern.sln starting from AppContext.BaseDirectory.");
+        throw new DirectoryNotFoundException("Could not locate Kern.slnx starting from AppContext.BaseDirectory.");
     }
 
     private static string NormalizeLineEndings(string value) =>

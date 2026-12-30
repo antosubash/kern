@@ -56,7 +56,7 @@ These rules are for people and coding agents. If a rule has to be broken, say so
 20. Test bad input as well as good input: blank, wrong type, too long, too large.
 21. Give each test process its own database, so that tests can run in parallel.
 22. Test the examples and steps in the guides by running them.
-23. Measure the speed of a plain request from the first week, against raw ASP.NET Core Minimal APIs. Profile before optimizing.
+23. Measure the speed of a plain request from the first week, against raw ASP.NET Core Minimal APIs, and always run benchmarks after creating new features. Profile before optimizing.
 24. Before calling a queue finished, test it with a large backlog, multiple concurrent workers, killed workers (including stale-lease fencing), and a database restart.
 
 ## Pull requests and reviews

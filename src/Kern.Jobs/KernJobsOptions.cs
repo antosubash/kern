@@ -1,3 +1,4 @@
+using Kern.Jobs.Scheduling;
 using Kern.Jobs.Ticks;
 using Kern.Jobs.Workflows;
 
@@ -23,6 +24,8 @@ public sealed class KernJobsOptions
 
     public TimeSpan IdlePollMax { get; set; } = TimeSpan.FromSeconds(2);
 
+    public TimeSpan SchedulePollInterval { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// When set, registers the durable multi-node PostgreSQL driver; when null, registers the in-memory driver for tests and zero-config local dev.
     /// </summary>
@@ -36,6 +39,8 @@ public sealed class KernJobsOptions
     public IList<KernJobRegistration> Jobs { get; } = [];
 
     public IList<KernWorkflowRegistration> Workflows { get; } = [];
+
+    public IList<KernScheduleRegistration> Schedules { get; } = [];
 
     public IList<KernTick> Ticks { get; } = [];
 
@@ -66,6 +71,35 @@ public sealed class KernJobsOptions
         string resolvedName = name ?? (typeof(TWorkflow).FullName ?? typeof(TWorkflow).Name).ToLowerInvariant();
 #pragma warning restore CA1308
         Workflows.Add(new KernWorkflowRegistration(resolvedName, typeof(TWorkflow), typeof(THandler), workflowOptions));
+        return this;
+    }
+
+    public KernJobsOptions Schedule<TJob>(
+        string name,
+        string cronExpression,
+        Func<IServiceProvider, TJob> factory,
+        string? timeZone = null,
+        Action<KernScheduleOptions>? configure = null)
+        where TJob : IKernJob
+    {
+        KernScheduleOptions scheduleOptions = new();
+        if (timeZone is not null)
+        {
+            scheduleOptions.TimeZone = timeZone;
+        }
+
+        configure?.Invoke(scheduleOptions);
+
+        Func<IServiceProvider, IKernJob> wrappedFactory = factory is null
+            ? null!
+            : serviceProvider => factory(serviceProvider);
+
+        Schedules.Add(new KernScheduleRegistration(
+            name,
+            cronExpression,
+            typeof(TJob),
+            wrappedFactory,
+            scheduleOptions));
         return this;
     }
 }

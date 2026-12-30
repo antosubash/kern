@@ -1,6 +1,7 @@
 using Kern.Core;
 using Kern.Jobs.Commands;
 using Kern.Jobs.Drivers;
+using Kern.Jobs.Scheduling;
 using Kern.Jobs.Ticks;
 using Kern.Jobs.Worker;
 using Kern.Jobs.Workflows;
@@ -37,11 +38,13 @@ public static class KernJobsExtensions
 
         KernJobRegistry registry = new(options, internalJobs);
         KernWorkflowRegistry workflowRegistry = new(options);
+        KernScheduleRegistry scheduleRegistry = new(options, registry);
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(registry);
         services.AddSingleton(workflowRegistry);
+        services.AddSingleton(scheduleRegistry);
 
         foreach (KernJobRegistration registration in options.Jobs)
         {
@@ -70,20 +73,33 @@ public static class KernJobsExtensions
                     options.PostgresConnectionString,
                     serviceProvider.GetRequiredService<TimeProvider>(),
                     options.UseClientClock));
+
+            services.AddSingleton<IScheduleStore>(serviceProvider =>
+                new PostgresScheduleStore(
+                    options.PostgresConnectionString,
+                    serviceProvider.GetRequiredService<TimeProvider>(),
+                    options.UseClientClock));
         }
         else
         {
             services.AddSingleton<IQueueDriver, InMemoryQueueDriver>();
             services.AddSingleton<IWorkflowStore, InMemoryWorkflowStore>();
+            services.AddSingleton<IScheduleStore, InMemoryScheduleStore>();
         }
 
         services.AddSingleton<IKernQueue, KernQueue>();
         services.AddSingleton<IKernWorkflowEngine, KernWorkflowEngine>();
+        services.AddSingleton<IKernScheduler, KernScheduler>();
         services.AddSingleton<KernQueueWorker>();
 
         if (options.Ticks.Count > 0)
         {
             services.AddHostedService<KernTickHostedService>();
+        }
+
+        if (options.Schedules.Count > 0)
+        {
+            services.AddHostedService<KernSchedulerHostedService>();
         }
 
         return services;
@@ -108,6 +124,16 @@ public static class KernJobsExtensions
         options.Commands.Add(new WorkflowListCommand());
         options.Commands.Add(new WorkflowStatusCommand());
         options.Commands.Add(new WorkflowCancelCommand());
+
+        return options;
+    }
+
+    public static KernOptions AddKernScheduleCommands(this KernOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Commands.Add(new ScheduleListCommand());
+        options.Commands.Add(new ScheduleRunCommand());
 
         return options;
     }

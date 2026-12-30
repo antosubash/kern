@@ -53,8 +53,9 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.0.0` | PostgreSQL / MIT | PostgreSQL provider for EF Core 11 (`Kern.Data`) |
 | `Microsoft.CodeAnalysis.CSharp` | `5.12.0` | MIT | Roslyn incremental source generator API matching .NET SDK `11.0.101` compiler `5.12.0.0` (`Kern.Generators`, `Kern.Tests`) |
 | `Microsoft.AspNetCore.SignalR.Client` | `11.0.1` | MIT | End-to-end SignalR hub client testing (`Kern.Tests` only) |
-
-*Planned for later phases (not yet referenced):* `Microsoft.Extensions.AI` `11.1.0` (MIT).
+| `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
+| `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
+| `ModelContextProtocol.Core` | `2.5.0` | MIT | Official MCP C# SDK client transports and `McpClientTool` discovery (`Kern.AI`) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -88,6 +89,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom WebSocket server:* Duplicates ASP.NET Core SignalR (Rules 5 & 8).
   - *Mandatory Redis backplane:* Adds an extra infrastructure dependency for local dev and small multi-node clusters; Redis or Azure SignalR Service can plug into `IRealtimeBackplane` later without changing application code.
   - *Implicit/wildcard channel subscription:* Violates fail-closed security and Rule 11; every channel must be explicitly registered as public or authorized.
+
+### 12. Phase 5 (PR #11): `Microsoft.Extensions.AI` + `Microsoft.Agents.AI` core, built-in framework tools & MCP (Option B)
+- **Decision:** Build `src/Kern.AI` on `Microsoft.Extensions.AI` `11.1.0` (`IChatClient`, `IEmbeddingGenerator`, `AIFunctionFactory`, `ApprovalRequiredAIFunction`, `ToolApprovalRequestContent`/`ToolApprovalResponseContent`, hosted tools) and `Microsoft.Agents.AI` `1.29.0` core (`AIAgent`, `AgentSession` serialization), plus `ModelContextProtocol.Core` `2.5.0` for MCP client tool discovery (`HttpClientTransport` via `IHttpClientFactory`, `StdioClientTransport`, and custom `IClientTransport` factories). Persist `AgentSession` state in a multi-node PostgreSQL table (`kern_agent_sessions` with optimistic `version` CAS, lock-free `to_regclass` DDL fast-path, and `InMemoryAgentSessionStore` fake for tests). Bridge human-in-the-loop tool approvals directly onto `Kern.Jobs.Workflows` (`WorkflowRun.RunAgentAsync`). Ship ready-made `KernFrameworkTools` covering routing, queues, workflows, and realtime (read-only by default; mutations approval-gated by default; raw payloads/secrets omitted).
+- **Rejected packages & ideas:**
+  - *`Microsoft.Agents.AI.Workflows`:* Would create a second workflow runtime competing with Kern's PostgreSQL replay-journaled `Kern.Jobs.Workflows`.
+  - *Custom LLM client or custom MCP client:* Duplicates `Microsoft.Extensions.AI` and `ModelContextProtocol.Core` (Rules 5 & 8).
+  - *Auto-executing remote MCP tools without approval:* Safe default sets `RequireApproval = true` so remote MCP tools wrap in `ApprovalRequiredAIFunction` unless explicitly added to `AutoApprovedTools`.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

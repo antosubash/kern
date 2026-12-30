@@ -151,6 +151,20 @@ public sealed class KernVerifyRunner
             cancellationToken);
 
         bool ownsTransport = transportOverride is null;
+        await using Browser.IBrowserVerifier browserVerifier = CreateBrowserVerifier(transport.Services);
+
+        Browser.EphemeralLoopbackHost? loopbackHost = null;
+
+        async Task<Uri> ResolveBrowserBaseUrlAsync(CancellationToken ct)
+        {
+            if (runOptions.BaseUrl is not null)
+            {
+                return runOptions.BaseUrl;
+            }
+
+            loopbackHost ??= await Browser.EphemeralLoopbackHost.StartAsync(appOptions, ct);
+            return loopbackHost.BaseUrl;
+        }
 
         try
         {
@@ -160,11 +174,27 @@ public sealed class KernVerifyRunner
             List<VerifyCheckReport> results = new(selected.Count);
             foreach (IKernVerifier verifier in selected)
             {
+                if (runOptions.SkipBrowser && verifier.Category == VerifyCategory.Browser)
+                {
+                    results.Add(new VerifyCheckReport(
+                        verifier.Feature,
+                        verifier.Name,
+                        verifier.Description,
+                        verifier.Category,
+                        VerifyStatus.Skipped,
+                        0,
+                        "Skipped because --no-browser was specified.",
+                        []));
+                    continue;
+                }
+
                 VerifyCheckReport checkReport = await ExecuteSingleAsync(
                     verifier,
                     transport,
                     appOptions,
                     runOptions,
+                    browserVerifier,
+                    ResolveBrowserBaseUrlAsync,
                     cancellationToken);
 
                 results.Add(checkReport);
@@ -186,6 +216,11 @@ public sealed class KernVerifyRunner
         }
         finally
         {
+            if (loopbackHost is not null)
+            {
+                await loopbackHost.DisposeAsync();
+            }
+
             if (ownsTransport)
             {
                 await transport.DisposeAsync();
@@ -198,6 +233,8 @@ public sealed class KernVerifyRunner
         IVerifyHttpTransport transport,
         KernOptions appOptions,
         VerifyRunOptions runOptions,
+        Browser.IBrowserVerifier browserVerifier,
+        Func<CancellationToken, Task<Uri>> resolveBrowserBaseUrlAsync,
         CancellationToken cancellationToken)
     {
         long checkStart = _timeProvider.GetTimestamp();
@@ -212,7 +249,9 @@ public sealed class KernVerifyRunner
             appOptions,
             runOptions,
             _verifyOptions,
-            transport.App);
+            transport.App,
+            browserVerifier,
+            resolveBrowserBaseUrlAsync);
 
         VerifyOutcome outcome;
         try
@@ -270,6 +309,16 @@ public sealed class KernVerifyRunner
         }
 
         return await InProcessVerifyTransport.StartAsync(appOptions, cancellationToken);
+    }
+
+    private Browser.IBrowserVerifier CreateBrowserVerifier(IServiceProvider services)
+    {
+        if (_verifyOptions.BrowserVerifierFactory is not null)
+        {
+            return _verifyOptions.BrowserVerifierFactory(services);
+        }
+
+        return new Browser.PlaywrightBrowserVerifier();
     }
 
     private static IReadOnlyList<IKernVerifier> CreateBuiltInVerifiers() =>

@@ -1,4 +1,5 @@
 using Kern.Core;
+using Kern.Verify.Browser;
 using Microsoft.AspNetCore.Builder;
 
 namespace Kern.Verify;
@@ -22,6 +23,9 @@ public sealed class VerifyEvidenceCollector
 
 public sealed class KernVerifyContext
 {
+    private readonly IBrowserVerifier? _browserVerifier;
+    private readonly Func<CancellationToken, Task<Uri>>? _resolveBrowserBaseUrlAsync;
+
     public KernVerifyContext(
         IServiceProvider services,
         HttpClient http,
@@ -29,7 +33,9 @@ public sealed class KernVerifyContext
         KernOptions appOptions,
         VerifyRunOptions runOptions,
         KernVerifyOptions verifyOptions,
-        WebApplication? app = null)
+        WebApplication? app = null,
+        IBrowserVerifier? browserVerifier = null,
+        Func<CancellationToken, Task<Uri>>? resolveBrowserBaseUrlAsync = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(http);
@@ -45,6 +51,8 @@ public sealed class KernVerifyContext
         RunOptions = runOptions;
         VerifyOptions = verifyOptions;
         App = app;
+        _browserVerifier = browserVerifier;
+        _resolveBrowserBaseUrlAsync = resolveBrowserBaseUrlAsync;
     }
 
     public IServiceProvider Services { get; }
@@ -62,4 +70,19 @@ public sealed class KernVerifyContext
     public WebApplication? App { get; }
 
     public VerifyEvidenceCollector Evidence { get; } = new();
+
+    public async Task<BrowserCheckResult> CheckBrowserPageAsync(
+        BrowserCheckRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (_browserVerifier is null || _resolveBrowserBaseUrlAsync is null)
+        {
+            return BrowserCheckResult.Unavailable("No browser verifier is configured for this verification run.");
+        }
+
+        Uri baseUrl = await _resolveBrowserBaseUrlAsync(cancellationToken);
+        return await _browserVerifier.CheckPageAsync(baseUrl, request, cancellationToken);
+    }
 }

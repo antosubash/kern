@@ -1,0 +1,2 @@
+- Add headless Playwright UI verification (`IBrowserVerifier`, `PlaywrightBrowserVerifier`, `FakeBrowserVerifier`, `EphemeralLoopbackHost`) to `Kern.Verify`, supporting phone/tablet/desktop viewports, light/dark color schemes, console/network error capture, horizontal overflow detection, `--no-browser`, `--require-browser`, and declarative `browser` spec steps.
+- Add `samples/Kern.Playground/Verify/ssr-ui.verify.json` verifying `/ssr` across viewports and themes.

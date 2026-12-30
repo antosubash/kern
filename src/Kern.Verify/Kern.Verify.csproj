@@ -3,6 +3,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="Spectre.Console" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
   </ItemGroup>

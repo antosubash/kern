@@ -53,6 +53,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.0.0` | PostgreSQL / MIT | PostgreSQL provider for EF Core 11 (`Kern.Data`) |
 | `Microsoft.CodeAnalysis.CSharp` | `5.12.0` | MIT | Roslyn incremental source generator API matching .NET SDK `11.0.101` compiler `5.12.0.0` (`Kern.Generators`, `Kern.Tests`) |
 | `Microsoft.AspNetCore.SignalR.Client` | `11.0.1` | MIT | End-to-end SignalR hub client testing (`Kern.Tests` only) |
+| `Microsoft.AspNetCore.TestHost` | `11.0.1` | MIT | Zero-port in-process HTTP verification host (`Kern.Verify`) |
 | `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
 | `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
 | `Microsoft.Extensions.Caching.Hybrid` | `11.1.0` | MIT | L1 + L2 `HybridCache` with stampede protection, serialization, and tag invalidation (`Kern.Cache`) |
@@ -154,6 +155,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Testing `kern new` scaffolds only against in-repo `ProjectReference` links:* Misses missing pack assets, analyzer layout errors (`analyzers/dotnet/cs/`), and version-resolution bugs that consumers hit when installing from a NuGet feed (Rule 41).
   - *Hardcoding upcoming version numbers in docs or upgrade guides:* Goes stale before release and violates Rule 38.
   - *Dropping or recreating subsystem tables during upgrades:* Breaks rolling deploys, invalidates active auth cookies (`kern_data_protection_keys`), and risks losing queued jobs, workflow state, sessions, or rate-limit counters (Rules 9 & 40).
+
+### 20. Verification Framework (`Kern.Verify`) & Endpoint Auth/Role Matrix
+- **Decision:** Build `src/Kern.Verify` as an `IKernPackage` (`KernVerifyPackage`) directly on `Kern.Core`, `Microsoft.AspNetCore.TestHost` `11.0.1` (MIT), and `Spectre.Console`. Support built-in framework verifiers (health, routes, auth registration, Inertia protocol, and fail-closed `framework:auth-matrix`), strongly-typed C# feature verifiers (`IKernVerifier`), and deterministic CLI/JSON reporting (`verify [--feature] [--category] [--url] [--list] [--json]`). Mint persona sessions in-process via ASP.NET Core's real `IAuthenticationService.SignInAsync` (exercising `Kern.Auth` ticket stores and Data Protection with zero hard dependency on `Kern.Auth`) or via a pluggable `AuthenticateRequestAsync` callback.
+- **Rejected ideas:**
+  - *Hard-coding cookie/session internals inside `Kern.Verify`:* Couples verification to one auth provider; calling `SignInAsync` through `IAuthenticationService` tests the real auth stack and remains provider-agnostic (Rules 5 & 8).
+  - *Opt-in per-route auth checks without complete route coverage:* Leaves newly added endpoints silently unprotected; `RequireCompleteCoverage = true` by default fails loudly on any unclassified route (Rule 11).
 
 ### npm (`samples/Kern.Playground/package.json`)
 

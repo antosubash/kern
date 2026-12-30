@@ -1,0 +1,267 @@
+using Kern.Core;
+using Kern.Verify.Verifiers;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Kern.Verify;
+
+public sealed class VerifyFilterException : Exception
+{
+    public VerifyFilterException()
+    {
+    }
+
+    public VerifyFilterException(string message)
+        : base(message)
+    {
+    }
+
+    public VerifyFilterException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+public sealed class KernVerifyRunner
+{
+    public const int CurrentSchemaVersion = 1;
+
+    private readonly KernVerifyOptions _verifyOptions;
+    private readonly TimeProvider _timeProvider;
+
+    public KernVerifyRunner(KernVerifyOptions verifyOptions, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(verifyOptions);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _verifyOptions = verifyOptions;
+        _timeProvider = timeProvider;
+    }
+
+    public IReadOnlyList<IKernVerifier> GetVerifiers(IServiceProvider? services = null)
+    {
+        List<IKernVerifier> all = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+        if (_verifyOptions.EnableFrameworkChecks)
+        {
+            foreach (IKernVerifier builtIn in CreateBuiltInVerifiers())
+            {
+                if (seen.Add(builtIn.Name))
+                {
+                    all.Add(builtIn);
+                }
+            }
+        }
+
+        if (_verifyOptions.AuthMatrix.Enabled)
+        {
+            AuthMatrixVerifier matrixVerifier = new();
+            if (seen.Add(matrixVerifier.Name))
+            {
+                all.Add(matrixVerifier);
+            }
+        }
+
+        foreach (IKernVerifier configured in _verifyOptions.Verifiers)
+        {
+            if (seen.Add(configured.Name))
+            {
+                all.Add(configured);
+            }
+        }
+
+        if (services is not null)
+        {
+            foreach (IKernVerifier registered in services.GetServices<IKernVerifier>())
+            {
+                if (seen.Add(registered.Name))
+                {
+                    all.Add(registered);
+                }
+            }
+        }
+
+        return all;
+    }
+
+    public static IReadOnlyList<IKernVerifier> SelectVerifiers(
+        IReadOnlyList<IKernVerifier> allVerifiers,
+        VerifyRunOptions runOptions)
+    {
+        ArgumentNullException.ThrowIfNull(allVerifiers);
+        ArgumentNullException.ThrowIfNull(runOptions);
+
+        HashSet<string> knownFeatures = new(
+            allVerifiers.Select(static verifier => verifier.Feature),
+            StringComparer.OrdinalIgnoreCase);
+
+        if (runOptions.Features.Count > 0)
+        {
+            List<string> unknown = [.. runOptions.Features
+                .Where(feature => !knownFeatures.Contains(feature))
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+            if (unknown.Count > 0)
+            {
+                string available = string.Join(", ", knownFeatures.Order(StringComparer.OrdinalIgnoreCase));
+                throw new VerifyFilterException(
+                    $"Unknown feature filter(s): {string.Join(", ", unknown)}. Available features: {available}.");
+            }
+        }
+
+        HashSet<string>? featureFilter = runOptions.Features.Count > 0
+            ? new HashSet<string>(runOptions.Features, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        return [.. allVerifiers.Where(verifier =>
+            (featureFilter is null || featureFilter.Contains(verifier.Feature))
+            && (runOptions.Category is null || verifier.Category == runOptions.Category.Value))];
+    }
+
+    public async Task<VerifyReport> RunAsync(
+        KernOptions appOptions,
+        VerifyRunOptions runOptions,
+        IServiceProvider? hostServices = null,
+        IVerifyHttpTransport? transportOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(appOptions);
+        ArgumentNullException.ThrowIfNull(runOptions);
+
+        long totalStart = _timeProvider.GetTimestamp();
+
+        IVerifyHttpTransport transport = transportOverride ?? await CreateTransportAsync(
+            appOptions,
+            runOptions,
+            hostServices,
+            cancellationToken);
+
+        bool ownsTransport = transportOverride is null;
+
+        try
+        {
+            IReadOnlyList<IKernVerifier> allVerifiers = GetVerifiers(transport.Services);
+            IReadOnlyList<IKernVerifier> selected = SelectVerifiers(allVerifiers, runOptions);
+
+            List<VerifyCheckReport> results = new(selected.Count);
+            foreach (IKernVerifier verifier in selected)
+            {
+                VerifyCheckReport checkReport = await ExecuteSingleAsync(
+                    verifier,
+                    transport,
+                    appOptions,
+                    runOptions,
+                    cancellationToken);
+
+                results.Add(checkReport);
+            }
+
+            double totalDurationMs = Math.Round(_timeProvider.GetElapsedTime(totalStart).TotalMilliseconds, 2);
+            int passed = results.Count(static r => r.Status == VerifyStatus.Passed);
+            int failed = results.Count(static r => r.Status == VerifyStatus.Failed);
+            int skipped = results.Count(static r => r.Status == VerifyStatus.Skipped);
+
+            VerifySummary summary = new(results.Count, passed, failed, skipped, totalDurationMs);
+            return new VerifyReport(
+                CurrentSchemaVersion,
+                failed == 0,
+                _timeProvider.GetUtcNow(),
+                transport.TargetDescription,
+                summary,
+                results);
+        }
+        finally
+        {
+            if (ownsTransport)
+            {
+                await transport.DisposeAsync();
+            }
+        }
+    }
+
+    private async Task<VerifyCheckReport> ExecuteSingleAsync(
+        IKernVerifier verifier,
+        IVerifyHttpTransport transport,
+        KernOptions appOptions,
+        VerifyRunOptions runOptions,
+        CancellationToken cancellationToken)
+    {
+        long checkStart = _timeProvider.GetTimestamp();
+
+        await using AsyncServiceScope scope = transport.Services.CreateAsyncScope();
+        using HttpClient httpClient = transport.CreateClient();
+
+        KernVerifyContext context = new(
+            scope.ServiceProvider,
+            httpClient,
+            _timeProvider,
+            appOptions,
+            runOptions,
+            _verifyOptions);
+
+        VerifyOutcome outcome;
+        try
+        {
+            outcome = await verifier.VerifyAsync(context, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Verification runner intentionally isolates unexpected verifier exceptions into structured failure reports.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            List<VerifyEvidenceItem> failureEvidence = [.. context.Evidence.Items];
+            failureEvidence.Add(new VerifyEvidenceItem("exceptionType", ex.GetType().Name));
+            outcome = VerifyOutcome.Fail(
+                $"Unhandled exception: {ex.Message}",
+                failureEvidence);
+        }
+
+        double durationMs = Math.Round(_timeProvider.GetElapsedTime(checkStart).TotalMilliseconds, 2);
+        List<VerifyEvidenceItem> mergedEvidence = [.. context.Evidence.Items];
+        foreach (VerifyEvidenceItem item in outcome.Evidence)
+        {
+            mergedEvidence.Add(item);
+        }
+
+        return new VerifyCheckReport(
+            verifier.Feature,
+            verifier.Name,
+            verifier.Description,
+            verifier.Category,
+            outcome.Status,
+            durationMs,
+            outcome.Message,
+            mergedEvidence,
+            outcome.MatrixCells);
+    }
+
+    private static async Task<IVerifyHttpTransport> CreateTransportAsync(
+        KernOptions appOptions,
+        VerifyRunOptions runOptions,
+        IServiceProvider? hostServices,
+        CancellationToken cancellationToken)
+    {
+        if (runOptions.BaseUrl is not null)
+        {
+            if (hostServices is null)
+            {
+                throw new InvalidOperationException("Host services are required when running against a live --url target.");
+            }
+
+            return new LiveVerifyTransport(hostServices, runOptions.BaseUrl);
+        }
+
+        return await InProcessVerifyTransport.StartAsync(appOptions, cancellationToken);
+    }
+
+    private static IReadOnlyList<IKernVerifier> CreateBuiltInVerifiers() =>
+    [
+        new HealthFrameworkVerifier(),
+        new RoutesFrameworkVerifier(),
+        new AuthRegistrationVerifier(),
+        new InertiaProtocolVerifier(),
+    ];
+}

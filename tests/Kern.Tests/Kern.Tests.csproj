@@ -31,6 +31,7 @@
     <ProjectReference Include="..\..\src\Kern.Observability\Kern.Observability.csproj" />
     <ProjectReference Include="..\..\src\Kern.RateLimiting\Kern.RateLimiting.csproj" />
     <ProjectReference Include="..\..\src\Kern.Realtime\Kern.Realtime.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Verify\Kern.Verify.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -56,7 +56,7 @@ public sealed partial class NewCommand : AsyncCommand<NewCommandSettings>
         _timeProvider = timeProvider;
     }
 
-    [GeneratedRegex("^[A-Za-z][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9._-]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex SafeNameSegmentPattern();
 
     /// <inheritdoc />

@@ -7,6 +7,7 @@ using Kern.Cache;
 using Kern.Core;
 using Kern.Core.UI;
 using Kern.Data;
+using Kern.Data.Locks;
 using Kern.Inertia;
 using Kern.Jobs;
 using Kern.Mail;
@@ -83,6 +84,14 @@ public static class AppOptions
             }
 
             cache.KeyPrefix = "playground";
+        }));
+
+        options.Packages.Add(new KernLocksPackage(locks =>
+        {
+            if (usePostgres)
+            {
+                locks.PostgresConnectionString = databaseUrl;
+            }
         }));
 
         options.Packages.Add(new KernJobsPackage(jobs =>

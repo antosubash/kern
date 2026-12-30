@@ -19,6 +19,7 @@ public static class KernDiagnostics
     public const string RateLimitingName = "Kern.RateLimiting";
     public const string MailName = "Kern.Mail";
     public const string StorageName = "Kern.Storage";
+    public const string LocksName = "Kern.Locks";
 
     public const string Version = "1.0.0";
 
@@ -33,6 +34,7 @@ public static class KernDiagnostics
         RateLimitingName,
         MailName,
         StorageName,
+        LocksName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -46,6 +48,7 @@ public static class KernDiagnostics
         RateLimitingName,
         MailName,
         StorageName,
+        LocksName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -66,6 +69,8 @@ public static class KernDiagnostics
 
     public static ActivitySource StorageSource { get; } = new(StorageName, Version);
 
+    public static ActivitySource LocksSource { get; } = new(LocksName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -83,6 +88,8 @@ public static class KernDiagnostics
     public static Meter MailMeter { get; } = new(MailName, Version);
 
     public static Meter StorageMeter { get; } = new(StorageName, Version);
+
+    public static Meter LocksMeter { get; } = new(LocksName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -158,6 +165,11 @@ public static class KernDiagnostics
         "kern.storage.bytes",
         unit: "By",
         description: "Number of bytes written to or read from object storage.");
+
+    public static Counter<long> LockOperations { get; } = LocksMeter.CreateCounter<long>(
+        "kern.lock.operations",
+        unit: "{operation}",
+        description: "Number of distributed lock operations.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

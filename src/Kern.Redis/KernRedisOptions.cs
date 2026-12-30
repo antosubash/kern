@@ -39,6 +39,11 @@ public sealed class KernRedisOptions
     public bool UseAuthSessions { get; set; } = true;
 
     /// <summary>
+    /// When <c>true</c>, replaces <c>ILockStore</c> with <c>RedisLockStore</c>.
+    /// </summary>
+    public bool UseLocks { get; set; } = true;
+
+    /// <summary>
     /// Maximum UTF-8 byte length of a serialized realtime envelope published via Redis Pub/Sub.
     /// </summary>
     public int MaxRealtimePayloadBytes { get; set; } = 7_000;

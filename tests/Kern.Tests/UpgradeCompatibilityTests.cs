@@ -6,6 +6,8 @@ using Kern.Auth;
 using Kern.Auth.Stores;
 using Kern.Cache;
 using Kern.Cache.Stores;
+using Kern.Core.Locks;
+using Kern.Data.Locks;
 using Kern.Data.Testing;
 using Kern.Jobs;
 using Kern.Jobs.Drivers;
@@ -40,6 +42,7 @@ public sealed class UpgradeCompatibilityTests
     private const string _cacheKey = "upgrade-probe:entry";
     private const string _cachePrefix = "upgrade-compat";
     private const string _rateLimitPartition = "upgrade-probe:partition";
+    private const string _lockName = "upgrade-probe:lock";
 
     private static readonly DateTimeOffset _fixedNow = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly byte[] _ticketBytes = "serialized-auth-ticket-payload"u8.ToArray();
@@ -233,6 +236,22 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(1, firstHit.CurrentCount);
         }
 
+        await using (PostgresLockStore lockStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await lockStore.EnsureSchemaAsync(cancellationToken);
+            LockAcquireResult lockResult = await lockStore.TryAcquireAsync(
+                _lockName,
+                Guid.NewGuid(),
+                TimeSpan.FromMinutes(10),
+                cancellationToken);
+
+            Assert.True(lockResult.Acquired);
+            Assert.Equal(1, lockResult.FencingToken);
+        }
+
         // Phase 2: simulate upgraded nodes re-running migrations/schema init on the same database.
         await using (PlaygroundDbContext upgradedDbContext = CreateDbContext(database.ConnectionString))
         {
@@ -419,6 +438,27 @@ public sealed class UpgradeCompatibilityTests
 
             Assert.True(secondHit.Acquired);
             Assert.Equal(2, secondHit.CurrentCount);
+        }
+
+        await using (PostgresLockStore upgradedLockStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedLockStore.EnsureSchemaAsync(cancellationToken);
+            IReadOnlyList<LockSummary> activeLocks = await upgradedLockStore.ListActiveAsync(10, cancellationToken);
+            LockSummary persistedLock = Assert.Single(activeLocks);
+            Assert.Equal(KernLockValidation.ComputeNameHash(_lockName), persistedLock.NameHash);
+            Assert.Equal(1, persistedLock.FencingToken);
+
+            Assert.True(await upgradedLockStore.ForceReleaseAsync(_lockName, cancellationToken));
+            LockAcquireResult reacquired = await upgradedLockStore.TryAcquireAsync(
+                _lockName,
+                Guid.NewGuid(),
+                TimeSpan.FromMinutes(5),
+                cancellationToken);
+            Assert.True(reacquired.Acquired);
+            Assert.Equal(2, reacquired.FencingToken);
         }
     }
 

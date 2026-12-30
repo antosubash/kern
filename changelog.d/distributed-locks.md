@@ -1,0 +1,7 @@
+- **Added multi-node distributed locks (`IKernLock`) with fencing tokens:**
+  - Added `IKernLock`, `IKernLockLease`, `ILockStore`, `LockAcquireResult`, `LockSummary`, `KernLockContentionException`, `KernLockValidation`, `InMemoryLockStore`, `KernLockManager`, and `lock:list` / `lock:release <name> --force` CLI commands in `Kern.Core.Locks`.
+  - Added `KernLocksPackage`, `KernLocksOptions`, `KernLocksValidator`, `AddKernLocks`, `PostgresLockSchema` (`kern_locks`, advisory lock `739182653`), and `PostgresLockStore` (authoritative `now()` clock, retained rows so fencing tokens strictly increase forever) in `Kern.Data.Locks`.
+  - Added `RedisLockStore` in `Kern.Redis` (atomic Lua scripts using Redis server `TIME`, persistent `INCR` fencing counters with no TTL, Cluster-safe `{prefix:lock}` hash tag, SHA-256 hashed keys/values, and `KernRedisOptions.UseLocks = true`).
+  - Added `KernDiagnostics.LocksSource`, `LocksMeter`, and `kern.lock.operations` counter emitting SHA-256 hashed `kern.lock.name_hash` tags (never raw lock names).
+  - Wired `KernLocksPackage` in `samples/Kern.Playground` and guarded `SummarizeTasksHandler` with `"playground:summarize-tasks"`.
+  - Added shared contract tests across InMemory, PostgreSQL, and Redis, bad-input/telemetry/CLI tests, upgrade compatibility coverage for `kern_locks`, benchmarks, and `docs/kern/locks.md`.

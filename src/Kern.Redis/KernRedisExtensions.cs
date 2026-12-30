@@ -86,6 +86,19 @@ public static class KernRedisExtensions
                     ownsConnection: false)));
         }
 
+        if (options.UseLocks)
+        {
+            services.Replace(ServiceDescriptor.Singleton<Kern.Core.Locks.ILockStore>(sp =>
+                new RedisLockStore(
+                    sp.GetRequiredService<IConnectionMultiplexer>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.KeyPrefix,
+                    useClientClock: options.UseClientClock,
+                    ownsConnection: false)));
+
+            services.TryAddSingleton<Kern.Core.Locks.IKernLock, Kern.Core.Locks.KernLockManager>();
+        }
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()

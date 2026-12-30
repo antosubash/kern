@@ -212,6 +212,14 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Mounting `/_kern/admin` openly in Development or defaulting to an implicit policy:* Violates Rules 11 & 14; operators must explicitly configure `AuthorizationPolicy`.
   - *Showing raw job payloads, workflow step outputs/tokens, cache keys, or rate-limit partition keys in admin views:* Violates Rule 14 secret and PII hygiene.
 
+### 27. Multi-node Distributed Locks (`IKernLock`) with Fencing Tokens (Rules 5, 9, 11, 13, 14 & 19)
+- **Decision:** Add distributed lock abstractions (`IKernLock`, `IKernLockLease`, `ILockStore`), validation/SHA-256 hashing (`KernLockValidation`), `InMemoryLockStore`, `KernLockManager`, and CLI commands (`lock:list`, `lock:release --force`) inside `src/Kern.Core/Locks/`; add the PostgreSQL driver and package (`PostgresLockStore`, `PostgresLockSchema` with advisory lock `739182653`, `KernLocksPackage`, `KernLocksOptions`, `KernLocksValidator`, `AddKernLocks`) inside `src/Kern.Data/Locks/`; and add `RedisLockStore` (atomic Lua scripts over Redis server `TIME`, persistent `INCR` fencing counters with no TTL, Cluster-safe `{prefix:lock}` hash tag, `KernRedisOptions.UseLocks = true`) inside `src/Kern.Redis/Drivers/`. Reuse existing packages with zero new NuGet dependencies and zero new packable projects. Enforce strict fencing-token monotonicity across releases, force-releases, and expiries by retaining expired `kern_locks` rows (`expires_at = to_timestamp(0)`) and never expiring Redis fence counter keys. Hash lock names with SHA-256 in telemetry (`KernDiagnostics.LocksSource` / `kern.lock.operations` tag `kern.lock.name_hash`), `LockSummary`, contention errors, CLI output, and Redis keyspace/values (Rule 14).
+- **Rejected ideas:**
+  - *Adding a separate `Kern.Locks` packable NuGet package:* Adds packaging and project-reference overhead for a small correctness primitive that fits naturally across existing `Kern.Core`, `Kern.Data`, and `Kern.Redis` packages.
+  - *Deleting lock rows on release:* Resets `fencing_token` back to `1` on the next acquisition, breaking strict monotonicity required to fence stale lease holders across nodes.
+  - *Using `SemaphoreSlim` or node-local timers for cluster-wide mutual exclusion:* Violates Rule 9 multi-node safety.
+  - *Emitting raw lock names in traces, metrics, CLI output, or Redis keys:* Lock names often carry tenant, account, or job identifiers (Rule 14).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

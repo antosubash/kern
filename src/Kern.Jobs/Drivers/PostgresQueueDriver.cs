@@ -138,6 +138,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly bool _useClientClock;
     private int _disposed;
+    private int _schemaEnsured;
 
     public PostgresQueueDriver(
         string connectionString,
@@ -159,7 +160,13 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
     public async Task EnsureSchemaAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Volatile.Read(ref _schemaEnsured) != 0)
+        {
+            return;
+        }
+
         await PostgresQueueSchema.EnsureAsync(_dataSource, cancellationToken);
+        Volatile.Write(ref _schemaEnsured, 1);
     }
 
     public async Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken)

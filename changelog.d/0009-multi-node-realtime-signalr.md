@@ -1,0 +1,4 @@
+- Added `src/Kern.Realtime/` wrapping ASP.NET Core SignalR (`KernRealtimeHub`, `KernRealtimeBridgeService`, `AddKernRealtime`, `MapKernRealtime`) with fail-closed channel registration and parameterized authorization (`KernChannelRegistry`, `KernRealtimeValidator`).
+- Added pluggable `IRealtimeBackplane` with `PostgresRealtimeBackplane` (dedicated auto-reconnecting `LISTEN` connection + `pg_notify` with 7,000-byte default envelope limit) and `InMemoryRealtimeBackplane` for tests and zero-config local dev.
+- Added `IKernBroadcaster` (`BroadcastAsync`, `InvalidateAsync`) so both web handlers and headless `queue:work` workers can broadcast across nodes.
+- Added `docs/kern/realtime.md` and contract, validation, hub, and two-node PostgreSQL fanout tests (using `Microsoft.AspNetCore.SignalR.Client` `11.0.1`).

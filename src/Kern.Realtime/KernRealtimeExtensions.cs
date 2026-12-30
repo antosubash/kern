@@ -1,0 +1,57 @@
+using Kern.Realtime.Drivers;
+using Kern.Realtime.Hubs;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+
+namespace Kern.Realtime;
+
+public static class KernRealtimeExtensions
+{
+    public static IServiceCollection AddKernRealtime(
+        this IServiceCollection services,
+        Action<KernRealtimeOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        KernRealtimeOptions options = new();
+        configure(options);
+        KernRealtimeValidator.Validate(options);
+
+        services.AddSignalR();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(options);
+        services.AddSingleton<KernChannelRegistry>();
+
+        if (options.PostgresConnectionString is not null)
+        {
+            services.AddSingleton<IRealtimeBackplane>(sp =>
+                new PostgresRealtimeBackplane(
+                    options.PostgresConnectionString,
+                    options,
+                    sp.GetRequiredService<TimeProvider>(),
+                    sp.GetRequiredService<ILogger<PostgresRealtimeBackplane>>()));
+        }
+        else
+        {
+            services.AddSingleton<IRealtimeBackplane, InMemoryRealtimeBackplane>();
+        }
+
+        services.AddSingleton<IKernBroadcaster, KernBroadcaster>();
+        services.AddHostedService<KernRealtimeBridgeService>();
+
+        return services;
+    }
+
+    public static IEndpointRouteBuilder MapKernRealtime(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        KernRealtimeOptions options = endpoints.ServiceProvider.GetRequiredService<KernRealtimeOptions>();
+        endpoints.MapHub<KernRealtimeHub>(options.HubPath);
+        return endpoints;
+    }
+}

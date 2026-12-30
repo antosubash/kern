@@ -52,6 +52,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Microsoft.EntityFrameworkCore.Design` | `11.0.1` | MIT | EF Core migration scaffolding tooling (`Kern.Playground`) |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.0.0` | PostgreSQL / MIT | PostgreSQL provider for EF Core 11 (`Kern.Data`) |
 | `Microsoft.CodeAnalysis.CSharp` | `5.12.0` | MIT | Roslyn incremental source generator API matching .NET SDK `11.0.101` compiler `5.12.0.0` (`Kern.Generators`, `Kern.Tests`) |
+| `Microsoft.AspNetCore.SignalR.Client` | `11.0.1` | MIT | End-to-end SignalR hub client testing (`Kern.Tests` only) |
 
 *Planned for later phases (not yet referenced):* `Microsoft.Extensions.AI` `11.1.0` (MIT).
 
@@ -80,6 +81,13 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Rejected packages:**
   - *`Elsa`:* Heavy designer/activity runtime duplicating ASP.NET Core DI, routing, and persistence conventions instead of plain C# async handlers.
   - *`DurableTask` / `Temporalio`:* Require separate storage hubs or external server clusters, conflicting with Kern's single-database PostgreSQL monolith baseline.
+
+### 11. Phase 4 (PR #9): ASP.NET Core SignalR + PostgreSQL `LISTEN`/`NOTIFY` backplane (Rules 4, 5, 6, 8 & Multi-Node Defaults)
+- **Decision:** Build `src/Kern.Realtime` directly on ASP.NET Core SignalR (`AddSignalR()`, `Hub`, `IHubContext<THub>`, `MapHub`) with zero custom WebSocket server code and zero new runtime NuGet packages. Route cross-node fanout through a pluggable `IRealtimeBackplane` interface defaulting to `PostgresRealtimeBackplane` (`pg_notify` + one dedicated non-pooled auto-reconnecting `LISTEN` connection per web node, rejecting envelopes over 7,000 bytes by default), with `InMemoryRealtimeBackplane` for tests and zero-config local development. Enforce fail-closed channel registration and parameterized authorization in `KernRealtimeHub`.
+- **Rejected ideas:**
+  - *Custom WebSocket server:* Duplicates ASP.NET Core SignalR (Rules 5 & 8).
+  - *Mandatory Redis backplane:* Adds an extra infrastructure dependency for local dev and small multi-node clusters; Redis or Azure SignalR Service can plug into `IRealtimeBackplane` later without changing application code.
+  - *Implicit/wildcard channel subscription:* Violates fail-closed security and Rule 11; every channel must be explicitly registered as public or authorized.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

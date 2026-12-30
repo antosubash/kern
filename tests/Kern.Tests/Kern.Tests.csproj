@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -24,6 +25,7 @@
     <ProjectReference Include="..\..\src\Kern.Generators\Kern.Generators.csproj" />
     <ProjectReference Include="..\..\src\Kern.Inertia\Kern.Inertia.csproj" />
     <ProjectReference Include="..\..\src\Kern.Jobs\Kern.Jobs.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Realtime\Kern.Realtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>

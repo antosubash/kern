@@ -1,0 +1,2 @@
+- Set initial release version to `0.0.1` in `Directory.Build.props` and `Kern.Cli` fallback version strings.
+- Switch `.github/workflows/release.yml` to NuGet Trusted Publishing (OIDC via `NuGet/login@v1` with `id-token: write`) scoped to the `prod` GitHub Actions environment, and sync `AGENTS.md` with all 13 `src/Kern.*` packages.

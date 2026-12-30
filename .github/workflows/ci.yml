@@ -6,8 +6,40 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            bash .github/scripts/changed-areas.sh "$PR_BASE_SHA" "$PR_HEAD_SHA" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            bash .github/scripts/changed-areas.sh "$PUSH_BEFORE" "$PUSH_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          fi
+
   verify:
     name: Build, lint, test, and pack
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
 
     services:
@@ -69,3 +101,23 @@ jobs:
 
       - name: Pack Kern.Cli (dry-run, no publish)
         run: dotnet pack src/Kern.Cli/Kern.Cli.csproj -c Debug --no-build -o ./artifacts
+
+  all-checks:
+    name: All checks
+    needs: [changes, verify]
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verify overall CI status
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          echo "changes=$CHANGES_RESULT verify=$VERIFY_RESULT"
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            exit 1
+          fi
+          if [[ "$VERIFY_RESULT" != "success" && "$VERIFY_RESULT" != "skipped" ]]; then
+            exit 1
+          fi

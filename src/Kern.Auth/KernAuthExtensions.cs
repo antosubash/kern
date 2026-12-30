@@ -1,0 +1,182 @@
+using Kern.Auth.Commands;
+using Kern.Auth.Stores;
+using Kern.Core;
+using Kern.Realtime;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Primitives;
+
+namespace Kern.Auth;
+
+public static class KernAuthExtensions
+{
+    public static IServiceCollection AddKernAuth(
+        this IServiceCollection services,
+        Action<KernAuthOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        KernAuthOptions options = new();
+        configure?.Invoke(options);
+        KernAuthValidator.Validate(options);
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(options);
+
+        if (options.PostgresConnectionString is not null)
+        {
+            string connectionString = options.PostgresConnectionString;
+            bool useClientClock = options.UseClientClock;
+
+            services.AddSingleton<IAuthSessionStore>(sp =>
+                new PostgresAuthSessionStore(
+                    connectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
+            services.AddSingleton<IXmlRepository>(
+                _ => new PostgresDataProtectionKeyRepository(connectionString));
+        }
+        else
+        {
+            services.AddSingleton<IAuthSessionStore>(sp =>
+                new InMemoryAuthSessionStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<IXmlRepository, InMemoryDataProtectionKeyRepository>();
+        }
+
+        services.AddDataProtection()
+            .SetApplicationName(options.ApplicationName);
+
+        services.AddOptions<KeyManagementOptions>()
+            .Configure<IXmlRepository>(static (keyManagement, repository) =>
+            {
+                keyManagement.XmlRepository = repository;
+            });
+
+        services.AddSingleton<KernAuthTicketStore>();
+        services.AddSingleton<IKernSessionManager>(sp =>
+            new KernSessionManager(
+                sp.GetRequiredService<IAuthSessionStore>(),
+                options,
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetService<IKernRealtimeRevoker>()));
+
+        services.AddAuthentication(KernAuthDefaults.AuthenticationScheme)
+            .AddCookie(KernAuthDefaults.AuthenticationScheme, cookie =>
+            {
+                cookie.Cookie.Name = options.CookieName;
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SameSite = options.SameSite;
+                cookie.Cookie.SecurePolicy = options.RequireHttpsCookie
+                    ? CookieSecurePolicy.Always
+                    : CookieSecurePolicy.SameAsRequest;
+                cookie.ExpireTimeSpan = options.SessionLifetime;
+                cookie.SlidingExpiration = options.SlidingExpiration;
+                cookie.LoginPath = options.LoginPath;
+                cookie.Events.OnRedirectToLogin = ctx => HandleRedirectToLogin(ctx, options);
+                cookie.Events.OnRedirectToAccessDenied = ctx => HandleRedirectToAccessDenied(ctx, options);
+            });
+
+        services.AddOptions<CookieAuthenticationOptions>(KernAuthDefaults.AuthenticationScheme)
+            .Configure<KernAuthTicketStore, TimeProvider>(static (cookie, ticketStore, timeProvider) =>
+            {
+                cookie.SessionStore = ticketStore;
+                cookie.TimeProvider = timeProvider;
+            });
+
+        services.AddAuthorization();
+
+        return services;
+    }
+
+    public static WebApplication UseKernAuth(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        app.UseAuthentication();
+        app.UseAuthorization();
+        return app;
+    }
+
+    public static KernOptions AddKernAuthCommands(this KernOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Commands.Add(new AuthSessionsCommand());
+        options.Commands.Add(new AuthRevokeCommand());
+        options.Commands.Add(new AuthPruneCommand());
+        return options;
+    }
+
+    private static Task HandleRedirectToLogin(
+        RedirectContext<CookieAuthenticationOptions> context,
+        KernAuthOptions options)
+    {
+        if (IsApiRequest(context.Request.Path, options.ApiPrefix))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+
+        if (IsInertiaRequest(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            context.Response.Headers[KernAuthDefaults.InertiaLocationHeader] = $"{options.LoginPath}?expired=1";
+            return Task.CompletedTask;
+        }
+
+        string rawTarget = $"{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}";
+        string returnUrl = KernRedirectValidator.SanitizeReturnUrl(rawTarget, "/");
+        string destination = $"{options.LoginPath}?returnUrl={Uri.EscapeDataString(returnUrl)}";
+        context.Response.Redirect(destination);
+        return Task.CompletedTask;
+    }
+
+    private static Task HandleRedirectToAccessDenied(
+        RedirectContext<CookieAuthenticationOptions> context,
+        KernAuthOptions options)
+    {
+        if (IsApiRequest(context.Request.Path, options.ApiPrefix) || IsInertiaRequest(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    }
+
+    private static bool IsApiRequest(PathString path, string apiPrefix)
+    {
+        if (string.Equals(apiPrefix, "/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        string normalized = apiPrefix.TrimEnd('/');
+        if (normalized.Length == 0)
+        {
+            return true;
+        }
+
+        return path.StartsWithSegments(normalized, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsInertiaRequest(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue(KernAuthDefaults.InertiaHeader, out StringValues values))
+        {
+            return false;
+        }
+
+        return values.Count == 1 && string.Equals(values[0], "true", StringComparison.OrdinalIgnoreCase);
+    }
+}

@@ -103,6 +103,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Runtime assembly/reflection plugin scanning (`Assembly.GetTypes()` / `AssemblyLoadContext`):* Violates explicit single-file wiring (Rule 10), complicates AOT/trimming and multi-node determinism, and hides startup failures until runtime.
   - *Coupling `Kern.Core` to `Kern.Jobs` / `Kern.Realtime` / `Kern.Data`:* Violates Rule 5 ("Own only the core"); `app.Builder<T>()` + C# extension methods achieve the same unified registrar DX with zero core-to-subsystem dependencies.
 
+### 14. Phase 6 (PR #14): Multi-node Auth, Sessions, Data Protection & SignalR Revocation
+- **Decision:** Build `src/Kern.Auth` directly on `Microsoft.AspNetCore.App` (`net11.0`) with **zero new NuGet packages**: Cookie Authentication + `ITicketStore` (`KernAuthTicketStore`), `IXmlRepository` (`PostgresDataProtectionKeyRepository` using synchronous ADO.NET to avoid sync-over-async), `TicketSerializer.Default`, and ASP.NET Core `Authorization`. Cookies carry an opaque random 64-hex-char session key; `kern_auth_sessions` stores only `SHA-256(sessionKey)` and a non-secret UUID `id` (`"kern:sid"` claim). Sign-in stamps a fresh `"kern:sid"` to prevent session fixation. Sign-out and revocation publish internal control events on `_kern:control` via `IKernRealtimeRevoker` and `IRealtimeBackplane` so every web node aborts live SignalR connections belonging to the revoked session or user (Rule 15). Expired-login handling returns `401` for API paths, `409` + `X-Inertia-Location: {LoginPath}?expired=1` for Inertia requests, and `302` to `{LoginPath}?returnUrl=...` for HTML navigation (Rule 16).
+- **Rejected packages & ideas:**
+  - *`Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`:* Unnecessary EF Core package dependency and schema churn for a 3-column key table; a lean synchronous `IXmlRepository` over Npgsql avoids extra packages and matches `Kern.Jobs`/`Kern.AI` lock-free DDL fast-path conventions.
+  - *Custom password hashing or token signing:* Use ASP.NET Core `PasswordHasher<TUser>` and Data Protection directly (Rules 5 & 8).
+  - *Sticky sessions or node-local `IMemoryCache` ticket stores:* Violate multi-node defaults (Rule 9).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

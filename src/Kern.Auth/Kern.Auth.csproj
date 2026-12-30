@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\Kern.Data\Kern.Data.csproj" />
+    <ProjectReference Include="..\Kern.Realtime\Kern.Realtime.csproj" />
+  </ItemGroup>
+
+</Project>

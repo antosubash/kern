@@ -131,6 +131,14 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom serializer, L1 cache, or stampede protection:* Reinvents `Microsoft.Extensions.Caching.Hybrid` (`HybridCache`), violating Rules 5 and 8.
   - *Emitting cache keys or values in traces, metrics, or validation errors:* Cache keys frequently contain tenant IDs, emails, or resource identifiers and values may contain sensitive data, violating Rule 14.
 
+### 17. Phase 7: Multi-node Rate Limiting over ASP.NET Core RateLimiter & PostgreSQL (Rules 4, 5, 8, 9 & 14)
+- **Decision:** Build `src/Kern.RateLimiting` directly on ASP.NET Core's built-in `RateLimiter` middleware (`Microsoft.AspNetCore.App`) and `System.Threading.RateLimiting` (`RateLimiter`, `RateLimitLease`, `RateLimitPartition`) with **zero new NuGet packages**. Back distributed fixed-window counters with a pluggable `IRateLimitStore` interface defaulting to `PostgresRateLimitStore` (`kern_rate_limits` table, atomic CTE upsert, lock-free `to_regclass` DDL fast-path with advisory lock `739182650`, and authoritative database `now()` clock), with `InMemoryRateLimitStore` for tests and zero-config local development. Ship `KernRateLimitingPackage`, `KernRateLimitingOptions` (`AddFixedWindow`, `GlobalPolicy`, `ExcludeGlobalPath`, `PostgresConnectionString`), `KernRateLimitPartition` (`ByUserOrIp`, `ByIp`, `ByUser`), `KernRateLimitingValidator`, and `ratelimit:list`, `ratelimit:reset`, `ratelimit:prune` CLI commands. Register `KernRateLimitingPackage` after `KernAuthPackage` so partitioners see `HttpContext.User`. Emit `KernDiagnostics.RateLimitingSource` / `kern.ratelimit.decisions` tagged only with `kern.ratelimit.policy` and `kern.ratelimit.outcome`, and return redacted `429` JSON with `Retry-After`, `"error"`, and `"retryAfterSeconds"` — omitting partition keys and client IPs everywhere (Rule 14).
+- **Rejected packages & ideas:**
+  - *Custom HTTP middleware bypassing ASP.NET Core `RateLimiter`:* Reinvents endpoint metadata (`.RequireRateLimiting(...)`), policy resolution, global limiters, and rejection handling already built into ASP.NET Core (Rules 5 & 8).
+  - *Trusting raw `X-Forwarded-For` headers directly:* Enables trivial client IP spoofing to bypass limits; use ASP.NET Core's explicitly configured Forwarded Headers middleware so partitioners read `HttpContext.Connection.RemoteIpAddress`.
+  - *Mandatory Redis rate-limit server:* Adds an extra infrastructure dependency for local dev and small multi-node clusters; Redis or another external store can implement `IRateLimitStore` later without changing application code.
+  - *Emitting partition keys or client IPs in telemetry, logs, or `429` responses:* Partition keys often contain user IDs, emails, tenant identifiers, or IP addresses, violating Rule 14 privacy and secret-hygiene guarantees.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

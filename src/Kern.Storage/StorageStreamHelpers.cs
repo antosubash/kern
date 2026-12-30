@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 
 namespace Kern.Storage;
@@ -39,33 +40,40 @@ internal static class StorageStreamHelpers
         long maxBytes,
         CancellationToken cancellationToken)
     {
-        byte[] buffer = new byte[_bufferSize];
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(_bufferSize);
         long total = 0;
 
-        using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-
-        while (true)
+        try
         {
-            int read = await source.ReadAsync(buffer, cancellationToken);
-            if (read == 0)
+            using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+            while (true)
             {
-                break;
+                int read = await source.ReadAsync(buffer.AsMemory(0, _bufferSize), cancellationToken);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+                if (total > maxBytes)
+                {
+                    throw new StorageValidationException(
+                        $"Upload size exceeds the configured maximum of {maxBytes} bytes.");
+                }
+
+                hasher.AppendData(buffer, 0, read);
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             }
 
-            total += read;
-            if (total > maxBytes)
-            {
-                throw new StorageValidationException(
-                    $"Upload size exceeds the configured maximum of {maxBytes} bytes.");
-            }
-
-            hasher.AppendData(buffer, 0, read);
-            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            byte[] digest = hasher.GetHashAndReset();
+            string etag = $"\"{Convert.ToHexStringLower(digest)}\"";
+            return (total, etag);
         }
-
-        byte[] digest = hasher.GetHashAndReset();
-        string etag = $"\"{Convert.ToHexStringLower(digest)}\"";
-        return (total, etag);
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     internal static async Task<(byte[] Bytes, string ETag)> ReadAllBoundedWithHashAsync(
@@ -73,8 +81,45 @@ internal static class StorageStreamHelpers
         long maxBytes,
         CancellationToken cancellationToken)
     {
+        if (source.CanSeek)
+        {
+            long remaining = source.Length - source.Position;
+            if (remaining > maxBytes)
+            {
+                throw new StorageValidationException(
+                    $"Upload size exceeds the configured maximum of {maxBytes} bytes.");
+            }
+
+            if (remaining <= 0)
+            {
+                string emptyEtag = $"\"{Convert.ToHexStringLower(SHA256.HashData(ReadOnlySpan<byte>.Empty))}\"";
+                return ([], emptyEtag);
+            }
+
+            if (remaining <= Array.MaxLength)
+            {
+                int expected = (int)remaining;
+                byte[] exact = new byte[expected];
+                int offset = 0;
+                while (offset < expected)
+                {
+                    int read = await source.ReadAsync(exact.AsMemory(offset, expected - offset), cancellationToken);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    offset += read;
+                }
+
+                byte[] result = offset == expected ? exact : exact[..offset];
+                string etag = $"\"{Convert.ToHexStringLower(SHA256.HashData(result))}\"";
+                return (result, etag);
+            }
+        }
+
         using MemoryStream memory = new();
-        (_, string etag) = await CopyBoundedWithHashAsync(source, memory, maxBytes, cancellationToken);
-        return (memory.ToArray(), etag);
+        (_, string streamEtag) = await CopyBoundedWithHashAsync(source, memory, maxBytes, cancellationToken);
+        return (memory.ToArray(), streamEtag);
     }
 }

@@ -23,6 +23,7 @@ EXPECTED_PACKAGES=(
   Kern.Observability
   Kern.Cache
   Kern.RateLimiting
+  Kern.Storage
   Kern.Verify
   Kern.Cli
 )

@@ -14,6 +14,7 @@ public static class PlaygroundVerification
 
         verify.AddVerifier(new TasksFeatureVerifier());
         verify.AddVerifier(new SsrFeatureVerifier());
+        verify.AddVerifier(new StorageFeatureVerifier());
 
         string specDir = Path.Combine(AppContext.BaseDirectory, "Verify");
         if (Directory.Exists(specDir))
@@ -94,6 +95,25 @@ public static class PlaygroundVerification
                 "/api/auth/login",
                 expectedStatus: StatusCodes.Status401Unauthorized,
                 requestBody: """{"email":"unknown@example.com","password":"wrong-password"}""");
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/storage/files",
+                expectedStatus: StatusCodes.Status400BadRequest);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/storage/files/{*key}",
+                samplePath: "/api/storage/files/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/storage/metadata/{*key}",
+                samplePath: "/api/storage/metadata/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "DELETE",
+                "/api/storage/files/{*key}",
+                samplePath: "/api/storage/files/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
 
             // Authenticated & Role-Protected API routes
             matrix.RequireAuthenticated("GET", "/api/me", expectedStatus: StatusCodes.Status200OK);
@@ -192,5 +212,60 @@ public sealed class SsrFeatureVerifier : IKernVerifier
         return hasHtml
             ? VerifyOutcome.Pass("GET /ssr rendered valid HTML with HTTP 200.")
             : VerifyOutcome.Fail("GET /ssr response did not contain an HTML document.");
+    }
+}
+
+public sealed class StorageFeatureVerifier : IKernVerifier
+{
+    public string Feature => "storage";
+
+    public string Name => "storage:api-roundtrip";
+
+    public string Description => "Verifies uploading, reading metadata, downloading, and deleting a file via /api/storage";
+
+    public VerifyCategory Category => VerifyCategory.Feature;
+
+    public async Task<VerifyOutcome> VerifyAsync(KernVerifyContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        const string key = "verify/hello.txt";
+        const string payload = "hello from Kern.Storage verifier";
+
+        using StringContent uploadBody = new(payload, System.Text.Encoding.UTF8, "text/plain");
+        using HttpResponseMessage uploadResponse = await context.Http.PostAsync(
+            new Uri($"/api/storage/files?key={Uri.EscapeDataString(key)}", UriKind.Relative),
+            uploadBody,
+            cancellationToken);
+
+        context.Evidence.Add("uploadStatus", (int)uploadResponse.StatusCode);
+        if (uploadResponse.StatusCode != HttpStatusCode.Created)
+        {
+            return VerifyOutcome.Fail($"POST /api/storage/files returned {(int)uploadResponse.StatusCode} instead of 201.");
+        }
+
+        using HttpResponseMessage downloadResponse = await context.Http.GetAsync(
+            new Uri($"/api/storage/files/{key}", UriKind.Relative),
+            cancellationToken);
+        context.Evidence.Add("downloadStatus", (int)downloadResponse.StatusCode);
+        if (downloadResponse.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"GET /api/storage/files/{key} returned {(int)downloadResponse.StatusCode} instead of 200.");
+        }
+
+        string downloaded = await downloadResponse.Content.ReadAsStringAsync(cancellationToken);
+        if (!string.Equals(downloaded, payload, StringComparison.Ordinal))
+        {
+            return VerifyOutcome.Fail("Downloaded file contents did not match uploaded payload.");
+        }
+
+        using HttpResponseMessage deleteResponse = await context.Http.DeleteAsync(
+            new Uri($"/api/storage/files/{key}", UriKind.Relative),
+            cancellationToken);
+        context.Evidence.Add("deleteStatus", (int)deleteResponse.StatusCode);
+
+        return deleteResponse.StatusCode == HttpStatusCode.OK
+            ? VerifyOutcome.Pass("Uploaded, downloaded, and deleted file cleanly via /api/storage.")
+            : VerifyOutcome.Fail($"DELETE /api/storage/files/{key} returned {(int)deleteResponse.StatusCode} instead of 200.");
     }
 }

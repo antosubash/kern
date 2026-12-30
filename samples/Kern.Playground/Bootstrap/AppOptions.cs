@@ -20,6 +20,7 @@ using Kern.Playground.Verify;
 using Kern.Playground.Workflows;
 using Kern.RateLimiting;
 using Kern.Realtime;
+using Kern.Storage;
 using Kern.Verify;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -161,6 +162,51 @@ public static class AppOptions
                     ["auth.can"] = new AuthCapabilities(ManageAccount: currentUser is not null),
                 };
             };
+        }));
+
+        options.Packages.Add(new KernStoragePackage(static storage =>
+        {
+            storage.KeyPrefix = "playground";
+            storage.MaxUploadBytes = 5L * 1024 * 1024;
+
+            string? s3Bucket = Environment.GetEnvironmentVariable("STORAGE_S3_BUCKET");
+            string? localPath = Environment.GetEnvironmentVariable("STORAGE_LOCAL_PATH");
+            if (!string.IsNullOrWhiteSpace(s3Bucket))
+            {
+                storage.UseS3(s3 =>
+                {
+                    s3.Bucket = s3Bucket;
+
+                    string? region = Environment.GetEnvironmentVariable("STORAGE_S3_REGION");
+                    if (!string.IsNullOrWhiteSpace(region))
+                    {
+                        s3.Region = region;
+                    }
+
+                    string? endpoint = Environment.GetEnvironmentVariable("STORAGE_S3_ENDPOINT");
+                    if (!string.IsNullOrWhiteSpace(endpoint))
+                    {
+                        s3.ServiceUrl = Uri.TryCreate(endpoint, UriKind.RelativeOrAbsolute, out Uri? serviceUri)
+                            ? serviceUri
+                            : new Uri("invalid", UriKind.Relative);
+                    }
+
+                    s3.AccessKeyId = Environment.GetEnvironmentVariable("STORAGE_S3_ACCESS_KEY");
+                    s3.SecretAccessKey = Environment.GetEnvironmentVariable("STORAGE_S3_SECRET_KEY");
+                    s3.ForcePathStyle = string.Equals(
+                        Environment.GetEnvironmentVariable("STORAGE_S3_FORCE_PATH_STYLE"),
+                        "true",
+                        StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            else if (!string.IsNullOrWhiteSpace(localPath))
+            {
+                storage.UseLocal(localPath);
+            }
+            else
+            {
+                storage.UseInMemory();
+            }
         }));
 
         options.Packages.Add(new InspirePackage());

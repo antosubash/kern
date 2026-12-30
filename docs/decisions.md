@@ -38,6 +38,7 @@ All packages are widely used, actively released within the last 12 months, and p
 
 | Package | Version | License | Purpose |
 | --- | --- | --- | --- |
+| `AWSSDK.S3` | `4.1.100.3` | Apache-2.0 | Official AWS S3 client supporting AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces, and SigV4 presigned URLs (`Kern.Storage`) |
 | `Spectre.Console` | `0.58.0` | MIT | Rich terminal tables, panels, trees, and spinners (`Kern.Core`, `Kern.Cli`) |
 | `Spectre.Console.Cli` | `0.58.0` | MIT | Strictly parsed CLI commands with DI and `IAnsiConsole` injection (`Kern.Cli`) |
 | `Spectre.Console.Testing` | `0.58.0` | MIT | In-memory `TestConsole` for deterministic CLI tests (`Kern.Tests`) |
@@ -162,6 +163,13 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Rejected ideas:**
   - *Hard-coding cookie/session internals inside `Kern.Verify`:* Couples verification to one auth provider; calling `SignInAsync` through `IAuthenticationService` tests the real auth stack and remains provider-agnostic (Rules 5 & 8).
   - *Opt-in per-route auth checks without complete route coverage:* Leaves newly added endpoints silently unprotected; `RequireCompleteCoverage = true` by default fails loudly on any unclassified route (Rule 11).
+
+### 21. Multi-node Object & File Storage (`Kern.Storage`) over `AWSSDK.S3` (Rules 5, 6, 8, 9, 11, 14 & 19)
+- **Decision:** Build `src/Kern.Storage` around `IKernStorage` with streaming `PutAsync`/`GetAsync`/`DeleteAsync`/`ExistsAsync`/`GetMetadataAsync`, time-limited signed download/upload URLs (`CreateSignedDownloadUrlAsync`/`CreateSignedUploadUrlAsync`), and `CheckHealthAsync`. Ship three drivers behind `IKernStorage`: `S3Storage` on `AWSSDK.S3` `4.1.100.3` (Apache-2.0, actively released, supporting AWS S3, Cloudflare R2, MinIO, and DigitalOcean Spaces), `LocalFileStorage` strictly for zero-config local dev with canonical path-traversal guards, symlink escape checks, and atomic writes, and `InMemoryStorage` for deterministic tests. Enforce strict defaults in `KernStorageValidator` (rejecting path traversal, control/null characters, disallowed content types, oversized streams, and invalid signed URL lifetimes) and aggregate startup errors in `KernStoragePackage.OnAfterRegister`. Emit redacted `KernDiagnostics.StorageSource` / `StorageMeter` telemetry and redact credentials/signed URL query tokens in `StorageSignedUrl.ToString()`, `KernStorageHealthCheck`, `storage:info`, and `storage:check`.
+- **Rejected packages & ideas:**
+  - *Storing user uploads on node-local disk in production:* Breaks multi-node horizontal scaling (Rule 9); `LocalFileStorage` is scoped strictly to zero-config local development.
+  - *Custom S3 SigV4 HTTP client:* Reinvents signing, retry, and S3-compatible endpoint handling already battle-tested in `AWSSDK.S3` (Rules 5 & 8).
+  - *Allowing arbitrary MIME types (such as `text/html` or `image/svg+xml`) by default:* Enables stored XSS when downloads are served inline; `AllowedContentTypes` ships with a safe non-executable default allowlist that apps can extend explicitly.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

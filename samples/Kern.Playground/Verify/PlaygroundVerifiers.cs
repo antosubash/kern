@@ -19,6 +19,7 @@ public static class PlaygroundVerification
         verify.AddVerifier(new SsrFeatureVerifier());
         verify.AddVerifier(new StorageFeatureVerifier());
         verify.AddVerifier(new AuthAccountFlowsVerifier());
+        AdminVerification.Configure(verify);
 
         string specDir = Path.Combine(AppContext.BaseDirectory, "Verify");
         if (Directory.Exists(specDir))

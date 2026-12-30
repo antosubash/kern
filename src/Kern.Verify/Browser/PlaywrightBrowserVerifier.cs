@@ -177,10 +177,7 @@ public sealed class PlaywrightBrowserVerifier : IBrowserVerifier
             }
 
             _playwright = await Playwright.CreateAsync();
-            _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-            {
-                Headless = true,
-            });
+            _browser = await LaunchChromiumAsync(_playwright);
             return _browser;
         }
         catch (PlaywrightException ex)
@@ -193,6 +190,56 @@ public sealed class PlaywrightBrowserVerifier : IBrowserVerifier
         {
             _initLock.Release();
         }
+    }
+
+    private static async Task<IBrowser> LaunchChromiumAsync(IPlaywright playwright)
+    {
+        try
+        {
+            return await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
+        }
+        catch (PlaywrightException)
+        {
+            string? browsersRoot = Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH");
+            string? fallbackExecutable = !string.IsNullOrWhiteSpace(browsersRoot)
+                ? FindChromiumExecutable(browsersRoot)
+                : null;
+            if (fallbackExecutable is null)
+            {
+                throw;
+            }
+
+            return await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
+            {
+                Headless = true,
+                ExecutablePath = fallbackExecutable,
+            });
+        }
+    }
+
+    private static string? FindChromiumExecutable(string root)
+    {
+        if (!Directory.Exists(root))
+        {
+            return null;
+        }
+
+        foreach (string dir in Directory.EnumerateDirectories(root, "chromium-*").OrderDescending(StringComparer.Ordinal))
+        {
+            string candidate = Path.Combine(dir, "chrome-linux64", "chrome");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            string legacyCandidate = Path.Combine(dir, "chrome-linux", "chrome");
+            if (File.Exists(legacyCandidate))
+            {
+                return legacyCandidate;
+            }
+        }
+
+        return null;
     }
 
     private static (int Width, int Height, bool HasTouch) ResolveViewport(BrowserViewportPreset preset) =>

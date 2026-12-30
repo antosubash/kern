@@ -26,6 +26,7 @@ EXPECTED_PACKAGES=(
   Kern.RateLimiting
   Kern.Storage
   Kern.Redis
+  Kern.Admin
   Kern.Verify
   Kern.Cli
 )

@@ -216,13 +216,20 @@ public sealed class KernVerifyRunner
             int skipped = results.Count(static r => r.Status == VerifyStatus.Skipped);
 
             VerifySummary summary = new(results.Count, passed, failed, skipped, totalDurationMs);
-            return new VerifyReport(
+            VerifyReport report = new(
                 CurrentSchemaVersion,
                 failed == 0,
                 _timeProvider.GetUtcNow(),
                 transport.TargetDescription,
                 summary,
                 results);
+
+            IKernVerifyReportStore? reportStore =
+                hostServices?.GetService<IKernVerifyReportStore>()
+                ?? transport.Services.GetService<IKernVerifyReportStore>();
+            reportStore?.Record(report);
+
+            return report;
         }
         finally
         {

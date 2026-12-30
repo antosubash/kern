@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Kern.Admin\Kern.Admin.csproj" />
     <ProjectReference Include="..\..\src\Kern.AI\Kern.AI.csproj" />
     <ProjectReference Include="..\..\src\Kern.Auth\Kern.Auth.csproj" />
     <ProjectReference Include="..\..\src\Kern.Cache\Kern.Cache.csproj" />

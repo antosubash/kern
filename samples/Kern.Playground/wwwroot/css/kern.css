@@ -1,38 +1,19 @@
 :root {
-  color-scheme: light dark;
-  --bg: #f8fafc;
-  --surface: #ffffff;
-  --surface-subtle: #f1f5f9;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --border: #cbd5e1;
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-contrast: #ffffff;
-  --focus: #2563eb;
-  --done-bg: #dcfce7;
-  --done-text: #166534;
-  --pending-bg: #fef3c7;
-  --pending-text: #92400e;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1120;
-    --surface: #111827;
-    --surface-subtle: #1e293b;
-    --text: #f1f5f9;
-    --text-muted: #cbd5e1;
-    --border: #334155;
-    --accent: #60a5fa;
-    --accent-hover: #93c5fd;
-    --accent-contrast: #0b1120;
-    --focus: #93c5fd;
-    --done-bg: #064e3b;
-    --done-text: #a7f3d0;
-    --pending-bg: #78350f;
-    --pending-text: #fde68a;
-  }
+  /* Aliased to shared Rule 16 tokens from /vendor/kern-ui/kern-ui.css */
+  --bg: var(--kern-bg);
+  --surface: var(--kern-surface);
+  --surface-subtle: var(--kern-surface-subtle);
+  --text: var(--kern-text);
+  --text-muted: var(--kern-text-muted);
+  --border: var(--kern-border);
+  --accent: var(--kern-accent);
+  --accent-hover: var(--kern-accent-hover);
+  --accent-contrast: var(--kern-accent-contrast);
+  --focus: var(--kern-focus);
+  --done-bg: var(--kern-success-bg);
+  --done-text: var(--kern-success-text);
+  --pending-bg: var(--kern-warning-bg);
+  --pending-text: var(--kern-warning-text);
 }
 
 *,
@@ -273,7 +254,7 @@ h2 {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  min-width: 36rem;
+  min-width: 42rem;
 }
 
 .tasks-table th,
@@ -290,6 +271,7 @@ h2 {
   letter-spacing: 0.04em;
   color: var(--text-muted);
   background: var(--surface-subtle);
+  white-space: nowrap;
 }
 
 .tasks-table tbody tr:last-child td {

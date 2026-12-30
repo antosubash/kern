@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Xml.Linq;
+using Kern.AI;
+using Kern.AI.Stores;
 using Kern.Auth;
 using Kern.Auth.Stores;
 using Kern.Cache;
@@ -29,6 +31,9 @@ public sealed class UpgradeCompatibilityTests
     private const string _workflowName = "upgrade-workflow";
     private const string _workflowInput = "{\"orderId\":42}";
     private const string _scheduleName = "upgrade-schedule";
+    private const string _agentSessionId = "upgrade-agent-session-1";
+    private const string _agentName = "upgrade-assistant";
+    private const string _agentStateJson = "{\"messages\":[{\"role\":\"user\",\"text\":\"before-upgrade\"}]}";
     private const string _dataProtectionKeyName = "key-upgrade-probe";
     private const string _sessionKeyHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string _sessionUserId = "user-upgrade-probe";
@@ -123,6 +128,23 @@ public sealed class UpgradeCompatibilityTests
                 [scheduleDefinition],
                 static (_, now) => now.AddHours(1),
                 cancellationToken);
+        }
+
+        await using (PostgresAgentSessionStore agentSessionStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await agentSessionStore.EnsureSchemaAsync(cancellationToken);
+            AgentSessionSaveResult saved = await agentSessionStore.SaveAsync(
+                _agentSessionId,
+                _agentName,
+                _agentStateJson,
+                expectedVersion: 0,
+                cancellationToken);
+
+            Assert.True(saved.Saved);
+            Assert.Equal(1, saved.Version);
         }
 
         using (PostgresDataProtectionKeyRepository keyRepository = new(database.ConnectionString, timeProvider))
@@ -281,6 +303,28 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal("0 * * * *", persistedSchedule.CronExpression);
             Assert.Equal("UTC", persistedSchedule.TimeZone);
             Assert.Equal(_fixedNow.AddHours(1), persistedSchedule.NextRunAt);
+        }
+
+        await using (PostgresAgentSessionStore upgradedAgentSessionStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedAgentSessionStore.EnsureSchemaAsync(cancellationToken);
+            AgentSessionRecord? persistedAgentSession = await upgradedAgentSessionStore.GetAsync(
+                _agentSessionId,
+                cancellationToken);
+
+            Assert.NotNull(persistedAgentSession);
+            Assert.Equal(_agentSessionId, persistedAgentSession.SessionId);
+            Assert.Equal(_agentName, persistedAgentSession.AgentName);
+            Assert.Equal(1, persistedAgentSession.Version);
+            Assert.Equal(_fixedNow, persistedAgentSession.CreatedAt);
+            Assert.Equal(_fixedNow, persistedAgentSession.UpdatedAt);
+            using JsonDocument agentStateDoc = JsonDocument.Parse(persistedAgentSession.StateJson);
+            Assert.Equal(
+                "before-upgrade",
+                agentStateDoc.RootElement.GetProperty("messages")[0].GetProperty("text").GetString());
         }
 
         using (PostgresDataProtectionKeyRepository upgradedKeyRepository = new(database.ConnectionString, timeProvider))

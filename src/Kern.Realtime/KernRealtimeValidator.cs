@@ -122,7 +122,8 @@ public static partial class KernRealtimeValidator
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        if (!IsValidChannelName(message.Channel))
+        if (!IsValidChannelName(message.Channel) &&
+            !string.Equals(message.Channel, KernRealtimeControl.ControlChannel, StringComparison.Ordinal))
         {
             throw new ArgumentException($"Invalid realtime channel name '{message.Channel}'.", nameof(message));
         }

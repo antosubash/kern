@@ -9,21 +9,43 @@ public sealed class KernRealtimeHub : Hub
     public const string ClientEventMethod = "kern:event";
 
     private readonly KernChannelRegistry _registry;
+    private readonly KernRealtimeConnectionTracker _connectionTracker;
     private readonly IServiceProvider _services;
     private readonly ILogger<KernRealtimeHub> _logger;
 
     public KernRealtimeHub(
         KernChannelRegistry registry,
+        KernRealtimeConnectionTracker connectionTracker,
         IServiceProvider services,
         ILogger<KernRealtimeHub> logger)
     {
         ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(connectionTracker);
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(logger);
 
         _registry = registry;
+        _connectionTracker = connectionTracker;
         _services = services;
         _logger = logger;
+    }
+
+    public override Task OnConnectedAsync()
+    {
+        if (Context.User?.Identity?.IsAuthenticated == true)
+        {
+            string? userId = Context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+            string? sessionId = Context.User.FindFirstValue(KernRealtimeControl.SessionIdClaimType);
+            _connectionTracker.Track(Context, userId, sessionId);
+        }
+
+        return base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _connectionTracker.Untrack(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
     }
 
     public async Task Subscribe(string channel)

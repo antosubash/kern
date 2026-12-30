@@ -40,7 +40,9 @@ public static class KernRealtimeExtensions
             services.AddSingleton<IRealtimeBackplane, InMemoryRealtimeBackplane>();
         }
 
+        services.AddSingleton<KernRealtimeConnectionTracker>();
         services.AddSingleton<IKernBroadcaster, KernBroadcaster>();
+        services.AddSingleton<IKernRealtimeRevoker, KernRealtimeRevoker>();
         services.AddHostedService<KernRealtimeBridgeService>();
 
         return services;

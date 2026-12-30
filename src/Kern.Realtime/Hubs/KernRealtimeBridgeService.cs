@@ -9,19 +9,23 @@ internal sealed class KernRealtimeBridgeService : BackgroundService
 {
     private readonly IRealtimeBackplane _backplane;
     private readonly IHubContext<KernRealtimeHub> _hubContext;
+    private readonly KernRealtimeConnectionTracker _connectionTracker;
     private readonly ILogger<KernRealtimeBridgeService> _logger;
 
     public KernRealtimeBridgeService(
         IRealtimeBackplane backplane,
         IHubContext<KernRealtimeHub> hubContext,
+        KernRealtimeConnectionTracker connectionTracker,
         ILogger<KernRealtimeBridgeService> logger)
     {
         ArgumentNullException.ThrowIfNull(backplane);
         ArgumentNullException.ThrowIfNull(hubContext);
+        ArgumentNullException.ThrowIfNull(connectionTracker);
         ArgumentNullException.ThrowIfNull(logger);
 
         _backplane = backplane;
         _hubContext = hubContext;
+        _connectionTracker = connectionTracker;
         _logger = logger;
     }
 
@@ -40,6 +44,12 @@ internal sealed class KernRealtimeBridgeService : BackgroundService
 
     private async ValueTask ForwardAsync(RealtimeMessage message, CancellationToken cancellationToken)
     {
+        if (string.Equals(message.Channel, KernRealtimeControl.ControlChannel, StringComparison.Ordinal))
+        {
+            HandleControlMessage(message);
+            return;
+        }
+
         JsonElement? payload = null;
         if (message.PayloadJson is not null)
         {
@@ -80,6 +90,37 @@ internal sealed class KernRealtimeBridgeService : BackgroundService
                 "Failed to forward realtime event {Event} on channel {Channel}.",
                 message.Event,
                 message.Channel);
+        }
+    }
+
+    private void HandleControlMessage(RealtimeMessage message)
+    {
+        if (string.IsNullOrWhiteSpace(message.PayloadJson))
+        {
+            return;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(message.PayloadJson);
+            if (string.Equals(message.Event, KernRealtimeControl.RevokeSessionEvent, StringComparison.Ordinal) &&
+                document.RootElement.TryGetProperty("sessionId", out JsonElement sessionElement) &&
+                sessionElement.ValueKind == JsonValueKind.String &&
+                sessionElement.GetString() is { Length: > 0 } sessionId)
+            {
+                _ = _connectionTracker.AbortSession(sessionId);
+            }
+            else if (string.Equals(message.Event, KernRealtimeControl.RevokeUserEvent, StringComparison.Ordinal) &&
+                document.RootElement.TryGetProperty("userId", out JsonElement userElement) &&
+                userElement.ValueKind == JsonValueKind.String &&
+                userElement.GetString() is { Length: > 0 } userId)
+            {
+                _ = _connectionTracker.AbortUser(userId);
+            }
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "Dropped realtime control event {Event} due to invalid payload JSON.", message.Event);
         }
     }
 }

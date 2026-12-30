@@ -330,6 +330,11 @@ public sealed partial class PostgresRealtimeBackplane : IRealtimeBackplane, IAsy
 
     private static bool IsValidChannel(string? channel)
     {
+        if (string.Equals(channel, KernRealtimeControl.ControlChannel, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         if (string.IsNullOrEmpty(channel) || !ChannelRegex().IsMatch(channel))
         {
             return false;

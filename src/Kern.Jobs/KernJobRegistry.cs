@@ -18,6 +18,11 @@ public sealed class KernJobRegistry
     private readonly FrozenDictionary<string, IJobInvoker> _invokersByName;
 
     public KernJobRegistry(KernJobsOptions options)
+        : this(options, internalJobs: null)
+    {
+    }
+
+    internal KernJobRegistry(KernJobsOptions options, IEnumerable<KernJobRegistration>? internalJobs)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -25,7 +30,11 @@ public sealed class KernJobRegistry
         Dictionary<string, KernJobRegistration> byName = new(StringComparer.Ordinal);
         Dictionary<string, IJobInvoker> invokersByName = new(StringComparer.Ordinal);
 
-        foreach (KernJobRegistration registration in options.Jobs)
+        IEnumerable<KernJobRegistration> allRegistrations = internalJobs is null
+            ? options.Jobs
+            : options.Jobs.Concat(internalJobs);
+
+        foreach (KernJobRegistration registration in allRegistrations)
         {
             if (!typeof(IKernJob).IsAssignableFrom(registration.JobType))
             {

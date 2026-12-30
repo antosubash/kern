@@ -2,13 +2,19 @@ using System.Text.RegularExpressions;
 using Kern.Core;
 using Kern.Data;
 using Kern.Jobs.Ticks;
+using Kern.Jobs.Workflows;
 
 namespace Kern.Jobs;
 
 public static partial class KernJobsValidator
 {
+    internal const string ReservedWorkflowAdvanceJobName = "kern.workflow.advance";
+
     [GeneratedRegex("^[a-z][a-z0-9:._-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
+
+    [GeneratedRegex("^[a-zA-Z0-9._-]{16,128}$", RegexOptions.CultureInvariant)]
+    private static partial Regex TokenIdPattern();
 
     public static void Validate(KernJobsOptions options)
     {
@@ -68,6 +74,7 @@ public static partial class KernJobsValidator
 
         ValidatePostgresConnectionString(options.PostgresConnectionString, errors);
         ValidateJobs(options.Jobs, errors);
+        ValidateWorkflows(options.Workflows, errors);
         ValidateTicks(options.Ticks, errors);
 
         if (errors.Count > 0)
@@ -80,6 +87,9 @@ public static partial class KernJobsValidator
 
     internal static bool IsValidName(string? name) =>
         !string.IsNullOrEmpty(name) && NamePattern().IsMatch(name);
+
+    internal static bool IsValidTokenId(string? tokenId) =>
+        !string.IsNullOrEmpty(tokenId) && TokenIdPattern().IsMatch(tokenId);
 
     private static void ValidatePostgresConnectionString(string? connectionString, List<string> errors)
     {
@@ -125,6 +135,10 @@ public static partial class KernJobsValidator
             if (!IsValidName(job.Name))
             {
                 errors.Add($"Jobs[{i}].Name '{job.Name}' must match '^[a-z][a-z0-9:._-]*$'.");
+            }
+            else if (string.Equals(job.Name, ReservedWorkflowAdvanceJobName, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"Jobs[{i}].Name '{job.Name}' is reserved for internal workflow dispatch.");
             }
             else if (!names.Add(job.Name))
             {
@@ -179,6 +193,81 @@ public static partial class KernJobsValidator
             if (job.Options.Timeout is { } timeout && timeout <= TimeSpan.Zero)
             {
                 errors.Add($"Jobs[{i}].Options.Timeout must be greater than zero when specified.");
+            }
+        }
+    }
+
+    private static void ValidateWorkflows(IList<KernWorkflowRegistration> workflows, List<string> errors)
+    {
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<Type> workflowTypes = [];
+
+        for (int i = 0; i < workflows.Count; i++)
+        {
+            KernWorkflowRegistration? workflow = workflows[i];
+            if (workflow is null)
+            {
+                errors.Add($"Workflows[{i}] must not be null.");
+                continue;
+            }
+
+            if (!IsValidName(workflow.Name))
+            {
+                errors.Add($"Workflows[{i}].Name '{workflow.Name}' must match '^[a-z][a-z0-9:._-]*$'.");
+            }
+            else if (!names.Add(workflow.Name))
+            {
+                errors.Add($"Workflows[{i}].Name '{workflow.Name}' is duplicated (names are case-insensitive).");
+            }
+
+            if (workflow.WorkflowType is null)
+            {
+                errors.Add($"Workflows[{i}].WorkflowType must not be null.");
+            }
+            else if (!workflowTypes.Add(workflow.WorkflowType))
+            {
+                errors.Add($"Workflows[{i}].WorkflowType '{workflow.WorkflowType.Name}' is registered more than once.");
+            }
+
+            if (workflow.HandlerType is null)
+            {
+                errors.Add($"Workflows[{i}].HandlerType must not be null.");
+            }
+
+            if (workflow.Options is null)
+            {
+                errors.Add($"Workflows[{i}].Options must not be null.");
+                continue;
+            }
+
+            if (workflow.Options.MaxAttempts <= 0)
+            {
+                errors.Add($"Workflows[{i}].Options.MaxAttempts must be greater than 0.");
+            }
+
+            if (!IsValidQueueName(workflow.Options.Queue))
+            {
+                errors.Add($"Workflows[{i}].Options.Queue '{workflow.Options.Queue}' must match '^[a-z][a-z0-9:._-]*$'.");
+            }
+
+            if (workflow.Options.Lease <= TimeSpan.Zero)
+            {
+                errors.Add($"Workflows[{i}].Options.Lease must be greater than zero.");
+            }
+
+            if (workflow.Options.Backoff is null)
+            {
+                errors.Add($"Workflows[{i}].Options.Backoff must not be null.");
+            }
+            else
+            {
+                for (int b = 0; b < workflow.Options.Backoff.Count; b++)
+                {
+                    if (workflow.Options.Backoff[b] < TimeSpan.Zero)
+                    {
+                        errors.Add($"Workflows[{i}].Options.Backoff[{b}] must not be negative.");
+                    }
+                }
             }
         }
     }

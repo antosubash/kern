@@ -3,6 +3,7 @@ using Kern.Jobs.Commands;
 using Kern.Jobs.Drivers;
 using Kern.Jobs.Ticks;
 using Kern.Jobs.Worker;
+using Kern.Jobs.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -21,15 +22,38 @@ public static class KernJobsExtensions
         configure(options);
         KernJobsValidator.Validate(options);
 
-        KernJobRegistry registry = new(options);
+        KernJobRegistration[] internalJobs =
+        [
+            new KernJobRegistration(
+                WorkflowAdvanceJob.JobName,
+                typeof(WorkflowAdvanceJob),
+                typeof(WorkflowAdvanceJobHandler),
+                new KernJobOptions
+                {
+                    Queue = options.DefaultQueue,
+                    MaxAttempts = 3,
+                }),
+        ];
+
+        KernJobRegistry registry = new(options, internalJobs);
+        KernWorkflowRegistry workflowRegistry = new(options);
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton(registry);
+        services.AddSingleton(workflowRegistry);
 
         foreach (KernJobRegistration registration in options.Jobs)
         {
             Type serviceType = typeof(IKernJobHandler<>).MakeGenericType(registration.JobType);
+            services.TryAddScoped(serviceType, registration.HandlerType);
+        }
+
+        services.TryAddScoped<IKernJobHandler<WorkflowAdvanceJob>, WorkflowAdvanceJobHandler>();
+
+        foreach (KernWorkflowRegistration registration in options.Workflows)
+        {
+            Type serviceType = typeof(IKernWorkflowHandler<>).MakeGenericType(registration.WorkflowType);
             services.TryAddScoped(serviceType, registration.HandlerType);
         }
 
@@ -40,13 +64,21 @@ public static class KernJobsExtensions
                     options.PostgresConnectionString,
                     serviceProvider.GetRequiredService<TimeProvider>(),
                     options.UseClientClock));
+
+            services.AddSingleton<IWorkflowStore>(serviceProvider =>
+                new PostgresWorkflowStore(
+                    options.PostgresConnectionString,
+                    serviceProvider.GetRequiredService<TimeProvider>(),
+                    options.UseClientClock));
         }
         else
         {
             services.AddSingleton<IQueueDriver, InMemoryQueueDriver>();
+            services.AddSingleton<IWorkflowStore, InMemoryWorkflowStore>();
         }
 
         services.AddSingleton<IKernQueue, KernQueue>();
+        services.AddSingleton<IKernWorkflowEngine, KernWorkflowEngine>();
         services.AddSingleton<KernQueueWorker>();
 
         if (options.Ticks.Count > 0)
@@ -65,6 +97,17 @@ public static class KernJobsExtensions
         options.Commands.Add(new QueueStatusCommand());
         options.Commands.Add(new QueueFailedCommand());
         options.Commands.Add(new QueueRetryCommand());
+
+        return options;
+    }
+
+    public static KernOptions AddKernWorkflowCommands(this KernOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Commands.Add(new WorkflowListCommand());
+        options.Commands.Add(new WorkflowStatusCommand());
+        options.Commands.Add(new WorkflowCancelCommand());
 
         return options;
     }

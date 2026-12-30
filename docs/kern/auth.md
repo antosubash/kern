@@ -210,7 +210,7 @@ routes.MapGet("/auth/{scheme}", (string scheme, string? returnUrl) =>
 - **Scopes & Authorization:**
   - `policy.RequireScope("tasks:read")` — allows interactive cookie sessions (`Kern.Cookie`) and API tokens (`Kern.ApiToken`) that carry `"tasks:read"` or `"*"`.
   - `policy.RequireApiTokenScope("tasks:write")` — requires an `Authorization: Bearer` API token with `"tasks:write"` or `"*"` (rejects cookie-only requests).
-- **Bearer handling:** Requests carrying an `Authorization` header are routed by `Kern.Smart` to `Kern.ApiToken`. Valid tokens atomically update `last_used_at` via PostgreSQL `now()`. Expired, revoked, or malformed headers return `401 Unauthorized` with RFC 6750 `WWW-Authenticate: Bearer error="..."` without echoing header contents; missing scopes return `403 Forbidden` with `error="insufficient_scope"`.
+- **Bearer handling:** Requests carrying an `Authorization` header are routed by `Kern.Smart` to `Kern.ApiToken`. Valid tokens are verified on every request against `revoked_at` and `expires_at` via a read-only PostgreSQL `SELECT` fast-path, throttling `last_used_at` `UPDATE`s to once per 60 seconds (using PostgreSQL `now()`) to avoid row-lock contention on hot tokens. Expired, revoked, or malformed headers return `401 Unauthorized` with RFC 6750 `WWW-Authenticate: Bearer error="..."` without echoing header contents; missing scopes return `403 Forbidden` with `error="insufficient_scope"`.
 
 ## Multi-Node PostgreSQL Schema & Storage
 

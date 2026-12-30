@@ -1,7 +1,15 @@
 import { Deferred, Head, Link, router, usePage } from "@inertiajs/react";
 import { type FormEvent, useState } from "react";
+import {
+  CursorPaginationControls,
+  OffsetPaginationControls,
+  TaskPaginationToolbar,
+} from "../components/PaginationControls";
 import { type KernLiveStatus, useKernLive } from "../lib/useKernLive";
-import type { TasksPageProps as GeneratedTasksPageProps } from "../types/kern.generated";
+import type {
+  TasksPageProps as GeneratedTasksPageProps,
+  TaskListQueryProps,
+} from "../types/kern.generated";
 
 interface TasksPageProps extends Omit<GeneratedTasksPageProps, "stats" | "tips" | "summary"> {
   readonly stats?: GeneratedTasksPageProps["stats"];
@@ -125,9 +133,10 @@ const LIVE_STATUS_DISPLAY: Record<
 
 export default function Tasks() {
   const { props } = usePage<TasksPageProps>();
-  const { appName, taskCount, tasks, stats, tips, summary } = props;
+  const { appName, taskCount, tasks, cursorTasks, query, stats, tips, summary } = props;
   const liveStatus = useKernLive();
   const liveBadge = liveStatus === "idle" ? null : LIVE_STATUS_DISPLAY[liveStatus];
+  const visibleTasks = query.mode === "cursor" ? (cursorTasks?.items ?? []) : (tasks?.items ?? []);
 
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -135,6 +144,16 @@ export default function Tasks() {
   const [submitting, setSubmitting] = useState(false);
   const [loadingTips, setLoadingTips] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  function handleQueryChange(patch: Partial<TaskListQueryProps>) {
+    const next: TaskListQueryProps = { ...query, ...patch };
+    router.get("/tasks", {
+      mode: next.mode,
+      sort: next.sort,
+      dir: next.dir,
+      perPage: String(next.perPage),
+    });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -182,7 +201,7 @@ export default function Tasks() {
       setTitle("");
       setNotes("");
       setStatusMessage("Task added.");
-      router.reload({ only: ["tasks", "stats", "summary", "taskCount"] });
+      router.reload({ only: ["tasks", "cursorTasks", "stats", "summary", "taskCount"] });
     } catch {
       setErrors({
         title: null,
@@ -486,13 +505,15 @@ export default function Tasks() {
                   Task list
                 </h2>
                 <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                  {tasks.length} shown
+                  {visibleTasks.length} shown
                 </span>
               </div>
 
-              {tasks.length === 0 ? (
+              <TaskPaginationToolbar query={query} onChange={handleQueryChange} />
+
+              {visibleTasks.length === 0 ? (
                 <p className="p-5 text-sm text-slate-700 dark:text-slate-300">
-                  No tasks yet. Use the form to add your first task.
+                  No tasks match this page. Adjust pagination or add a new task.
                 </p>
               ) : (
                 <section className="w-full overflow-x-auto" aria-labelledby="task-list-heading">
@@ -514,7 +535,7 @@ export default function Tasks() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {tasks.map((task) => (
+                      {visibleTasks.map((task) => (
                         <tr key={task.id} className="align-top">
                           <td className="px-4 py-3 font-medium tabular-nums text-slate-800 dark:text-slate-200">
                             {task.id}
@@ -549,6 +570,12 @@ export default function Tasks() {
                   </table>
                 </section>
               )}
+
+              {query.mode === "cursor" && cursorTasks ? (
+                <CursorPaginationControls page={cursorTasks} query={query} />
+              ) : tasks ? (
+                <OffsetPaginationControls page={tasks} query={query} />
+              ) : null}
             </section>
           </div>
         </main>

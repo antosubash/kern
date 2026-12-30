@@ -1,4 +1,6 @@
 using Kern.Core;
+using Kern.Core.Pagination;
+using Kern.Data.Pagination;
 using Kern.Playground.Data;
 using Kern.Playground.Models;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +30,81 @@ public sealed class PostgresTaskRepository : ITaskRepository
             .ToListAsync(cancellationToken);
 
         return tasks;
+    }
+
+    public async Task<Paginated<TaskItem>> GetPageAsync(PageQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        string sort = TaskPagination.NormalizeSort(query.Sort);
+        bool descending = query.Direction == SortDirection.Descending;
+        IQueryable<TaskEntity> baseQuery = _dbContext.Tasks.AsNoTracking();
+
+        IOrderedQueryable<TaskEntity> ordered = (sort, descending) switch
+        {
+            (TaskPagination.SortTitle, true) => baseQuery.OrderByDescending(static task => task.Title).ThenByDescending(static task => task.Id),
+            (TaskPagination.SortTitle, false) => baseQuery.OrderBy(static task => task.Title).ThenBy(static task => task.Id),
+            (TaskPagination.SortCreatedAt, true) => baseQuery.OrderByDescending(static task => task.CreatedAt).ThenByDescending(static task => task.Id),
+            (TaskPagination.SortCreatedAt, false) => baseQuery.OrderBy(static task => task.CreatedAt).ThenBy(static task => task.Id),
+            (TaskPagination.SortDone, true) => baseQuery.OrderByDescending(static task => task.Done).ThenByDescending(static task => task.Id),
+            (TaskPagination.SortDone, false) => baseQuery.OrderBy(static task => task.Done).ThenBy(static task => task.Id),
+            (_, true) => baseQuery.OrderByDescending(static task => task.Id),
+            _ => baseQuery.OrderBy(static task => task.Id),
+        };
+
+        return await ordered
+            .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt))
+            .PaginateAsync(query, cancellationToken);
+    }
+
+    public async Task<CursorPage<TaskItem>> GetCursorPageAsync(
+        CursorQuery query,
+        IKernCursorCodec cursorCodec,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(cursorCodec);
+
+        string sort = TaskPagination.NormalizeSort(query.Sort);
+        IQueryable<TaskEntity> baseQuery = _dbContext.Tasks.AsNoTracking();
+
+        CursorPage<TaskEntity> page = sort switch
+        {
+            TaskPagination.SortTitle => await baseQuery.CursorPaginateAsync(
+                query,
+                sort,
+                static task => task.Title,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose,
+                cancellationToken),
+            TaskPagination.SortCreatedAt => await baseQuery.CursorPaginateAsync(
+                query,
+                sort,
+                static task => task.CreatedAt,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose,
+                cancellationToken),
+            TaskPagination.SortDone => await baseQuery.CursorPaginateAsync(
+                query,
+                sort,
+                static task => task.Done,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose,
+                cancellationToken),
+            _ => await baseQuery.CursorPaginateAsync(
+                query,
+                TaskPagination.SortId,
+                static task => task.Id,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose,
+                cancellationToken),
+        };
+
+        return page.Map(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt));
     }
 
     public Task<int> CountAsync(CancellationToken cancellationToken) =>

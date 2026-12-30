@@ -5,6 +5,7 @@ using Kern.AI.Tools;
 using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
+using Kern.Core.Pagination;
 using Kern.Core.UI;
 using Kern.Data;
 using Kern.Data.Idempotency;
@@ -50,6 +51,7 @@ public static class AppOptions
             {
                 // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
                 services.AddValidation();
+                services.AddKernPagination();
 
                 if (usePostgres)
                 {

@@ -1,5 +1,8 @@
+@using System.Globalization
+@using Kern.Core.Pagination
 @using Kern.Core.UI
 @using Kern.Playground.Models
+@using Kern.Playground.Services
 
 <!DOCTYPE html>
 <html lang="@EffectiveUiContext.HtmlLang">
@@ -35,8 +38,8 @@
             <h1 id="ssr-heading">Server-rendered tasks overview</h1>
             <p class="lead">
                 This page is rendered directly through ASP.NET Core&apos;s native
-                <code>RazorComponentResult&lt;SsrHomePage&gt;</code> with semantic HTML and minimal CSS.
-                No script tags are shipped on this route.
+                <code>RazorComponentResult&lt;SsrHomePage&gt;</code> with semantic HTML,
+                <code>KernPager</code>, and minimal CSS. No script tags are shipped on this route.
             </p>
             <div class="actions">
                 <a class="btn btn-primary" href="/tasks">Manage tasks (Inertia)</a>
@@ -46,13 +49,62 @@
 
         <section class="card" aria-labelledby="tasks-heading">
             <div class="card-header">
-                <h2 id="tasks-heading">Current tasks</h2>
-                <span class="count-pill">@Tasks.Count total · @EffectiveUiContext.TimeZoneLabel</span>
+                <div>
+                    <h2 id="tasks-heading">Current tasks</h2>
+                    <span class="count-pill">@TotalTasks total · @EffectiveUiContext.TimeZoneLabel</span>
+                </div>
+
+                <div class="mode-toggle" role="group" aria-label="Pagination mode">
+                    <a class="mode-link @(IsCursorMode ? string.Empty : "mode-link-active")"
+                       href="@BuildModeUrl(TaskListRequestParser.OffsetMode)"
+                       aria-current="@(IsCursorMode ? null : "true")">
+                        Offset
+                    </a>
+                    <a class="mode-link @(IsCursorMode ? "mode-link-active" : string.Empty)"
+                       href="@BuildModeUrl(TaskListRequestParser.CursorMode)"
+                       aria-current="@(IsCursorMode ? "true" : null)">
+                        Cursor
+                    </a>
+                </div>
             </div>
 
-            @if (Tasks.Count == 0)
+            <form method="get" action="/ssr" class="pager-toolbar" aria-label="Sort and page size options">
+                <input type="hidden" name="mode" value="@Mode" />
+
+                <label class="toolbar-field">
+                    <span>Sort</span>
+                    <select name="sort" class="toolbar-select">
+                        <option value="@TaskPagination.SortId" selected="@(Sort == TaskPagination.SortId)">ID</option>
+                        <option value="@TaskPagination.SortTitle" selected="@(Sort == TaskPagination.SortTitle)">Title</option>
+                        <option value="@TaskPagination.SortCreatedAt" selected="@(Sort == TaskPagination.SortCreatedAt)">Created</option>
+                        <option value="@TaskPagination.SortDone" selected="@(Sort == TaskPagination.SortDone)">Status</option>
+                    </select>
+                </label>
+
+                <label class="toolbar-field">
+                    <span>Order</span>
+                    <select name="dir" class="toolbar-select">
+                        <option value="asc" selected="@(Direction == "asc")">Ascending</option>
+                        <option value="desc" selected="@(Direction == "desc")">Descending</option>
+                    </select>
+                </label>
+
+                <label class="toolbar-field">
+                    <span>Per page</span>
+                    <select name="perPage" class="toolbar-select">
+                        @foreach (int option in _perPageOptions)
+                        {
+                            <option value="@option" selected="@(PerPage == option)">@option</option>
+                        }
+                    </select>
+                </label>
+
+                <button type="submit" class="btn btn-secondary">Apply</button>
+            </form>
+
+            @if (Items.Count == 0)
             {
-                <p class="empty-state">No tasks are currently stored. Visit the Inertia tasks page to add one.</p>
+                <p class="empty-state">No tasks match this page. Adjust pagination or visit the Inertia tasks page to add one.</p>
             }
             else
             {
@@ -68,7 +120,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (TaskItem task in Tasks)
+                            @foreach (TaskItem task in Items)
                             {
                                 <tr>
                                     <td>@task.Id</td>
@@ -91,6 +143,32 @@
                     </table>
                 </div>
             }
+
+            @if (IsCursorMode && CursorPage is not null)
+            {
+                <KernPager IsCursor="true"
+                           AriaLabel="Tasks pagination"
+                           PerPage="@CursorPage.PerPage"
+                           ShownCount="@CursorPage.Items.Count"
+                           HasPrevious="@(CursorPage.PrevCursor is not null)"
+                           HasNext="@(CursorPage.HasMore && CursorPage.NextCursor is not null)"
+                           PreviousHref="@BuildCursorUrl(CursorPage.PrevCursor)"
+                           NextHref="@BuildCursorUrl(CursorPage.NextCursor)" />
+            }
+            else if (TasksPage is not null)
+            {
+                <KernPager Page="@TasksPage.Page"
+                           TotalPages="@TasksPage.TotalPages"
+                           Total="@TasksPage.Total"
+                           PerPage="@TasksPage.PerPage"
+                           ShownCount="@TasksPage.Items.Count"
+                           HasPrevious="@TasksPage.HasPrevious"
+                           HasNext="@TasksPage.HasNext"
+                           AriaLabel="Tasks pagination"
+                           PreviousHref="@(TasksPage.HasPrevious ? BuildPageUrl(Math.Min(TasksPage.Page - 1, Math.Max(1, TasksPage.TotalPages))) : null)"
+                           NextHref="@(TasksPage.HasNext ? BuildPageUrl(TasksPage.Page + 1) : null)"
+                           PageHref="@BuildPageUrl" />
+            }
         </section>
     </main>
 
@@ -104,14 +182,76 @@
 </html>
 
 @code {
+    private static readonly int[] _perPageOptions = [2, 5, 10, 20];
+
     [Parameter]
     public string AppName { get; set; } = "Kern Playground";
 
     [Parameter]
-    public IReadOnlyList<TaskItem> Tasks { get; set; } = [];
+    public string Mode { get; set; } = TaskListRequestParser.OffsetMode;
+
+    [Parameter]
+    public string Sort { get; set; } = TaskPagination.SortId;
+
+    [Parameter]
+    public string Direction { get; set; } = "asc";
+
+    [Parameter]
+    public int PerPage { get; set; } = TaskPagination.DefaultPerPage;
+
+    [Parameter]
+    public int TotalTasks { get; set; }
+
+    [Parameter]
+    public Paginated<TaskItem>? TasksPage { get; set; }
+
+    [Parameter]
+    public CursorPage<TaskItem>? CursorPage { get; set; }
 
     [Parameter]
     public KernUiContext? UiContext { get; set; }
 
     private KernUiContext EffectiveUiContext => UiContext ?? KernUiContext.Default;
+
+    private bool IsCursorMode =>
+        string.Equals(Mode, TaskListRequestParser.CursorMode, StringComparison.OrdinalIgnoreCase);
+
+    private IReadOnlyList<TaskItem> Items =>
+        IsCursorMode
+            ? CursorPage?.Items ?? []
+            : TasksPage?.Items ?? [];
+
+    private string BuildModeUrl(string targetMode) =>
+        KernPager.BuildQueryHref(
+            "/ssr",
+            [
+                new("mode", targetMode),
+                new("sort", Sort),
+                new("dir", Direction),
+                new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+            ]);
+
+    private string BuildPageUrl(int page) =>
+        KernPager.BuildQueryHref(
+            "/ssr",
+            [
+                new("mode", TaskListRequestParser.OffsetMode),
+                new("page", page.ToString(CultureInfo.InvariantCulture)),
+                new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+                new("sort", Sort),
+                new("dir", Direction),
+            ]);
+
+    private string? BuildCursorUrl(string? cursor) =>
+        string.IsNullOrEmpty(cursor)
+            ? null
+            : KernPager.BuildQueryHref(
+                "/ssr",
+                [
+                    new("mode", TaskListRequestParser.CursorMode),
+                    new("cursor", cursor),
+                    new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+                    new("sort", Sort),
+                    new("dir", Direction),
+                ]);
 }

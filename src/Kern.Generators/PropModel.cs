@@ -221,15 +221,25 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
 
 internal sealed class PropExtractionResult : IEquatable<PropExtractionResult>
 {
-    public PropExtractionResult(PropTypeModel? model, IReadOnlyList<PropDiagnosticInfo> diagnostics)
+    public PropExtractionResult(
+        PropTypeModel? model,
+        IReadOnlyList<PropDiagnosticInfo> diagnostics,
+        bool usesPaginated = false,
+        bool usesCursorPage = false)
     {
         Model = model;
         Diagnostics = diagnostics;
+        UsesPaginated = usesPaginated;
+        UsesCursorPage = usesCursorPage;
     }
 
     public PropTypeModel? Model { get; }
 
     public IReadOnlyList<PropDiagnosticInfo> Diagnostics { get; }
+
+    public bool UsesPaginated { get; }
+
+    public bool UsesCursorPage { get; }
 
     public bool Equals(PropExtractionResult? other)
     {
@@ -238,7 +248,10 @@ internal sealed class PropExtractionResult : IEquatable<PropExtractionResult>
             return false;
         }
 
-        if (!Equals(Model, other.Model) || Diagnostics.Count != other.Diagnostics.Count)
+        if (!Equals(Model, other.Model) ||
+            Diagnostics.Count != other.Diagnostics.Count ||
+            UsesPaginated != other.UsesPaginated ||
+            UsesCursorPage != other.UsesCursorPage)
         {
             return false;
         }
@@ -262,6 +275,8 @@ internal sealed class PropExtractionResult : IEquatable<PropExtractionResult>
         {
             int hash = 17;
             hash = (hash * 31) + (Model?.GetHashCode() ?? 0);
+            hash = (hash * 31) + UsesPaginated.GetHashCode();
+            hash = (hash * 31) + UsesCursorPage.GetHashCode();
             for (int i = 0; i < Diagnostics.Count; i++)
             {
                 hash = (hash * 31) + Diagnostics[i].GetHashCode();

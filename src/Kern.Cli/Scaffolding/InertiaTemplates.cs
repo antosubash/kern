@@ -20,6 +20,7 @@ internal static class InertiaTemplates
             ["Resources/views/app.html"] = AppHtml(),
             ["Resources/css/app.css"] = AppCss(),
             ["Resources/js/app.tsx"] = AppTsx(),
+            ["Resources/js/vite-env.d.ts"] = "/// <reference types=\"vite/client\" />\n",
             ["Resources/js/pages/Home.tsx"] = HomeTsx(appName),
             ["package.json"] = PackageJson(appName),
             ["vite.config.ts"] = ViteConfigTs(),
@@ -196,14 +197,15 @@ internal static class InertiaTemplates
     private static string AppCss() =>
         """
         @import "tailwindcss";
+
         """;
 
     private static string AppTsx() =>
         """
         import "../css/app.css";
         import { createInertiaApp } from "@inertiajs/react";
-        import { createRoot } from "react-dom/client";
         import type { ComponentType } from "react";
+        import { createRoot } from "react-dom/client";
 
         type PageModule = {
           default: ComponentType<Record<string, unknown>>;
@@ -223,6 +225,7 @@ internal static class InertiaTemplates
             createRoot(el).render(<App {...props} />);
           },
         });
+
         """;
 
     private static string HomeTsx(string appName) =>
@@ -241,15 +244,12 @@ internal static class InertiaTemplates
                 </p>
                 <h1 className="mt-2 text-4xl font-bold tracking-tight sm:text-5xl">{appName}</h1>
                 <p className="mt-4 max-w-2xl text-lg text-slate-600 dark:text-slate-300">
-                  React 19, TypeScript 7, Vite 8, Tailwind 4, and Biome 2 wired directly to ASP.NET
-                  Core Minimal APIs.
+                  React 19, TypeScript 7, Vite 8, Tailwind 4, and Biome 2 wired directly to ASP.NET Core
+                  Minimal APIs.
                 </p>
               </header>
 
-              <section
-                className="mt-10 grid gap-5 sm:grid-cols-3"
-                aria-label="Application architecture"
-              >
+              <section className="mt-10 grid gap-5 sm:grid-cols-3" aria-label="Application architecture">
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                   <h2 className="font-semibold">Single-file wiring</h2>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
@@ -259,8 +259,8 @@ internal static class InertiaTemplates
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                   <h2 className="font-semibold">Explicit routes</h2>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                    Map routes in <code>Routes/WebRoutes.cs</code> and <code>Routes/ApiRoutes.cs</code>{" "}
-                    to handlers in <code>Handlers/</code>.
+                    Map routes in <code>Routes/WebRoutes.cs</code> and <code>Routes/ApiRoutes.cs</code> to
+                    handlers in <code>Handlers/</code>.
                   </p>
                 </article>
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
@@ -281,6 +281,7 @@ internal static class InertiaTemplates
             </main>
           );
         }
+
         """;
 
     private static string PackageJson(string appName)
@@ -337,6 +338,7 @@ internal static class InertiaTemplates
             },
           },
         });
+
         """;
 
     private static string TsConfigJson() =>
@@ -369,32 +371,54 @@ internal static class InertiaTemplates
         """
         {
           "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+          "files": {
+            "ignoreUnknown": true,
+            "includes": ["**", "!wwwroot/build", "!node_modules", "!bin", "!obj"]
+          },
           "formatter": {
             "enabled": true,
             "indentStyle": "space",
             "indentWidth": 2,
             "lineWidth": 100
           },
+          "javascript": {
+            "formatter": {
+              "quoteStyle": "double",
+              "semicolons": "always"
+            }
+          },
+          "css": {
+            "parser": {
+              "tailwindDirectives": true
+            }
+          },
           "linter": {
             "enabled": true,
             "rules": {
-              "recommended": true,
+              "preset": "recommended",
               "suspicious": {
                 "noExplicitAny": "error",
-                "noConsole": "error"
+                "noConsole": "error",
+                "noDebugger": "error"
               },
               "style": {
                 "noNonNullAssertion": "error",
-                "noVar": "error",
+                "useImportType": "error",
                 "useConst": "error"
               },
               "correctness": {
                 "noUnusedImports": "error",
                 "noUnusedVariables": "error"
+              },
+              "a11y": {
+                "useButtonType": "error",
+                "useAltText": "error",
+                "noLabelWithoutControl": "error"
               }
             }
           }
         }
+
         """;
 
     private static string AgentsMd(string appName) =>

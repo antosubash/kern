@@ -42,6 +42,7 @@ public sealed partial class CliScaffoldTests
         "Models/HomeProps.cs",
         "Resources/views/app.html",
         "Resources/js/app.tsx",
+        "Resources/js/vite-env.d.ts",
         "Resources/js/pages/Home.tsx",
         "package.json",
         "vite.config.ts",
@@ -152,6 +153,19 @@ public sealed partial class CliScaffoldTests
             Assert.Equal("^8.4.6", devDeps.GetProperty("vite").GetString());
             Assert.Equal("^7.1.2", devDeps.GetProperty("typescript").GetString());
             Assert.Equal("^2.6.12", devDeps.GetProperty("@biomejs/biome").GetString());
+
+            string biomeJson = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "biome.json"),
+                TestContext.Current.CancellationToken);
+            using JsonDocument biomeDoc = JsonDocument.Parse(biomeJson);
+            JsonElement rules = biomeDoc.RootElement.GetProperty("linter").GetProperty("rules");
+            Assert.Equal("recommended", rules.GetProperty("preset").GetString());
+            Assert.DoesNotContain("\"noVar\"", biomeJson, StringComparison.Ordinal);
+
+            string viteEnv = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Resources/js/vite-env.d.ts"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("vite/client", viteEnv, StringComparison.Ordinal);
         }
         finally
         {

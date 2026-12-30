@@ -12,6 +12,8 @@
 | `HealthPath` | `string?` | `"/up"` | Health check route mapped via `MapHealthChecks`. Set to `null` to disable. |
 | `EnableRazorComponents` | `bool` | `true` | Calls `builder.Services.AddRazorComponents()`. |
 | `EnableStaticAssets` | `bool` | `true` | Calls `app.MapStaticAssets()`. |
+| `Packages` | `IList<IKernPackage>` | `[]` | Compile-time packages whose `Register(KernPackageRegistrar)` hooks contribute services, middleware, routes, commands, and assets. |
+| `Register` | `Action<KernPackageRegistrar>?` | `null` | Fluent registration hook executed after `Packages`, allowing app-level registrations and overrides. |
 | `ConfigureBuilder` | `Action<WebApplicationBuilder>?` | `null` | Hook invoked before `builder.Build()` for host/logging/config setup. |
 | `ConfigureServices` | `Action<IServiceCollection>?` | `null` | Hook invoked after `ConfigureBuilder` for DI registrations. |
 | `ConfigureMiddleware` | `Action<WebApplication>?` | `null` | Hook invoked after `MapStaticAssets()` and before health/route mapping. |
@@ -81,7 +83,7 @@ Kern delegates directly to ASP.NET Core built-ins rather than wrapping them:
 
 - **Health checks:** `AddHealthChecks()` and `MapHealthChecks(options.HealthPath)` expose `/up` by default.
 - **Validation:** `KernApp.Build` calls `AddValidation()` to register ASP.NET Core's validation runtime. Because `ValidationsGenerator` runs per compilation, applications with validated Minimal API DTOs should also call `services.AddValidation()` inside `ConfigureServices` in `Bootstrap/AppOptions.cs` so compile-time metadata is emitted for the app assembly's types.
-- **Strict JSON:** `JsonUnmappedMemberHandling.Disallow` rejects unknown JSON properties instead of silently ignoring them, paired with `JsonNamingPolicy.CamelCase`.
+- **Strict JSON:** `JsonUnmappedMemberHandling.Disallow` rejects unknown JSON properties instead of silently ignoring them, paired with `JsonNamingPolicy.CamelCase`. Unlike DataAnnotations validation errors (which return `ValidationProblemDetails` JSON), unknown JSON properties return HTTP `400 Bad Request` with an empty body.
 
 ## Route Inspection (`KernRouteInspector`)
 
@@ -108,6 +110,7 @@ Implement `IKernCommand` and add the instance to `KernOptions.Commands`:
 
 ```csharp
 using Kern.Core;
+using Spectre.Console;
 
 public sealed class GreetCommand : IKernCommand
 {

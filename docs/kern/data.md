@@ -13,7 +13,33 @@ Versions are managed centrally in `Directory.Packages.props`:
 
 ## Setup
 
-Register your `DbContext` in `Bootstrap/AppOptions.cs` with `AddKernPostgres<TContext>` and expose the database CLI commands with `AddKernDatabaseCommands<TContext>`:
+Register your `DbContext` in `Bootstrap/AppOptions.cs` with `KernPostgresPackage<TContext>` (recommended when using `options.Packages`):
+
+```csharp
+using Kern.Core;
+using Kern.Data;
+
+string? rawDatabaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+string? databaseUrl = string.IsNullOrWhiteSpace(rawDatabaseUrl) ? null : rawDatabaseUrl;
+
+KernOptions options = new();
+
+if (databaseUrl is not null)
+{
+    options.Packages.Add(new KernPostgresPackage<AppDbContext>(postgres =>
+    {
+        postgres.ConnectionString = databaseUrl;
+        postgres.MaxRetryCount = 3;
+        postgres.CommandTimeoutSeconds = 30;
+    }));
+}
+```
+
+`KernPostgresPackage<TContext>` validates `KernPostgresOptions` via `KernPostgresValidator.CollectErrors` inside `OnAfterRegister` (aggregating any problems into `KernStartupException`), calls `services.AddKernPostgres<TContext>(...)`, and automatically registers `db:migrate` (`DbMigrateCommand<TContext>`) and `db:status` (`DbStatusCommand<TContext>`).
+
+**Normalizing `DATABASE_URL`:** When mixing `Kern.Data` with optional-Postgres subsystems (`Kern.Cache`, `Kern.RateLimiting`, `Kern.AI`, `Kern.Auth`, `Kern.Jobs`, `Kern.Realtime`), normalize whitespace-only values to `null` as shown above. `Kern.Auth`, `Kern.AI`, `Kern.Jobs`, and `Kern.Realtime` branch on `PostgresConnectionString is not null`, and all subsystem validators reject empty or whitespace-only strings — passing `""` or `"   "` fails startup instead of falling back to in-memory stores.
+
+For manual wiring without `options.Packages`, call `AddKernPostgres<TContext>` inside `ConfigureServices` and `AddKernDatabaseCommands<TContext>` on `KernOptions`:
 
 ```csharp
 using Kern.Core;
@@ -42,6 +68,16 @@ options.AddKernDatabaseCommands<AppDbContext>();
 - `npgsql.EnableRetryOnFailure(options.MaxRetryCount)` is enabled when `MaxRetryCount > 0`.
 - `npgsql.CommandTimeout(options.CommandTimeoutSeconds.Value)` is applied when `CommandTimeoutSeconds.HasValue`.
 - `dbOptions.EnableDetailedErrors()` and `dbOptions.EnableSensitiveDataLogging()` are enabled only when explicitly opted into.
+
+### Authoring EF Core Migrations
+
+Add `Microsoft.EntityFrameworkCore.Design` (`PrivateAssets="all"`), provide an `IDesignTimeDbContextFactory<TContext>`, and generate migrations with `dotnet ef migrations add <Name>`:
+
+```bash
+dotnet ef migrations add InitialTasks --project src/MyApp --output-dir Data/Migrations
+```
+
+EF Core discovers migrations using `[DbContext(typeof(TContext))]` and `[Migration("<id>")]` (placed on the generated `*.Designer.cs` partial class). If you author a `Migration` class manually without `dotnet ef`, apply both attributes directly to the class so `db:status` and `db:migrate` discover it.
 
 ## `KernPostgresOptions`
 

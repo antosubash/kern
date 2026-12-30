@@ -15,6 +15,42 @@
 
 **Reuse .NET built-ins (Rules 5 & 8):** `Kern.Cache` does not invent a custom cache serializer, stampede lock, or `IDistributedCache` rename-wrapper. Application code injects `HybridCache` directly for typed caching (`GetOrCreateAsync`, `SetAsync`, `RemoveAsync`) and `IDistributedCache` / `IKernCacheStore` only when raw bytes or store maintenance are needed.
 
+### Typed Caching & Invalidation
+
+Pass dependencies as state to keep the factory lambda `static` and avoid capturing scoped locals, or resolve a scoped `DbContext` through `IServiceScopeFactory` inside the factory so it never captures a request-scoped `DbContext`:
+
+```csharp
+using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
+
+public static class TaskStatsCache
+{
+    public const string Key = "tasks:stats";
+
+    public static ValueTask<TaskStats> GetAsync(
+        HybridCache cache,
+        IServiceScopeFactory scopeFactory,
+        CancellationToken cancellationToken) =>
+        cache.GetOrCreateAsync(
+            Key,
+            scopeFactory,
+            static async (factory, ct) =>
+            {
+                await using AsyncServiceScope scope = factory.CreateAsyncScope();
+                AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                return await ComputeStatsAsync(db, ct);
+            },
+            cancellationToken: cancellationToken);
+
+    public static ValueTask InvalidateAsync(
+        HybridCache cache,
+        CancellationToken cancellationToken) =>
+        cache.RemoveAsync(Key, cancellationToken);
+}
+```
+
+When a repository is already scoped for the current call and safe for the duration of the single-flight factory, you can pass it directly as the state argument (see `samples/Kern.Playground/Services/TaskStatsCache.cs`).
+
 ## Wiring in `Bootstrap/AppOptions.cs`
 
 Register `KernCachePackage` via `options.Packages` (or call `services.AddKernCache(...)` explicitly and add the command classes to `options.Commands`):

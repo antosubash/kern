@@ -102,8 +102,16 @@ Use `IKernAgentRegistry` (`RegisteredAgents`, `GetRequiredAgent(name, services)`
 
 ### Safe Defaults & Redaction
 
-- **Read-only by default:** `IncludeMutations` defaults to `false`; agents can inspect framework state without mutating jobs, workflows, or realtime channels.
-- **Approval-gated mutations:** When `IncludeMutations` is `true`, `RequireApprovalForMutations` defaults to `true`, gating mutations behind human-in-the-loop approval via `ApprovalRequiredAIFunction`.
+- **Read-only by default:** `IncludeMutations` defaults to `false`; agents can inspect framework state without mutating jobs, workflows, or realtime channels. Use `KernFrameworkTools.CreateReadOnly(sp)` as a shorthand for `CreateAll(sp, new KernFrameworkToolOptions { IncludeMutations = false })`.
+- **Approval-gated mutations:** When `IncludeMutations` is `true`, `RequireApprovalForMutations` defaults to `true`, gating mutations behind human-in-the-loop approval via `ApprovalRequiredAIFunction`. Under `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`, wrap direct `new ApprovalRequiredAIFunction(...)` calls in `#pragma warning disable MEAI001` / `#pragma warning restore MEAI001`:
+
+```csharp
+#pragma warning disable MEAI001
+AITool completeTask = new ApprovalRequiredAIFunction(
+    AIFunctionFactory.Create(CompleteTaskAsync, name: "complete_task", description: "Completes a task."));
+#pragma warning restore MEAI001
+```
+
 - **Secret and payload redaction:** Framework tools return metadata only (IDs, names, statuses, counts, timestamps, route patterns, channel registrations) and omit raw job payloads, workflow inputs/outputs/tokens, connection strings, headers, and secrets (Rule 14).
 
 | Tool Name | Subsystem | Mutation | Approval Default | Purpose |
@@ -157,9 +165,12 @@ Register external MCP servers with `AddMcpServer(name, configure)` and connect a
 
 ## Durable Replay-Journaled Agent Approval Workflows
 
-`WorkflowRun.RunAgentAsync` runs an `AIAgent` inside a durable `Kern.Jobs.Workflows` handler, persisting session state between turns and suspending cleanly with zero held worker threads when tool approvals are required:
+Add `using Kern.AI.Workflows;` to bring the `WorkflowRun.RunAgentAsync` extension method into scope. It runs an `AIAgent` inside a durable `Kern.Jobs.Workflows` handler, persisting session state between turns and suspending cleanly with zero held worker threads when tool approvals are required:
 
 ```csharp
+using Kern.AI;
+using Kern.AI.Workflows;
+
 KernAgentRunResult result = await run.RunAgentAsync(
     services,
     "assistant",
@@ -191,7 +202,7 @@ KernAgentRunResult result = await run.RunAgentAsync(
 
 `RunAgentAsync` returns `KernAgentRunResult` (`SessionId`, `FinalText`, `ApprovalRoundsUsed`, `SessionVersion`).
 
-### Approval Batches & Real-Time Events
+### Approval Batches, Polling & Real-Time Events
 
 1. When the model returns one or more `ToolApprovalRequestContent` items, they are converted into a batch of `PendingToolApproval` records (`RequestId`, `CallId`, `FunctionName`, `ArgumentsJson`).
 2. If `StreamChannel` is set, text chunks publish as `"agent.delta"` and approval pauses publish as `"agent.approval_required"`.
@@ -205,7 +216,9 @@ AgentApprovalBatchDecision decision = new(
     ]);
 ```
 
-4. Upon resumption, `RunAgentAsync` replays completed steps from the workflow journal, submits the approval responses, saves the updated `AgentSession` with optimistic `version` CAS, and repeats up to `MaxApprovalRounds`.
+4. **Reading `RequestId` from polling endpoints:** When building a polling endpoint (instead of relying solely on SignalR `"agent.approval_required"` events), either persist the `tokenId` and `IReadOnlyList<PendingToolApproval>` inside `KernAgentRunOptions.OnApprovalRequired`, or read the preceding `{StepPrefix}.turn.{n}` step's `OutputJson` (camelCase JSON) from `WorkflowRunDetails.Steps` and inspect its `pendingApprovals` array (`requestId`, `callId`, `functionName`, `argumentsJson`). The matching wait token is stored on the `{StepPrefix}.approval.{n}` entry in `WorkflowRunDetails.Tokens`.
+5. **Approval-turn behavior in custom `IChatClient`s:** On turn 1 after approval or rejection, `FunctionInvokingChatClient` executes (or rejects) the tool call and calls the inner `IChatClient.GetStreamingResponseAsync` with a `FunctionResultContent` message — **not** the raw `ToolApprovalResponseContent`. Custom `IChatClient` implementations (like `samples/Kern.Playground/Services/PlaygroundTaskChatClient.cs`) should inspect `FunctionResultContent` items after the last user prompt rather than looking for `ToolApprovalResponseContent`.
+6. Upon resumption, `RunAgentAsync` replays completed steps from the workflow journal, submits the approval responses, saves the updated `AgentSession` with optimistic `version` CAS, and repeats up to `MaxApprovalRounds`.
 
 ## Multi-Node PostgreSQL Session Store
 
@@ -247,7 +260,7 @@ dotnet run --project samples/Kern.Playground -- ai:sessions
 
 Keep AI tests deterministic and offline with no real LLM API calls:
 
-- **`ScriptedChatClient`:** Queue scripted responses, streaming text deltas, tool calls, and `ToolApprovalRequestContent` batches to test agent loops, approval rounds, and replay determinism without network access.
+- **`Kern.AI.Testing.ScriptedChatClient`:** Queue scripted turns with `EnqueueText(string text)`, `EnqueueResponse(ChatResponse response)`, or `EnqueueResponse(Func<IReadOnlyList<ChatMessage>, ChatOptions?, ChatResponse> factory)` (for text deltas, tool calls, and approval batches), and inspect invocations via `CallCount` and `RecordedCalls`. `GetStreamingResponseAsync` replays the dequeued `ChatResponse` via `ToChatResponseUpdates()`.
 - **`InMemoryAgentSessionStore`:** Leave `PostgresConnectionString` as `null` for fast unit tests against an in-memory CAS store backed by `TimeProvider` (`FakeTimeProvider`).
 - **PostgreSQL contract tests:** Use `KernPostgresTestDatabase` (one isolated database per test process) with `useClientClock: true` to verify `PostgresAgentSessionStore` schema bootstrap, concurrent CAS conflicts, `ListAsync` metadata isolation, and deletion behavior.
 

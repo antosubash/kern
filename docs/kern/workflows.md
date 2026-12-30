@@ -198,9 +198,18 @@ Use the in-memory store for fast unit/replay tests and `KernPostgresTestDatabase
 - **Deterministic PostgreSQL tests:** Set `KernJobsOptions.UseClientClock = true` strictly inside tests so `PostgresWorkflowStore` and `PostgresQueueDriver` substitute the injected `TimeProvider` instead of PostgreSQL `now()`. Keep it `false` (default) in production.
 - **Shared contract tests:** Run the same behavioral contract suite against both `InMemoryWorkflowStore` and `PostgresWorkflowStore` (Rule 19).
 
+### Core DTO Properties
+
+| Type | Properties |
+| --- | --- |
+| `WorkflowRunSummary` | `RunId` (`Guid`), `WorkflowName` (`string`), `Queue` (`string`), `Status` (`WorkflowStatus`), `Version` (`int`), `CreatedAt` (`DateTimeOffset`), `UpdatedAt` (`DateTimeOffset`), `WakeAt` (`DateTimeOffset?`), `CompletedAt` (`DateTimeOffset?`), `FailureType` (`string?`), `FailureMessage` (`string?`) |
+| `WorkflowStepRecord` | `RunId` (`Guid`), `Sequence` (`int`), `StepKey` (`string`), `StepKind` (`string`), `OutputJson` (`string?`), `CompletedAt` (`DateTimeOffset`) |
+| `WorkflowTokenRecord` | `TokenId` (`string`), `RunId` (`Guid`), `Sequence` (`int`), `StepKey` (`string`), `Status` (`string`), `PayloadJson` (`string?`), `ExpiresAt` (`DateTimeOffset?`), `CreatedAt` (`DateTimeOffset`), `ResolvedAt` (`DateTimeOffset?`) |
+| `WorkflowTokenResolveResult` | `Resolved` (`bool`), `RunId` (`Guid?`), `FailureReason` (`string?`) |
+
 ## CLI Commands
 
-Calling `options.AddKernWorkflowCommands()` registers three `IKernCommand` commands (`Kern.Jobs.Commands`). Unknown options, invalid statuses, out-of-range limits, and empty/invalid GUIDs return exit code `1`. Options accept both `--flag value` and `--flag=value`.
+Registering `KernJobsPackage` automatically installs both queue commands (`queue:work`, `queue:status`, `queue:failed`, `queue:retry`) and workflow commands (`workflow:list`, `workflow:status`, `workflow:cancel`). For manual wiring without `options.Packages`, call `options.AddKernWorkflowCommands()` to register the three workflow `IKernCommand` commands (`Kern.Jobs.Commands`). Unknown options, invalid statuses, out-of-range limits, and empty/invalid GUIDs return exit code `1`. Options accept both `--flag value` and `--flag=value`.
 
 | Command | Arguments / Flags | Description |
 | --- | --- | --- |

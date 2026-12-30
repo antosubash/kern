@@ -62,6 +62,11 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Decision (`Kern.Generators`):** Emit compile-time TypeScript `.d.ts` definitions from `[KernProps]` types via `IIncrementalGenerator` (`KernGeneratedTypeScriptProps.Content` and `.Interfaces`), refusing unsupported types with diagnostic `KERN001` instead of silently emitting `any` (Rule 11).
 - **Decision (Testing):** Keep a shared `TaskRepositoryContractTests` suite passing against both `InMemoryTaskRepository` and `PostgresTaskRepository` (Rule 19).
 
+### 8. Multi-node by default
+- **Decision:** Every Kern subsystem must scale horizontally across multiple web and worker machines by default — stateless nodes, zero sticky sessions, zero assumptions that state lives in one process's memory.
+- **PostgreSQL coordination baseline:** Durable queues and workflows coordinate through PostgreSQL using atomic `FOR UPDATE SKIP LOCKED` batch claims, per-claim `lease_token` fencing (so stale workers cannot heartbeat/ack/fail reclaimed jobs), authoritative database clocks in production (with `TimeProvider` overrides in tests), partial claim indexes (`WHERE reserved_until IS NULL`) with immediate delete on completion, HOT/autovacuum tuning (`fillfactor = 80`, aggressive vacuum/analyze scale factors), and one claimer loop per worker process feeding a bounded `Channel<T>`.
+- **Pluggable drivers & test fakes:** Cross-node subsystems sit behind driver interfaces (`IQueueDriver`, `IWorkflowStore`, etc.) so external backplanes (Redis, NATS, SQS, SignalR backplane) can drop in without changing application code. In-memory implementations exist strictly for unit tests and zero-config local development.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

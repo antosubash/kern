@@ -225,3 +225,27 @@ All packages are widely used, actively released within the last 12 months, and p
 | `typescript` | `7.1.2` | Apache-2.0 | Strict static type checking |
 | `tailwindcss` / `@tailwindcss/vite` | `4.3.5` | MIT | Utility CSS framework and Vite plugin |
 | `@biomejs/biome` | `2.6.12` | MIT / Apache-2.0 | Strict JS/TS/CSS linter and formatter |
+
+## Deferred & Rejected Roadmap Ideas (Rule 36)
+
+Explicitly record roadmap ideas we are **not** implementing yet so they are not re-proposed without new information. Reopen an entry only when its stated condition is met.
+
+### Multi-tenancy
+- **Decision:** Defer.
+- **Reason:** Multi-tenancy has a large cross-cutting scope affecting authentication (`Kern.Auth`), data scoping (`Kern.Data`), queues/workflows/schedules (`Kern.Jobs`), caches (`Kern.Cache`), rate limits (`Kern.RateLimiting`), object storage (`Kern.Storage`), realtime channels (`Kern.Realtime`), and ops screens (`Kern.Admin`). Adding tenant settings and isolation hooks speculatively would complicate configuration, defaults, and security boundaries before concrete uses exist (Rules 3 & 14).
+- **Condition to reopen:** Two real Kern applications require tenant isolation with distinct needs, backed by an agreed written design covering data scoping, cross-node background work, cache/rate-limit/storage isolation, realtime authorization, and admin redaction.
+
+### Vue / Svelte Inertia adapters and Inertia SSR
+- **Decision:** Defer.
+- **Reason:** Kern supports React 19 via `@inertiajs/react` (with strict TypeScript `.d.ts` generation in `Kern.Generators`) alongside zero-Node native Blazor SSR (`RazorComponentResult<TComponent>`). Keeping Inertia React-only avoids splitting maintenance, testing, CLI scaffolding (`Kern.Cli`), verification checks (`Kern.Verify`), and documentation across multiple frontend adapters and an additional SSR runtime before they are requested.
+- **Condition to reopen:** An explicit request or maintainer decision to support Vue, Svelte, or Inertia SSR, paired with a plan covering adapter packages, `Kern.Cli` templates, `Kern.Generators` type emission, `Kern.Verify` checks, and `samples/Kern.Playground` coverage.
+
+### Second database engine
+- **Decision:** Rejected / deferred pending maintainer decision (see also Decision 3).
+- **Reason:** Per Rule 4, PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`) remains the sole supported database. Subsystems coordinate directly through PostgreSQL guarantees — constraints, `FOR UPDATE SKIP LOCKED` claims, advisory locks, `LISTEN`/`NOTIFY`, and authoritative database clocks (`now()`) — and adding a second engine would require running every database, migration, upgrade-compatibility, and subsystem contract test suite on both engines.
+- **Condition to reopen:** An explicit maintainer decision to add a second database engine, with commitment to maintain schema compatibility and run every database and contract test suite against both engines.
+
+### NATS / SQS / Azure Service Bus messaging drivers
+- **Decision:** Defer.
+- **Reason:** PostgreSQL provides the zero-extra-infrastructure multi-node default, and `Kern.Redis` (PR #48) now exercises the optional external backplane model across four pluggable driver interfaces (`IRealtimeBackplane`, `IKernCacheStore`, `IRateLimitStore`, and `IAuthSessionStore`). Adding NATS, AWS SQS, or Azure Service Bus drivers before those interfaces are proven in production risks locking in premature abstractions and expanding infrastructure and contract-test matrices.
+- **Condition to reopen:** `Kern.Redis` (PR #48) has validated the pluggable driver interfaces (`IRealtimeBackplane`, `IKernCacheStore`, `IRateLimitStore`, `IAuthSessionStore`) in production and a concrete deployment requires NATS, SQS, or Azure Service Bus (along with any needed `IQueueDriver` messaging contract validation).

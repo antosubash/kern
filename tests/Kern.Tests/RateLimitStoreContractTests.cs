@@ -1,6 +1,7 @@
 using Kern.Data.Testing;
 using Kern.RateLimiting;
 using Kern.RateLimiting.Stores;
+using Kern.Redis.Drivers;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Kern.Tests;
@@ -12,6 +13,7 @@ public sealed class RateLimitStoreContractTests
 
     private const string _memoryStore = "memory";
     private const string _postgresStore = "postgres";
+    private const string _redisStore = "redis";
     private const int _maxPartitionKeyLength = 256;
 
     private static readonly DateTimeOffset _fixedNow = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
@@ -19,6 +21,7 @@ public sealed class RateLimitStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task FixedWindow_AllowsUpToLimitRejectsBeyondAndResetsNextWindow(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -61,6 +64,7 @@ public sealed class RateLimitStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task PermitCountGreaterThanLimit_IsRejectedWithoutConsumingQuota(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -100,6 +104,7 @@ public sealed class RateLimitStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task ResetAndPrune_WorkAsExpected(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -138,6 +143,7 @@ public sealed class RateLimitStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task ListActive_ReturnsActiveBucketsOrderedAndRespectsLimit(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -170,6 +176,7 @@ public sealed class RateLimitStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task BadInput_RejectsInvalidArguments(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -251,6 +258,41 @@ public sealed class RateLimitStoreContractTests
         Assert.Equal(permitLimit, active[0].HitCount);
     }
 
+    [Fact]
+    public async Task RedisRateLimitStore_ConcurrentBurst_EnforcesExactLimit()
+    {
+        string redisUrl = GetRedisConnectionStringOrSkip();
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeTimeProvider timeProvider = new(_fixedNow);
+        string prefix = $"t{Guid.NewGuid():N}";
+
+        await using RedisRateLimitStore storeA = new(redisUrl, timeProvider, prefix, useClientClock: true);
+        await using RedisRateLimitStore storeB = new(redisUrl, timeProvider, prefix, useClientClock: true);
+
+        const int totalRequests = 20;
+        const int permitLimit = 5;
+        const string key = "burst:shared:concurrent";
+        TimeSpan window = TimeSpan.FromMinutes(1);
+
+        Task<RateLimitAcquireResult>[] attempts = new Task<RateLimitAcquireResult>[totalRequests];
+        for (int i = 0; i < totalRequests; i++)
+        {
+            RedisRateLimitStore target = i % 2 == 0 ? storeA : storeB;
+            attempts[i] = target.TryAcquireFixedWindowAsync(key, permitLimit, window, cancellationToken: ct);
+        }
+
+        RateLimitAcquireResult[] results = await Task.WhenAll(attempts);
+        int acquired = results.Count(static r => r.Acquired);
+        int rejected = results.Count(static r => !r.Acquired);
+
+        Assert.Equal(permitLimit, acquired);
+        Assert.Equal(totalRequests - permitLimit, rejected);
+
+        IReadOnlyList<RateLimitBucketSummary> active = await storeA.ListActiveAsync(cancellationToken: ct);
+        Assert.Single(active);
+        Assert.Equal(permitLimit, active[0].HitCount);
+    }
+
     private static async Task<StoreHarness> CreateStoreAsync(string storeKind, CancellationToken ct)
     {
         FakeTimeProvider timeProvider = new(_fixedNow);
@@ -272,6 +314,14 @@ public sealed class RateLimitStoreContractTests
             return new StoreHarness(postgres, timeProvider, postgres, database);
         }
 
+        if (string.Equals(storeKind, _redisStore, StringComparison.Ordinal))
+        {
+            string redisUrl = GetRedisConnectionStringOrSkip();
+            RedisRateLimitStore redis = new(redisUrl, timeProvider, $"t{Guid.NewGuid():N}", useClientClock: true);
+            await redis.EnsureSchemaAsync(ct);
+            return new StoreHarness(redis, timeProvider, redis, null);
+        }
+
         throw new ArgumentOutOfRangeException(nameof(storeKind), storeKind, "Unknown rate limit store kind.");
     }
 
@@ -279,6 +329,15 @@ public sealed class RateLimitStoreContractTests
     {
         string? configured = Environment.GetEnvironmentVariable("KERN_TEST_POSTGRES_URL");
         return string.IsNullOrWhiteSpace(configured) ? _defaultPostgresConnectionString : configured;
+    }
+
+    private static string GetRedisConnectionStringOrSkip()
+    {
+        string? configured = Environment.GetEnvironmentVariable("KERN_TEST_REDIS_URL");
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(configured),
+            "KERN_TEST_REDIS_URL is not set; skipping Redis rate limit store contract test.");
+        return configured!;
     }
 
     private sealed class StoreHarness(

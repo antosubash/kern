@@ -1,6 +1,7 @@
 using Kern.Cache;
 using Kern.Cache.Stores;
 using Kern.Data.Testing;
+using Kern.Redis.Drivers;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,7 @@ public sealed class CacheStoreContractTests
 
     private const string _memoryStore = "memory";
     private const string _postgresStore = "postgres";
+    private const string _redisStore = "redis";
 
     private static readonly DateTimeOffset _fixedNow = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly byte[] _valueV1 = [1, 2, 3, 4];
@@ -27,6 +29,7 @@ public sealed class CacheStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task SetAndGet_AsyncAndSync_RoundTripsAndOverwrites(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -69,6 +72,7 @@ public sealed class CacheStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task Expiration_DefaultAbsoluteRelativeAndSlidingClamped(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -122,6 +126,7 @@ public sealed class CacheStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task Refresh_ExtendsSlidingEntryWithoutReturningValue(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -160,6 +165,7 @@ public sealed class CacheStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task Remove_DeletesExistingAndIsNoOpForMissing(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -190,6 +196,7 @@ public sealed class CacheStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task CountPruneAndClear_AreScopedByKeyPrefix(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -201,8 +208,8 @@ public sealed class CacheStoreContractTests
         betaOptions.KeyPrefix = "beta";
 
         KernPostgresTestDatabase? database = null;
-        PostgresCacheStore? pgAlpha = null;
-        PostgresCacheStore? pgBeta = null;
+        IAsyncDisposable? alphaDisposable = null;
+        IAsyncDisposable? betaDisposable = null;
         IKernCacheStore alpha;
         IKernCacheStore beta;
 
@@ -214,12 +221,25 @@ public sealed class CacheStoreContractTests
         else if (string.Equals(storeKind, _postgresStore, StringComparison.Ordinal))
         {
             database = await KernPostgresTestDatabase.CreateAsync(GetAdminConnectionString(), cancellationToken: ct);
-            pgAlpha = new PostgresCacheStore(database.ConnectionString, alphaOptions, timeProvider, useClientClock: true);
-            pgBeta = new PostgresCacheStore(database.ConnectionString, betaOptions, timeProvider, useClientClock: true);
+            PostgresCacheStore pgAlpha = new(database.ConnectionString, alphaOptions, timeProvider, useClientClock: true);
+            PostgresCacheStore pgBeta = new(database.ConnectionString, betaOptions, timeProvider, useClientClock: true);
             await pgAlpha.EnsureSchemaAsync(ct);
             await pgBeta.EnsureSchemaAsync(ct);
             alpha = pgAlpha;
             beta = pgBeta;
+            alphaDisposable = pgAlpha;
+            betaDisposable = pgBeta;
+        }
+        else if (string.Equals(storeKind, _redisStore, StringComparison.Ordinal))
+        {
+            string redisUrl = GetRedisConnectionStringOrSkip();
+            string prefix = $"t{Guid.NewGuid():N}";
+            RedisCacheStore rAlpha = new(redisUrl, alphaOptions, timeProvider, prefix, useClientClock: true);
+            RedisCacheStore rBeta = new(redisUrl, betaOptions, timeProvider, prefix, useClientClock: true);
+            alpha = rAlpha;
+            beta = rBeta;
+            alphaDisposable = rAlpha;
+            betaDisposable = rBeta;
         }
         else
         {
@@ -256,14 +276,14 @@ public sealed class CacheStoreContractTests
         }
         finally
         {
-            if (pgAlpha is not null)
+            if (alphaDisposable is not null)
             {
-                await pgAlpha.DisposeAsync();
+                await alphaDisposable.DisposeAsync();
             }
 
-            if (pgBeta is not null)
+            if (betaDisposable is not null)
             {
-                await pgBeta.DisposeAsync();
+                await betaDisposable.DisposeAsync();
             }
 
             if (database is not null)
@@ -276,6 +296,7 @@ public sealed class CacheStoreContractTests
     [Theory]
     [InlineData(_memoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task BadInput_RejectsInvalidKeysAndOversizedPayload(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -446,6 +467,14 @@ public sealed class CacheStoreContractTests
             return new StoreHarness(postgres, timeProvider, postgres, database);
         }
 
+        if (string.Equals(storeKind, _redisStore, StringComparison.Ordinal))
+        {
+            string redisUrl = GetRedisConnectionStringOrSkip();
+            RedisCacheStore redis = new(redisUrl, options, timeProvider, $"t{Guid.NewGuid():N}", useClientClock: true);
+            await redis.EnsureSchemaAsync(ct);
+            return new StoreHarness(redis, timeProvider, redis, null);
+        }
+
         throw new ArgumentOutOfRangeException(nameof(storeKind), storeKind, "Unknown cache store kind.");
     }
 
@@ -453,6 +482,15 @@ public sealed class CacheStoreContractTests
     {
         string? configured = Environment.GetEnvironmentVariable("KERN_TEST_POSTGRES_URL");
         return string.IsNullOrWhiteSpace(configured) ? _defaultPostgresConnectionString : configured;
+    }
+
+    private static string GetRedisConnectionStringOrSkip()
+    {
+        string? configured = Environment.GetEnvironmentVariable("KERN_TEST_REDIS_URL");
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(configured),
+            "KERN_TEST_REDIS_URL is not set; skipping Redis cache store contract test.");
+        return configured!;
     }
 
     private sealed class StoreHarness(

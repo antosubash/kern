@@ -10,7 +10,8 @@
 - **Pluggable backplane (`IRealtimeBackplane`):** Every published `RealtimeMessage` is sent to the configured backplane so web nodes and headless workers share one delivery fabric.
   - `PostgresRealtimeBackplane` uses PostgreSQL `LISTEN`/`NOTIFY` for zero-infrastructure multi-node fan-out.
   - `InMemoryRealtimeBackplane` provides a single-process fake for tests and zero-config local development.
-  - External brokers (for example, Redis or NATS) can plug in by registering a custom `IRealtimeBackplane`.
+  - `RedisRealtimeBackplane` (optional `Kern.Redis` package) uses Redis Pub/Sub for high-throughput clusters; see [Redis Backplane Drivers](./redis.md).
+  - External brokers (for example, NATS) can plug in by registering a custom `IRealtimeBackplane`.
 - **Fail-closed channels:** Clients can subscribe only to channels explicitly registered with `AddPublicChannel` or `AddChannel`. Unknown channels are rejected.
 
 ## Wiring in `Bootstrap/AppOptions.cs`

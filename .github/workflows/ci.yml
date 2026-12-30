@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    name: Build, lint, test, and pack
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check 600-line file cap
+        run: bash scripts/check-file-lines.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: samples/Kern.Playground/package-lock.json
+
+      - name: Frontend checks and build
+        working-directory: samples/Kern.Playground
+        run: |
+          npm ci
+          npm run types:check
+          npm run check
+          npm run build
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.101
+
+      - name: Restore NuGet packages
+        run: dotnet restore Kern.sln
+
+      - name: Build solution (warnings as errors)
+        run: dotnet build Kern.sln --no-restore -warnaserror
+
+      - name: Verify C# formatting
+        run: dotnet format Kern.sln --no-restore --verify-no-changes
+
+      - name: Run test suite
+        run: dotnet test --solution Kern.sln --no-build
+
+      - name: Pack Kern.Cli (dry-run, no publish)
+        run: dotnet pack src/Kern.Cli/Kern.Cli.csproj -c Debug --no-build -o ./artifacts

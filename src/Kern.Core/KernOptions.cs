@@ -1,0 +1,40 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Spectre.Console;
+
+namespace Kern.Core;
+
+public sealed class KernOptions
+{
+    public string AppName { get; set; } = "Kern";
+
+    public string? HealthPath { get; set; } = "/up";
+
+    public bool EnableRazorComponents { get; set; } = true;
+
+    public bool EnableStaticAssets { get; set; } = true;
+
+    public Action<WebApplicationBuilder>? ConfigureBuilder { get; set; }
+
+    public Action<IServiceCollection>? ConfigureServices { get; set; }
+
+    public Action<WebApplication>? ConfigureMiddleware { get; set; }
+
+    public KernRouteOptions Routes { get; } = new();
+
+    public IList<IKernCommand> Commands { get; } = [];
+
+    public TimeProvider? TimeProvider { get; set; }
+
+    public IAnsiConsole? Console { get; set; }
+}
+
+public sealed class KernRouteOptions
+{
+    public Action<IEndpointRouteBuilder>? Web { get; set; }
+
+    public Action<IEndpointRouteBuilder>? Api { get; set; }
+
+    public string ApiPrefix { get; set; } = "/api";
+}

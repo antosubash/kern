@@ -1,0 +1,102 @@
+# Rules for this project
+
+These rules are for people and coding agents. If a rule has to be broken, say so and why in the pull request.
+
+## Project
+
+- **Goal:** Build Kern, an opinionated, batteries-included C# / .NET 11 monolith framework modeled on Laravel Go that pairs ASP.NET Core Minimal APIs, EF Core, Blazor SSR (minimal JS & CSS), Inertia.js, SignalR, and `Microsoft.Extensions.AI` with explicit wiring, zero-boilerplate defaults, and compile-time safety.
+- **Out of scope:** Custom HTTP server (always use ASP.NET Core/Kestrel), MVC Controllers or legacy Razor Pages scaffolding, custom template engine (use Blazor SSR), custom ORM (always use EF Core), microservices/service-mesh orchestration, and multi-database support before the primary database is complete.
+- **Rule for new requests:** Everything runs locally on one machine with no external paid services required by default (local PostgreSQL for database; in-memory/test fakes for unit and HTTP tests).
+- **Language and version:** C# 15 / .NET 11 (`net11.0`, SDK `11.0.x`), plus TypeScript / Node.js 22 for the Inertia + Vite frontend.
+- **Database:** PostgreSQL (via EF Core + `Npgsql.EntityFrameworkCore.PostgreSQL`) until the maintainer decides to add a second database.
+- **Commands to install, lint, check types, test and run:**
+  - Install: `dotnet restore` (and `npm ci` inside `samples/Kern.Playground`)
+  - Format / lint: `dotnet format --verify-no-changes` and `dotnet build -warnaserror`
+  - Check types: `dotnet build --no-restore` (and `npm run types:check` in `samples/Kern.Playground`)
+  - Test: `dotnet test --no-build`
+  - Run: `dotnet run --project samples/Kern.Playground` (or `kern dev`)
+
+## Scope
+
+1. Build only what the goal covers. If a request is out of scope, stop and ask.
+2. Finish one feature before starting the next. A feature is finished when a small sample app uses it, not when its code is merged.
+3. Add a setting only when two real uses need different values. Give it a safe default.
+4. Support one database until the maintainer decides to add a second. From then on, run every database test on both.
+
+## Own code or a package
+
+5. Own only the core: app, wiring, scope and routing. For the rest, look in this order: standard library, a package already installed, a new package, own code.
+6. Add a package only if it is widely used, released in the last 12 months and has a suitable license. Record the reason in `docs/decisions.md`.
+7. Choose the data layer before building login, search or validation on it.
+8. Use a package's own API. Don't wrap it only to rename it.
+
+## Design
+
+9. Keep no global state. Each request, job and test gets its own scope.
+10. Keep all wiring in one file. Report every startup problem at once, before the first request.
+11. Refuse or warn about anything that isn't understood: settings, options, input fields and names. Never ignore it silently.
+12. When the same kind of problem appears a second time, fix it in the core and add a check that covers every place.
+13. Put a guarantee in the layer that can enforce it. For example, let the database refuse writes instead of searching the SQL for them.
+14. When a change handles a secret or private field, check every way out: responses, logs, traces, error pages, queues, live connections and admin screens.
+15. When a login ends, end everything that was opened with it.
+16. Before the second package that draws pages, settle theme, languages, time zones, phone layout, expired logins and conflict messages. Reuse them everywhere.
+17. Follow the language's naming conventions. Name files and tests after their subject, never after a phase, round or ticket.
+
+## Tests
+
+18. Every bug fix has a test that fails without the fix.
+19. Every subsystem has a fake for tests. All its drivers pass one shared set of tests.
+20. Test bad input as well as good input: blank, wrong type, too long, too large.
+21. Give each test process its own database, so that tests can run in parallel.
+22. Test the examples and steps in the guides by running them.
+23. Measure the speed of a plain request from the first week, against raw ASP.NET Core Minimal APIs. Profile before optimizing.
+24. Before calling a queue finished, test it with a large backlog, killed workers and a database restart.
+
+## Pull requests and reviews
+
+25. Make each pull request about one thing and small enough to read in one sitting. Agree on a written plan before a feature that needs several.
+26. Review every pull request once in full, for bugs, maintainability and reuse. Post the result on the pull request.
+27. Only Important findings block a merge: wrong results, lost data, weaker security, an undocumented breaking change, or a broken rule from this file.
+28. Fix every Important finding and every other case of the same bug. Review at most three rounds, and in rounds two and three only what changed.
+29. If two rounds find the same kind of hole, stop patching. Change the design or drop the feature.
+30. Merge only when the review is clean and all checks pass. The maintainer approves each merge.
+31. Never describe an unfixed security hole in a public place. Tell the maintainer privately.
+
+## Working in parallel
+
+32. Write the shared interfaces and standards before splitting the work.
+33. Give each agent its own files. Name one owner for every shared file.
+34. Put each changelog entry in its own file, and join them at release.
+35. Use a small model for searches and mechanical edits, a medium one by default, and the strongest for design, security, concurrency and stored data.
+36. Record decisions and rejected ideas in `docs/decisions.md`, with the reason. Read it before proposing a change.
+
+## Releases
+
+37. Publish only when the maintainer says so.
+38. Raise only the last number of the version unless the maintainer names another. Don't write a coming version number in the guides.
+39. Run every release step except publishing in the normal checks.
+40. Before a release, upgrade a real app that has data, and write down the steps.
+41. After a release, build sample apps from the published packages and guides only. Report problems in one list, then group the fixes by the files they touch.
+
+## Language rules (C# / .NET 11 & JS / TypeScript)
+
+- **Hard 600-line file cap:** Every non-generated source file (`.cs`, `.razor`, `.ts`, `.tsx`, `.js`, `.jsx`, `.css`) must be **≤ 600 lines**, enforced automatically at build time (`Directory.Build.targets`) and via `scripts/check-file-lines.sh`.
+- **C# Formatter:** `dotnet format` with strict rules defined in `.editorconfig` (checked via `dotnet format --verify-no-changes`).
+- **C# Linter & Analyzers:** `EnableNETAnalyzers=true`, `AnalysisLevel=latest-all`, `EnforceCodeStyleInBuild=true`, `TreatWarningsAsErrors=true`, and `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`BannedSymbols.txt`) via `Directory.Build.props`.
+- **C# Type checker:** `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`; no `#pragma warning disable` without an inline reason.
+- **JS / TypeScript Type checker (`tsconfig.json`):** `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnusedLocals`, `noUnusedParameters`, `noPropertyAccessFromIndexSignature`, `verbatimModuleSyntax`, and `erasableSyntaxOnly` (checked via `npm run types:check`).
+- **JS / TypeScript Linter & Formatter (`biome.json`):** `@biomejs/biome` with `recommended: true` plus strict correctness, suspicious, complexity, style, security, and a11y rules set to `error` (`noExplicitAny`, `noNonNullAssertion`, `noConsole`, `noUnusedImports`, `noUnusedVariables`, `noVar`, `useConst`, etc.), enforced via `npm run check` (`--error-on-warnings`).
+- **Error handling:**
+  - Use typed results (`IResult`, `ValidationProblemDetails`) for expected HTTP/domain errors; never use exceptions for normal control flow.
+  - Collect and report all startup/wiring validation errors together before the server starts (Rule 10).
+  - Never ignore unknown configuration keys, options, or unmapped JSON input fields silently (Rule 11).
+- **Async code:**
+  - Use `async`/`await` end-to-end and propagate `CancellationToken` through every I/O method.
+  - Never block on async work.
+- **Banned functions & patterns (enforced via `BannedSymbols.txt` & analyzers):**
+  - `Task.Result`, `Task.Wait()`, `TaskAwaiter.GetResult()` (sync-over-async)
+  - `async void` methods
+  - `DateTime.Now` and `DateTime.UtcNow` in framework code (inject `TimeProvider` so tests control the clock)
+  - Direct `new HttpClient()` instantiation (use `IHttpClientFactory`)
+  - Mutable static/global state (Rule 9)
+  - Unbounded runtime reflection scanning (`Assembly.GetTypes()`) where explicit wiring or Source Generators apply

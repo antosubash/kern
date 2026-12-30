@@ -17,6 +17,7 @@ public static class KernDiagnostics
     public const string AuthName = "Kern.Auth";
     public const string CacheName = "Kern.Cache";
     public const string RateLimitingName = "Kern.RateLimiting";
+    public const string MailName = "Kern.Mail";
 
     public const string Version = "1.0.0";
 
@@ -29,6 +30,7 @@ public static class KernDiagnostics
         AuthName,
         CacheName,
         RateLimitingName,
+        MailName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -40,6 +42,7 @@ public static class KernDiagnostics
         AuthName,
         CacheName,
         RateLimitingName,
+        MailName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -56,6 +59,8 @@ public static class KernDiagnostics
 
     public static ActivitySource RateLimitingSource { get; } = new(RateLimitingName, Version);
 
+    public static ActivitySource MailSource { get; } = new(MailName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -69,6 +74,8 @@ public static class KernDiagnostics
     public static Meter CacheMeter { get; } = new(CacheName, Version);
 
     public static Meter RateLimitingMeter { get; } = new(RateLimitingName, Version);
+
+    public static Meter MailMeter { get; } = new(MailName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -124,6 +131,16 @@ public static class KernDiagnostics
         "kern.ratelimit.decisions",
         unit: "{decision}",
         description: "Number of distributed rate limit permit decisions.");
+
+    public static Counter<long> MailSent { get; } = MailMeter.CreateCounter<long>(
+        "kern.mail.sent",
+        unit: "{message}",
+        description: "Number of transactional email delivery attempts.");
+
+    public static Histogram<double> MailDurationMs { get; } = MailMeter.CreateHistogram<double>(
+        "kern.mail.duration",
+        unit: "ms",
+        description: "Duration of transactional email transport delivery in milliseconds.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

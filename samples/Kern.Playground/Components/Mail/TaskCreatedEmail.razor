@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<body style="font-family: system-ui, -apple-system, sans-serif; color: #1f2937; line-height: 1.5;">
+    <h1 style="font-size: 1.25rem; margin-bottom: 0.5rem;">New Task Created</h1>
+    <p>Task <strong>#@TaskId</strong> has been added to Kern Playground:</p>
+    <p style="font-size: 1.05rem;"><strong>@TaskTitle</strong></p>
+    @if (!string.IsNullOrWhiteSpace(Notes))
+    {
+        <p>@Notes</p>
+    }
+    <p style="font-size: 0.875rem; color: #6b7280;">Sent via Kern.Mail with Blazor SSR rendering.</p>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public int TaskId { get; set; }
+
+    [Parameter]
+    public string TaskTitle { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Notes { get; set; }
+}

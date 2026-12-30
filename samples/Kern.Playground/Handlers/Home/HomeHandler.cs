@@ -1,4 +1,5 @@
 using Kern.Inertia;
+using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Microsoft.AspNetCore.Http;
 
@@ -6,9 +7,11 @@ namespace Kern.Playground.Handlers.Home;
 
 public static class HomeHandler
 {
-    public static IResult Show(PlaygroundTaskStore store)
+    public static async Task<IResult> Show(ITaskRepository repository, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(repository);
+
+        int taskCount = await repository.CountAsync(cancellationToken);
 
         RouteHighlight[] highlights =
         [
@@ -20,6 +23,13 @@ public static class HomeHandler
             new RouteHighlight("GET /up", "Health Check", "Built-in ASP.NET Core health check endpoint."),
         ];
 
+        HomeLinks links = new(
+            Tasks: "/tasks",
+            Ssr: "/ssr",
+            ApiPing: "/api/ping",
+            ApiTasks: "/api/tasks",
+            Health: "/up");
+
         return Kern.Inertia.Inertia.Render(
             "Home",
             new InertiaProps
@@ -27,17 +37,8 @@ public static class HomeHandler
                 ["appName"] = "Kern Playground",
                 ["description"] = "A reference .NET 11 monolith combining single-file wiring, Inertia v3 + React 19, and zero-JS Blazor SSR.",
                 ["highlights"] = highlights,
-                ["taskCount"] = store.Count,
-                ["links"] = new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["tasks"] = "/tasks",
-                    ["ssr"] = "/ssr",
-                    ["apiPing"] = "/api/ping",
-                    ["apiTasks"] = "/api/tasks",
-                    ["health"] = "/up",
-                },
+                ["taskCount"] = taskCount,
+                ["links"] = links,
             });
     }
-
-    private sealed record RouteHighlight(string Pattern, string Label, string Summary);
 }

@@ -10,6 +10,24 @@ jobs:
     name: Build, lint, test, and pack
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: kern
+          POSTGRES_PASSWORD: kern
+          POSTGRES_DB: kern
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kern"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      KERN_TEST_POSTGRES_URL: Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

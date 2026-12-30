@@ -1,0 +1,29 @@
+using Kern.Inertia;
+
+namespace Kern.Playground.Models;
+
+[KernProps]
+public sealed record RouteHighlight(string Pattern, string Label, string Summary);
+
+[KernProps]
+public sealed record HomeLinks(string Tasks, string Ssr, string ApiPing, string ApiTasks, string Health);
+
+[KernProps]
+public sealed record HomePageProps(
+    string AppName,
+    string Description,
+    IReadOnlyList<RouteHighlight> Highlights,
+    int TaskCount,
+    HomeLinks Links);
+
+[KernProps]
+public sealed record TaskStats(int Total, int Completed, int Pending);
+
+[KernProps]
+public sealed record TasksPageProps(
+    string AppName,
+    int TaskCount,
+    IReadOnlyList<TaskItem> Tasks,
+    TaskStats? Stats,
+    IReadOnlyList<string>? Tips,
+    string? Summary);

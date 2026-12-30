@@ -1,0 +1,14 @@
+namespace Kern.Playground.Data;
+
+public sealed class TaskEntity
+{
+    public int Id { get; set; }
+
+    public string Title { get; set; } = string.Empty;
+
+    public string Notes { get; set; } = string.Empty;
+
+    public bool Done { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}

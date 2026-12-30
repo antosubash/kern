@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using Kern.Inertia;
 
 namespace Kern.Playground.Models;
 
+[KernProps]
 public sealed record TaskItem(int Id, string Title, string Notes, bool Done, DateTimeOffset CreatedAt);
 
 public sealed class CreateTaskRequest

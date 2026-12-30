@@ -1,25 +1,7 @@
 import { Head, Link, usePage } from "@inertiajs/react";
+import type { HomePageProps as GeneratedHomePageProps } from "../types/kern.generated";
 
-interface RouteHighlight {
-  pattern: string;
-  label: string;
-  summary: string;
-}
-
-interface HomeLinks {
-  tasks: string;
-  ssr: string;
-  apiPing: string;
-  apiTasks: string;
-  health: string;
-}
-
-interface HomePageProps {
-  appName: string;
-  description: string;
-  highlights: RouteHighlight[];
-  taskCount: number;
-  links: HomeLinks;
+interface HomePageProps extends GeneratedHomePageProps {
   [key: string]: unknown;
 }
 

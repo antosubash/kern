@@ -14,7 +14,7 @@ pg_dump --format=custom --no-owner --no-privileges \
 
 Keep the existing database volume and **preserve `kern_data_protection_keys`**. Active authentication cookies and antiforgery tokens are protected by the XML keys stored in `kern_data_protection_keys`; dropping or rotating away those keys during a deploy signs out active users and breaks rolling deploys where old and new web nodes serve traffic side by side.
 
-> **Do not truncate or recreate Kern subsystem tables** (`kern_auth_sessions`, `kern_data_protection_keys`, `kern_jobs`, `kern_failed_jobs`, `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`) during an upgrade.
+> **Do not truncate or recreate Kern subsystem tables** (`kern_auth_sessions`, `kern_data_protection_keys`, `kern_api_tokens`, `kern_auth_tokens`, `kern_jobs`, `kern_failed_jobs`, `kern_schedules`, `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`) during an upgrade.
 
 ## 2. Additive EF Core migrations and subsystem schemas
 
@@ -28,24 +28,34 @@ kern db:status
 
 Keep application migrations strictly additive during rolling upgrades (add nullable columns or columns with defaults, add new tables/indexes concurrently where appropriate, and defer destructive drops or renames to a follow-up deploy after all old nodes have stopped).
 
-Kern's built-in subsystem schemas are created and verified idempotently at startup using a lock-free `to_regclass(...)` fast-path before falling back to a transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock`). Once tables and indexes exist, starting upgraded nodes does **not** take DDL `ShareLock` locks against live DML traffic on older nodes:
+Kern's built-in subsystem schemas are created and verified idempotently at startup using a lock-free `to_regclass(...)` fast-path before falling back to a transaction-scoped PostgreSQL advisory lock (`pg_advisory_xact_lock`). Once all expected tables and indexes exist, starting upgraded nodes does **not** take DDL `ShareLock` locks against live DML traffic on older nodes. When a new release adds new tables to an existing subsystem (for example, `kern_api_tokens` and `kern_auth_tokens` under `Kern.Auth`), the upgraded node acquires only that subsystem's advisory lock and executes `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`, preserving all existing rows while older nodes keep serving traffic.
 
 | Subsystem | PostgreSQL tables | Advisory lock ID |
 | --- | --- | --- |
 | Queues (`Kern.Jobs`) | `kern_jobs`, `kern_failed_jobs` | `739182645` |
 | Workflows (`Kern.Jobs.Workflows`) | `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens` | `739182646` |
 | AI agent sessions (`Kern.AI`) | `kern_agent_sessions` | `739182647` |
-| Auth & Data Protection (`Kern.Auth`) | `kern_auth_sessions`, `kern_data_protection_keys` | `739182648` |
+| Auth & Data Protection (`Kern.Auth`) | `kern_auth_sessions`, `kern_data_protection_keys`, `kern_api_tokens`, `kern_auth_tokens` | `739182648` |
 | Cache (`Kern.Cache`) | `kern_cache_entries` | `739182649` |
 | Rate limiting (`Kern.RateLimiting`) | `kern_rate_limits` | `739182650` |
+| Schedules (`Kern.Jobs.Scheduling`) | `kern_schedules` | `739182651` |
+
+The remaining packages own **no** PostgreSQL tables:
+
+- `Kern.Data` runs your application's EF Core `DbContext` migrations.
+- `Kern.Realtime` uses PostgreSQL `LISTEN`/`NOTIFY` pub/sub channels without persistent tables.
+- `Kern.Mail` dispatches transactional email through `Kern.Jobs` (`kern_jobs` / `kern_failed_jobs`).
+- `Kern.Storage` stores objects in S3-compatible storage, local disk, or memory.
+- `Kern.Admin` is a read-only Blazor SSR operational dashboard backed by the existing subsystem stores.
+- `Kern.Observability`, `Kern.Redis`, `Kern.Verify`, `Kern.Core`, `Kern.Inertia`, `Kern.Generators`, and `Kern.Cli` own no PostgreSQL tables.
 
 ## 3. Graceful worker draining
 
-Queue and workflow workers claim work with `FOR UPDATE SKIP LOCKED` and fence updates with `lease_token`, so you can roll workers independently of web nodes:
+Queue, workflow, and schedule workers claim work with `FOR UPDATE SKIP LOCKED` and fence updates with `lease_token`, so you can roll workers independently of web nodes:
 
 1. Send `SIGTERM` to each old worker instance (`kern queue:work`) and wait for its graceful shutdown window so in-flight jobs and workflow steps finish and acknowledge cleanly.
 2. If a worker is terminated abruptly after the grace period, its lease expires on the authoritative PostgreSQL clock and another node reaps and re-processes the job or replays the workflow from the last committed step in `kern_workflow_steps`.
-3. Start the upgraded worker instances and confirm they begin draining queues without deadlocks or schema errors.
+3. Start the upgraded worker instances and confirm they begin draining queues and evaluating recurring schedules without deadlocks or schema errors.
 
 ## 4. Rolling web node upgrade
 
@@ -57,11 +67,14 @@ Upgrade your application code, tooling, and frontend assets, then roll web nodes
    dotnet add package Kern.Core --version <version>
    ```
 
-   Repeat for each installed subsystem package (`Kern.Data`, `Kern.Jobs`, `Kern.Realtime`, `Kern.Auth`, `Kern.AI`, `Kern.Observability`, `Kern.Cache`, `Kern.RateLimiting`, `Kern.Inertia`, `Kern.Generators`).
+   Repeat for each installed package:
+
+   - **Core & web:** `Kern.Core`, `Kern.Data`, `Kern.Jobs`, `Kern.Realtime`, `Kern.Auth`, `Kern.AI`, `Kern.Observability`, `Kern.Cache`, `Kern.RateLimiting`, `Kern.Inertia`, `Kern.Generators`
+   - **Optional packages:** `Kern.Mail`, `Kern.Storage`, `Kern.Redis`, `Kern.Admin`, `Kern.Verify`
 
    If you previously wired `Kern.AI` manually with `AddKernAI` / `AddKernAICommands`, you can switch to `KernAIPackage` under `options.Packages.Add(...)` so every subsystem uses the same `IKernPackage` registration and deferred startup validation model.
 
-2. **Update the `kern` CLI tool:**
+2. **Update the `kern` CLI tool (`Kern.Cli`):**
 
    ```bash
    dotnet tool update --global Kern.Cli --version <version>
@@ -85,7 +98,7 @@ Upgrade your application code, tooling, and frontend assets, then roll web nodes
    npm run build
    ```
 
-5. **Roll web nodes sequentially.** Because all nodes share `kern_auth_sessions`, `kern_data_protection_keys`, `kern_cache_entries`, `kern_rate_limits`, and `LISTEN`/`NOTIFY` realtime broadcasts through PostgreSQL, users require no sticky sessions and remain signed in as instances swap over. Wait for each new node to pass `GET /up` before draining the next old node.
+5. **Roll web nodes sequentially (side-by-side overlap).** Because all nodes share `kern_auth_sessions`, `kern_data_protection_keys`, `kern_jobs`, `kern_workflow_runs`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`, and `LISTEN`/`NOTIFY` realtime broadcasts through PostgreSQL, users require no sticky sessions and remain signed in while old and new nodes overlap. Wait for each new node to pass `GET /up` before draining the next old node.
 
 ## 5. Post-upgrade verification checklist
 
@@ -95,12 +108,22 @@ After all web and worker nodes are running the new build, verify health and ever
 - [ ] `kern info` reports the expected SDK, project path, and installed `kern` CLI details.
 - [ ] `kern route:list` shows all expected HTTP endpoints without missing or duplicate routes.
 - [ ] `kern db:status` reports all EF Core migrations as `Applied` and zero `Pending`.
+- [ ] `kern schedule:list` (when recurring schedules are registered) confirms schedules persisted in `kern_schedules`.
+- [ ] `kern auth:tokens` (when API tokens are enabled) confirms `kern_api_tokens` is readable and active tokens resolve.
+- [ ] `kern ai:sessions` (when `Kern.AI` is installed) confirms persisted sessions in `kern_agent_sessions` are intact.
+- [ ] `kern mail:info` (when `Kern.Mail` is installed) confirms the configured sender and transport.
+- [ ] `kern storage:info` (when `Kern.Storage` is installed) confirms the active storage backend and limits.
 - [ ] `kern telemetry:info` (when `Kern.Observability` is installed) confirms registered sources, meters, and redaction settings.
 - [ ] `kern cache:stats` (when `Kern.Cache` is installed) confirms connectivity to `kern_cache_entries` and expected entry counts.
 - [ ] `kern ratelimit:list` (when `Kern.RateLimiting` is installed) confirms active fixed-window buckets are readable from `kern_rate_limits`.
-- [ ] An authenticated session created **before** the upgrade stays valid after the rollout (confirming `kern_data_protection_keys` and `kern_auth_sessions` were preserved).
-- [ ] Any jobs or workflow runs enqueued **before** the upgrade finish cleanly on the upgraded workers.
+- [ ] An authenticated session created **before** the upgrade stays valid on new nodes, and a session created on a new node stays valid on still-running old nodes during rollout (confirming `kern_data_protection_keys` and `kern_auth_sessions` remain compatible).
+- [ ] Jobs enqueued **before** the upgrade drain cleanly on upgraded workers (and jobs enqueued by new nodes remain claimable by old workers during rollout).
 
 ## Rehearsing upgrades before release
 
-Per Rule 40, test upgrades against an isolated copy of real data before rolling out to production. Kern's own test suite includes `UpgradeCompatibilityTests.ExistingPostgresData_SurvivesRepeatedMigrationsAndStoreReinitialization`, which seeds EF Core task rows, queue jobs, workflow runs, Data Protection XML keys, auth sessions, cache entries, and rate-limit buckets, then re-runs migrations and reinitializes every PostgreSQL store to assert all persisted data survives intact.
+Per Rule 40, rehearse upgrades against an isolated copy of production-shaped data before deploying:
+
+1. **Automated compatibility tests:** Kern's test suite verifies data durability and rolling-deploy invariants in:
+   - `UpgradeCompatibilityTests.ExistingPostgresData_SurvivesRepeatedMigrationsAndStoreReinitialization` — seeds EF Core task rows, queue jobs, workflow runs, recurring schedules, AI agent sessions, Data Protection XML keys, auth sessions, API tokens, auth verification/reset tokens, cache entries, and rate-limit buckets, then re-runs migrations and reinitializes every PostgreSQL store.
+   - `UpgradeRollingDeployTests` — verifies two independent `WebApplication` hosts sharing one PostgreSQL database keep auth cookies valid and drain jobs bidirectionally, verifies additive DDL upgrades from legacy `kern_auth_sessions` / `kern_data_protection_keys` schemas preserve rows while creating `kern_api_tokens` and `kern_auth_tokens`, and verifies the lock-free `to_regclass(...)` fast-path completes immediately while uncommitted DML holds row locks across all primary tables.
+2. **Side-by-side release rehearsal:** Restore the previously published `Kern.*` release into an isolated package cache (`dotnet restore --packages <isolated-dir>`) so local pack caches cannot mask the published binaries, seed live data on a temporary database, then start a second app built against the target release `<version>` alongside the old process. Verify bidirectional cookie auth, bidirectional job draining, intact workflow/AI/cache/rate-limit state, and additive creation of any newly introduced tables before dropping the temporary database and rehearsal directory.

@@ -19,6 +19,7 @@
 | --- | --- |
 | `src/Kern.Core/` | `KernApp`, `KernOptions`, `KernRouteOptions`, `KernStartupValidator`, `KernStartupException`, `KernRouteInspector`, `IKernCommand`, and built-in commands (`serve`, `list`, `route:list`). |
 | `src/Kern.Data/` | PostgreSQL EF Core 11 integration (`AddKernPostgres<TContext>`, `KernPostgresOptions`, `KernPostgresValidator`, `"postgres"` health check), migration commands (`db:migrate`, `db:status`), and `KernPostgresTestDatabase`. |
+| `src/Kern.Jobs/` | Multi-node durable background queues (`AddKernJobs`, `IKernQueue`, `KernQueueWorker`, `PostgresQueueDriver`, `InMemoryQueueDriver`), node-local `KernTick`, and queue CLI commands (`queue:work`, `queue:status`, `queue:failed`, `queue:retry`). |
 | `src/Kern.Inertia/` | Inertia v3 protocol (`Inertia`, `InertiaProp`, `InertiaProps`, `KernInertiaMiddleware`, `KernInertiaOptions`, `KernInertiaExtensions`, `KernPropsAttribute`) and Vite integration (`KernVite`, `KernViteOptions`). |
 | `src/Kern.Generators/` | Roslyn `IIncrementalGenerator` (`netstandard2.0`) emitting strict TypeScript interfaces and `KERN001` diagnostics from `[KernProps]` types. |
 | `src/Kern.Cli/` | The `kern` `dotnet tool` (`kern new`, `kern dev`, `kern info`, and passthrough runner) powered by `Spectre.Console.Cli`. |
@@ -62,6 +63,7 @@ npm run build
 - [Getting Started](docs/kern/getting-started.md) — SDK setup, `kern new`, project structure, `Bootstrap/AppOptions.cs`, and running locally.
 - [Routing & Blazor SSR](docs/kern/routing-and-ssr.md) — `KernOptions`, `KernApp`, startup validation, health checks, strict JSON validation, route inspection, custom commands, and `RazorComponentResult<TComponent>`.
 - [PostgreSQL Data Layer](docs/kern/data.md) — `AddKernPostgres<TContext>`, `KernPostgresOptions`, fail-fast secret-safe validation, `"postgres"` health check, `db:migrate` / `db:status`, and `KernPostgresTestDatabase`.
+- [Durable Background Queues & Ticks](docs/kern/queues.md) — Multi-node `FOR UPDATE SKIP LOCKED` queue architecture, `lease_token` fencing, `AddKernJobs`, `IKernQueue`, `KernQueueWorker`, `KernTick`, queue CLI commands, and resilience testing.
 - [Inertia v3 & Vite](docs/kern/inertia.md) — Middleware, `Inertia.Render`, composable `InertiaProp`, dotted-key shared prop merging, protocol details, and `KernVite`.
 - [TypeScript Props Generator](docs/kern/generators.md) — `[KernProps]`, type-mapping table, `KERN001` strict error diagnostic, and `KernGeneratedTypeScriptProps`.
 - [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, command passthrough, strict parsing, and `Spectre.Console` design.

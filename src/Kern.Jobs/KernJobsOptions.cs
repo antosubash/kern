@@ -1,0 +1,53 @@
+using Kern.Jobs.Ticks;
+
+namespace Kern.Jobs;
+
+public sealed class KernJobsOptions
+{
+    public string DefaultQueue { get; set; } = "default";
+
+    public string WorkerId { get; set; } = $"{Environment.MachineName}-{Guid.NewGuid():N}";
+
+    public int MaxConcurrency { get; set; } = 4;
+
+    public int BatchSize { get; set; } = 8;
+
+    public TimeSpan Lease { get; set; } = TimeSpan.FromSeconds(60);
+
+    public TimeSpan Heartbeat { get; set; } = TimeSpan.FromSeconds(15);
+
+    public TimeSpan ReapInterval { get; set; } = TimeSpan.FromSeconds(15);
+
+    public TimeSpan IdlePollMin { get; set; } = TimeSpan.FromMilliseconds(100);
+
+    public TimeSpan IdlePollMax { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// When set, registers the durable multi-node PostgreSQL driver; when null, registers the in-memory driver for tests and zero-config local dev.
+    /// </summary>
+    public string? PostgresConnectionString { get; set; }
+
+    /// <summary>
+    /// Uses the injected <see cref="TimeProvider"/> instead of PostgreSQL <c>now()</c>. Intended strictly for deterministic tests.
+    /// </summary>
+    public bool UseClientClock { get; set; }
+
+    public IList<KernJobRegistration> Jobs { get; } = [];
+
+    public IList<KernTick> Ticks { get; } = [];
+
+    public KernJobsOptions RegisterJob<TJob, THandler>(
+        string? name = null,
+        Action<KernJobOptions>? configure = null)
+        where TJob : IKernJob
+        where THandler : class, IKernJobHandler<TJob>
+    {
+        KernJobOptions jobOptions = new() { Queue = DefaultQueue };
+        configure?.Invoke(jobOptions);
+#pragma warning disable CA1308 // Job names are constrained to lowercase by KernJobsValidator.
+        string resolvedName = name ?? (typeof(TJob).FullName ?? typeof(TJob).Name).ToLowerInvariant();
+#pragma warning restore CA1308
+        Jobs.Add(new KernJobRegistration(resolvedName, typeof(TJob), typeof(THandler), jobOptions));
+        return this;
+    }
+}

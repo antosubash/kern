@@ -67,6 +67,14 @@ All packages are widely used, actively released within the last 12 months, and p
 - **PostgreSQL coordination baseline:** Durable queues and workflows coordinate through PostgreSQL using atomic `FOR UPDATE SKIP LOCKED` batch claims, per-claim `lease_token` fencing (so stale workers cannot heartbeat/ack/fail reclaimed jobs), authoritative database clocks in production (with `TimeProvider` overrides in tests), partial claim indexes (`WHERE reserved_until IS NULL`) with immediate delete on completion, HOT/autovacuum tuning (`fillfactor = 80`, aggressive vacuum/analyze scale factors), and one claimer loop per worker process feeding a bounded `Channel<T>`.
 - **Pluggable drivers & test fakes:** Cross-node subsystems sit behind driver interfaces (`IQueueDriver`, `IWorkflowStore`, etc.) so external backplanes (Redis, NATS, SQS, SignalR backplane) can drop in without changing application code. In-memory implementations exist strictly for unit tests and zero-config local development.
 
+### 9. Phase 3: Lean `Kern.Jobs` over third-party queue/workflow engines (Rules 5, 6 & 36)
+- **Decision:** Implement `src/Kern.Jobs` directly on `Kern.Core`, `Kern.Data`, `Npgsql`, `System.Threading.Channels`, `PeriodicTimer`, `TimeProvider`, and `System.Text.Json` with zero new external NuGet packages.
+- **Rejected packages:**
+  - *`Hangfire.Core` / `Hangfire.PostgreSql`:* LGPL-3.0 license, static `JobStorage.Current` global state (violates Rule 9), reflection-based expression serialization, and no replay-journaled multi-day workflows with typed external tokens.
+  - *`Temporalio`:* Requires a separate Temporal server cluster (violates the single-machine local dev requirement and Laravel Go's unified queue-worker model).
+  - *`WolverineFx`:* Full messaging/CQRS host competing with Kern's explicit `Bootstrap/AppOptions.cs` + Minimal APIs; lacks Laravel Go's replay-journaled workflow model.
+  - *`TickerQ`:* Cron/time scheduler rather than a unified durable queue + replay-journaled workflow engine; .NET 11 `PeriodicTimer` already covers repeating node-local ticks.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

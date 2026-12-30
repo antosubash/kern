@@ -19,6 +19,7 @@
     <Project Path="src/Kern.Realtime/Kern.Realtime.csproj" />
     <Project Path="src/Kern.Redis/Kern.Redis.csproj" />
     <Project Path="src/Kern.Storage/Kern.Storage.csproj" />
+    <Project Path="src/Kern.Testing/Kern.Testing.csproj" />
     <Project Path="src/Kern.Verify/Kern.Verify.csproj" />
   </Folder>
   <Folder Name="/tests/">

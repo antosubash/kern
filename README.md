@@ -32,6 +32,7 @@
 | `src/Kern.Admin/` | Fail-closed zero-JS Blazor SSR operational dashboard (`KernAdminPackage`, `KernAdminOptions`, `KernAdminValidator`, `KernAdminRedactor`, `KernAdminSnapshotService`, `/vendor/kern-admin/` assets) built on shared Rule 16 UI primitives (`Kern.Core.UI`, `/vendor/kern-ui/`). |
 | `src/Kern.Inertia/` | Inertia v3 protocol (`Inertia`, `InertiaProp`, `InertiaProps`, `KernInertiaMiddleware`, `KernInertiaOptions`, `KernInertiaExtensions`, `KernPropsAttribute`) and Vite integration (`KernVite`, `KernViteOptions`). |
 | `src/Kern.Generators/` | Roslyn `IIncrementalGenerator` (`netstandard2.0`) emitting strict TypeScript interfaces and `KERN001` diagnostics from `[KernProps]` types. |
+| `src/Kern.Testing/` | Test-runner-agnostic integration testing helpers (`KernTestApp<TEntryPoint>`, `KernTestAppOptions`, `KernAssertionException`, `FakeTimeProvider`, isolated PostgreSQL via `KernPostgresTestDatabase`, `ActingAsAsync`, `Mail`/`Jobs`/`Storage`/`Realtime` assertions, and Inertia response assertions). |
 | `src/Kern.Verify/` | Deterministic verification framework (`KernVerifyPackage`, `IKernVerifier`, built-in framework verifiers, fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks) plus `verify`. |
 | `src/Kern.Cli/` | The `kern` `dotnet tool` (`kern new`, `kern dev`, `kern info`, `kern verify`, and passthrough runner) powered by `Spectre.Console.Cli`. |
 | `samples/Kern.Playground/` | Reference monolith exercising Kern conventions and frontend tooling. |
@@ -88,6 +89,7 @@ npm run build
 - [Inertia v3 & Vite](docs/kern/inertia.md) — Middleware, `Inertia.Render`, composable `InertiaProp`, dotted-key shared prop merging, protocol details, and `KernVite`.
 - [TypeScript Props Generator](docs/kern/generators.md) — `[KernProps]`, type-mapping table, `KERN001` strict error diagnostic, and `KernGeneratedTypeScriptProps`.
 - [Packages & Extensibility](docs/kern/packages.md) — `IKernPackage`, `KernPackageRegistrar`, `Builder<T>()` cross-package extensibility, first-party subsystem packages, vendor assets, and package testing.
+- [Testing Helpers (`Kern.Testing`)](docs/kern/testing.md) — `KernTestApp<TEntryPoint>`, isolated PostgreSQL databases, `FakeTimeProvider`, provider-agnostic `ActingAsAsync`, fake assertions (`Mail`, `Jobs`, `Storage`, `Realtime`), and Inertia response assertions.
 - [Verification Framework](docs/kern/verification.md) — `KernVerifyPackage`, built-in framework verifiers, fail-closed auth & role matrix, declarative `*.verify.json` specs, headless Playwright UI verification, and `kern verify`.
 - [Shared UI Conventions (Rule 16)](docs/kern/ui-conventions.md) — Shared light/dark CSS tokens (`/vendor/kern-ui/kern-ui.css`), breakpoints, touch targets, `KernUiContext` culture & time zones, expired logins, and `KernConflictProblem` `409` responses.
 - [Operational Dashboard (`Kern.Admin`)](docs/kern/admin.md) — Fail-closed zero-JS Blazor SSR ops dashboard, redacted JSON snapshot, CSRF-protected safe actions, Rule 14 redaction, and asset overrides.

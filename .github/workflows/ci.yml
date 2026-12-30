@@ -56,16 +56,16 @@ jobs:
           dotnet-version: 11.0.101
 
       - name: Restore NuGet packages
-        run: dotnet restore Kern.sln
+        run: dotnet restore Kern.slnx
 
       - name: Build solution (warnings as errors)
-        run: dotnet build Kern.sln --no-restore -warnaserror
+        run: dotnet build Kern.slnx --no-restore -warnaserror
 
       - name: Verify C# formatting
-        run: dotnet format Kern.sln --no-restore --verify-no-changes
+        run: dotnet format Kern.slnx --no-restore --verify-no-changes
 
       - name: Run test suite
-        run: dotnet test --solution Kern.sln --no-build
+        run: dotnet test --solution Kern.slnx --no-build
 
       - name: Pack Kern.Cli (dry-run, no publish)
         run: dotnet pack src/Kern.Cli/Kern.Cli.csproj -c Debug --no-build -o ./artifacts

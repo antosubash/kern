@@ -62,7 +62,15 @@ public sealed class SmtpMailTransport : IMailTransport
         {
             if (client.IsConnected)
             {
-                await client.DisconnectAsync(quit: true, cancellationToken);
+                using CancellationTokenSource disconnectCts = new(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await client.DisconnectAsync(quit: true, disconnectCts.Token);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // Best-effort disconnect when the caller already cancelled the send.
+                }
             }
         }
 

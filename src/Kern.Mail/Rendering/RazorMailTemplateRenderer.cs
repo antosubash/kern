@@ -93,7 +93,8 @@ public static class HtmlToPlainTextConverter
                 ReadOnlySpan<char> tagContent = span[tagStart..tagEnd];
                 ReadOnlySpan<char> tagName = ExtractTagName(tagContent, out bool isClosing);
 
-                if (!isClosing && (tagName.Equals("script", StringComparison.OrdinalIgnoreCase)
+                bool isSelfClosing = tagContent.TrimEnd().EndsWith('/');
+                if (!isClosing && !isSelfClosing && (tagName.Equals("script", StringComparison.OrdinalIgnoreCase)
                     || tagName.Equals("style", StringComparison.OrdinalIgnoreCase)))
                 {
                     i = SkipRawElement(span, tagEnd + 1, tagName);

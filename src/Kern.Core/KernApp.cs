@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 using Kern.Core.Commands;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Spectre.Console;
 
@@ -16,9 +18,100 @@ public static class KernApp
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(options);
 
-        KernStartupValidator.Validate(options);
+        WebApplicationBuilder builder = CreateBuilder(args, options);
+        (KernPackageRegistrationResult registration, List<string> errors) =
+            KernStartupValidator.CollectValidationErrors(options, builder.Configuration, builder.Environment);
 
+        return BuildFromPrepared(builder, registration, errors, options);
+    }
+
+    public static IReadOnlyList<IKernCommand> GetAllCommands(KernOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        IConfiguration configuration = KernPackagePipeline.CreateFallbackConfiguration(options);
+        KernPackageRegistrationResult registration = KernPackagePipeline.Execute(options, configuration, environment: null);
+        return MergeCommands(registration.Registrar, options);
+    }
+
+    public static async Task<int> RunAsync(
+        string[] args,
+        KernOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (ShouldStartServer(args))
+        {
+            string[] hostArgs = args.Length > 0 && string.Equals(args[0], "serve", StringComparison.OrdinalIgnoreCase)
+                ? args[1..]
+                : args;
+
+            await using WebApplication serverApp = Build(hostArgs, options);
+            await HostingAbstractionsHostExtensions.RunAsync(serverApp, cancellationToken);
+            return 0;
+        }
+
+        WebApplicationBuilder builder = CreateBuilder([], options);
+        (KernPackageRegistrationResult registration, List<string> errors) =
+            KernStartupValidator.CollectValidationErrors(options, builder.Configuration, builder.Environment);
+
+        if (errors.Count > 0)
+        {
+            throw new KernStartupException(errors);
+        }
+
+        string commandName = args[0];
+        string[] commandArgs = args[1..];
+        IAnsiConsole console = options.Console ?? AnsiConsole.Console;
+        IReadOnlyList<IKernCommand> allCommands = MergeCommands(registration.Registrar, options);
+
+        IKernCommand? command = allCommands.FirstOrDefault(
+            candidate => string.Equals(candidate.Name, commandName, StringComparison.OrdinalIgnoreCase));
+
+        if (command is null)
+        {
+            WriteUnknownCommandPanel(console, commandName);
+            return 1;
+        }
+
+        await using WebApplication app = BuildFromPrepared(builder, registration, errors, options);
+
+        KernCommandContext context = new(
+            app,
+            commandArgs,
+            console,
+            allCommands,
+            options.TimeProvider ?? TimeProvider.System,
+            options);
+
+        return await command.ExecuteAsync(context, cancellationToken);
+    }
+
+    private static WebApplicationBuilder CreateBuilder(string[] args, KernOptions options)
+    {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+        if (options.Configuration is not null)
+        {
+            builder.Configuration.AddConfiguration(options.Configuration);
+        }
+
+        return builder;
+    }
+
+    private static WebApplication BuildFromPrepared(
+        WebApplicationBuilder builder,
+        KernPackageRegistrationResult registration,
+        List<string> errors,
+        KernOptions options)
+    {
+        if (errors.Count > 0)
+        {
+            throw new KernStartupException(errors);
+        }
+
+        KernPackageRegistrar registrar = registration.Registrar;
 
         TimeProvider timeProvider = options.TimeProvider ?? TimeProvider.System;
         builder.Services.AddSingleton(timeProvider);
@@ -35,14 +128,48 @@ public static class KernApp
             builder.Services.AddRazorComponents();
         }
 
-        options.ConfigureBuilder?.Invoke(builder);
-        options.ConfigureServices?.Invoke(builder.Services);
+        foreach (Action<WebApplicationBuilder> configureBuilder in registrar.BuilderCallbacks)
+        {
+            RunCollectingStartupErrors(() => configureBuilder(builder), errors);
+        }
+
+        if (options.ConfigureBuilder is not null)
+        {
+            RunCollectingStartupErrors(() => options.ConfigureBuilder(builder), errors);
+        }
+
+        foreach (Action<IServiceCollection> configureServices in registrar.ServiceCallbacks)
+        {
+            RunCollectingStartupErrors(() => configureServices(builder.Services), errors);
+        }
+
+        if (options.ConfigureServices is not null)
+        {
+            RunCollectingStartupErrors(() => options.ConfigureServices(builder.Services), errors);
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new KernStartupException(errors);
+        }
+
+        foreach ((Type builderType, object instance) in registrar.RegisteredBuilders)
+        {
+            builder.Services.TryAdd(ServiceDescriptor.Singleton(builderType, instance));
+        }
 
         WebApplication app = builder.Build();
 
         if (options.EnableStaticAssets)
         {
             app.MapStaticAssets();
+        }
+
+        app.UseKernPackageAssets(registrar.RegisteredAssets);
+
+        foreach (Action<WebApplication> configureMiddleware in registrar.MiddlewareCallbacks)
+        {
+            configureMiddleware(app);
         }
 
         options.ConfigureMiddleware?.Invoke(app);
@@ -52,78 +179,69 @@ public static class KernApp
             app.MapHealthChecks(options.HealthPath);
         }
 
+        foreach (Action<IEndpointRouteBuilder> mapBare in registrar.BareRoutes)
+        {
+            mapBare(app);
+        }
+
+        options.Routes.Bare?.Invoke(app);
+
+        foreach (Action<IEndpointRouteBuilder> mapWeb in registrar.WebRoutes)
+        {
+            mapWeb(app);
+        }
+
         options.Routes.Web?.Invoke(app);
 
-        if (options.Routes.Api is not null)
+        if (registrar.ApiRoutes.Count > 0 || options.Routes.Api is not null)
         {
             RouteGroupBuilder apiGroup = app.MapGroup(options.Routes.ApiPrefix);
-            options.Routes.Api(apiGroup);
+            foreach (Action<IEndpointRouteBuilder> mapApi in registrar.ApiRoutes)
+            {
+                mapApi(apiGroup);
+            }
+
+            options.Routes.Api?.Invoke(apiGroup);
         }
 
         return app;
     }
 
-    public static IReadOnlyList<IKernCommand> GetAllCommands(KernOptions options)
+    private static void RunCollectingStartupErrors(Action action, List<string> errors)
     {
-        ArgumentNullException.ThrowIfNull(options);
-
-        List<IKernCommand> commands =
-        [
-            new ServeCommand(),
-            new ListCommand(),
-            new RouteListCommand(),
-            .. options.Commands
-        ];
-
-        return [.. commands.OrderBy(static command => command.Name, StringComparer.OrdinalIgnoreCase)];
+        try
+        {
+            action();
+        }
+        catch (KernStartupException startupException)
+        {
+            errors.AddRange(startupException.Errors);
+        }
     }
 
-    public static async Task<int> RunAsync(
-        string[] args,
-        KernOptions options,
-        CancellationToken cancellationToken = default)
+    private static IReadOnlyList<IKernCommand> MergeCommands(KernPackageRegistrar registrar, KernOptions options)
     {
-        ArgumentNullException.ThrowIfNull(args);
-        ArgumentNullException.ThrowIfNull(options);
-
-        KernStartupValidator.Validate(options);
-
-        if (ShouldStartServer(args))
+        Dictionary<string, IKernCommand> commandsByName = new(StringComparer.OrdinalIgnoreCase)
         {
-            string[] hostArgs = args.Length > 0 && string.Equals(args[0], "serve", StringComparison.OrdinalIgnoreCase)
-                ? args[1..]
-                : args;
+            ["serve"] = new ServeCommand(),
+            ["list"] = new ListCommand(),
+            ["route:list"] = new RouteListCommand(),
+        };
 
-            await using WebApplication serverApp = Build(hostArgs, options);
-            await HostingAbstractionsHostExtensions.RunAsync(serverApp, cancellationToken);
-            return 0;
+        foreach (IKernCommand packageCommand in registrar.RegisteredCommands)
+        {
+            commandsByName[packageCommand.Name] = packageCommand;
         }
 
-        string commandName = args[0];
-        string[] commandArgs = args[1..];
-        IAnsiConsole console = options.Console ?? AnsiConsole.Console;
-        IReadOnlyList<IKernCommand> allCommands = GetAllCommands(options);
-
-        IKernCommand? command = allCommands.FirstOrDefault(
-            candidate => string.Equals(candidate.Name, commandName, StringComparison.OrdinalIgnoreCase));
-
-        if (command is null)
+        foreach (IKernCommand appCommand in options.Commands)
         {
-            WriteUnknownCommandPanel(console, commandName);
-            return 1;
+            if (appCommand is not null && !string.IsNullOrWhiteSpace(appCommand.Name))
+            {
+                commandsByName[appCommand.Name] = appCommand;
+            }
         }
 
-        await using WebApplication app = Build([], options);
-
-        KernCommandContext context = new(
-            app,
-            commandArgs,
-            console,
-            allCommands,
-            options.TimeProvider ?? TimeProvider.System,
-            options);
-
-        return await command.ExecuteAsync(context, cancellationToken);
+        return [.. commandsByName.Values.OrderBy(static command => command.Name, StringComparer.OrdinalIgnoreCase)];
     }
 
     private static bool ShouldStartServer(string[] args)

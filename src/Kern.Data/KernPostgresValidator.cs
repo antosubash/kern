@@ -8,6 +8,24 @@ public static class KernPostgresValidator
     {
         ArgumentNullException.ThrowIfNull(options);
 
+        IReadOnlyList<string> errors = CollectErrors(options);
+
+        if (errors.Count > 0)
+        {
+            string noun = errors.Count == 1 ? "error" : "errors";
+            string formatted = string.Join(
+                Environment.NewLine,
+                errors.Select(static error => $"  - {error}"));
+
+            throw new InvalidOperationException(
+                $"PostgreSQL configuration failed with {errors.Count} {noun}:{Environment.NewLine}{formatted}");
+        }
+    }
+
+    internal static IReadOnlyList<string> CollectErrors(KernPostgresOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
         List<string> errors = [];
 
         if (string.IsNullOrWhiteSpace(options.ConnectionString))
@@ -29,16 +47,7 @@ public static class KernPostgresValidator
             errors.Add("CommandTimeoutSeconds must be greater than 0.");
         }
 
-        if (errors.Count > 0)
-        {
-            string noun = errors.Count == 1 ? "error" : "errors";
-            string formatted = string.Join(
-                Environment.NewLine,
-                errors.Select(static error => $"  - {error}"));
-
-            throw new InvalidOperationException(
-                $"PostgreSQL configuration failed with {errors.Count} {noun}:{Environment.NewLine}{formatted}");
-        }
+        return errors;
     }
 
     private static void ValidateConnectionString(string connectionString, List<string> errors)

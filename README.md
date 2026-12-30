@@ -71,6 +71,7 @@ npm run build
 - [AI Agents, Tools, MCP & Durable Approvals](docs/kern/ai.md) — `AddKernAI`, `KernFrameworkTools`, `KernHostedTools`, `KernMcpToolProvider`, `WorkflowRun.RunAgentAsync`, PostgreSQL session store, and the `Kern.Playground` Task Assistant reference example.
 - [Inertia v3 & Vite](docs/kern/inertia.md) — Middleware, `Inertia.Render`, composable `InertiaProp`, dotted-key shared prop merging, protocol details, and `KernVite`.
 - [TypeScript Props Generator](docs/kern/generators.md) — `[KernProps]`, type-mapping table, `KERN001` strict error diagnostic, and `KernGeneratedTypeScriptProps`.
+- [Packages & Extensibility](docs/kern/packages.md) — `IKernPackage`, `KernPackageRegistrar`, `Builder<T>()` cross-package extensibility, first-party subsystem packages, vendor assets, and package testing.
 - [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, command passthrough, strict parsing, and `Spectre.Console` design.
 
 ### Contributor References

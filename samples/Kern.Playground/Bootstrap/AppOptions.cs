@@ -8,6 +8,7 @@ using Kern.Playground.Commands;
 using Kern.Playground.Data;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
+using Kern.Playground.Packages;
 using Kern.Playground.Routes;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
@@ -34,9 +35,8 @@ public static class AppOptions
                 // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
                 services.AddValidation();
 
-                if (!string.IsNullOrWhiteSpace(databaseUrl))
+                if (usePostgres)
                 {
-                    services.AddKernPostgres<PlaygroundDbContext>(postgres => postgres.ConnectionString = databaseUrl);
                     services.AddScoped<ITaskRepository, PostgresTaskRepository>();
                 }
                 else
@@ -46,32 +46,9 @@ public static class AppOptions
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
 
-                services.AddKernJobs(jobs =>
-                {
-                    if (!string.IsNullOrWhiteSpace(databaseUrl))
-                    {
-                        jobs.PostgresConnectionString = databaseUrl;
-                    }
-
-                    jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
-                    jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
-                    jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
-                });
-
-                services.AddKernRealtime(realtime =>
-                {
-                    if (!string.IsNullOrWhiteSpace(databaseUrl))
-                    {
-                        realtime.PostgresConnectionString = databaseUrl;
-                    }
-
-                    realtime.AddPublicChannel("tasks");
-                    realtime.AddPublicChannel("workflows:{runId}");
-                });
-
                 services.AddKernAI(ai =>
                 {
-                    if (!string.IsNullOrWhiteSpace(databaseUrl))
+                    if (usePostgres)
                     {
                         ai.PostgresConnectionString = databaseUrl;
                     }
@@ -79,39 +56,59 @@ public static class AppOptions
                     ai.ChatClientFactory = static _ => new PlaygroundTaskChatClient();
                     ai.RegisterAgent(TaskAssistantWorkflowHandler.AgentName, CreateTaskAssistantAgent);
                 });
-
-                services.AddKernInertia(static inertia =>
-                {
-                    inertia.DefaultTitle = "Kern Playground";
-                    inertia.UseVite = true;
-                    inertia.Vite.EntryPoint = "Resources/js/app.tsx";
-                    inertia.Share = static async (httpContext, cancellationToken) =>
-                    {
-                        ITaskRepository repository = httpContext.RequestServices.GetRequiredService<ITaskRepository>();
-                        int taskCount = await repository.CountAsync(cancellationToken);
-                        return new InertiaProps
-                        {
-                            ["appName"] = "Kern Playground",
-                            ["taskCount"] = taskCount,
-                        };
-                    };
-                });
-            },
-            ConfigureMiddleware = static app =>
-            {
-                app.UseKernInertia();
-                app.MapKernRealtime();
             },
         };
 
-        options.Commands.Add(new GenerateTypesCommand());
-        options.AddKernJobCommands();
-        options.AddKernWorkflowCommands();
-        options.AddKernAICommands();
         if (usePostgres)
         {
-            options.AddKernDatabaseCommands<PlaygroundDbContext>();
+            options.Packages.Add(new KernPostgresPackage<PlaygroundDbContext>(
+                postgres => postgres.ConnectionString = databaseUrl!));
         }
+
+        options.Packages.Add(new KernJobsPackage(jobs =>
+        {
+            if (usePostgres)
+            {
+                jobs.PostgresConnectionString = databaseUrl;
+            }
+
+            jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
+            jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
+            jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
+        }));
+
+        options.Packages.Add(new KernRealtimePackage(realtime =>
+        {
+            if (usePostgres)
+            {
+                realtime.PostgresConnectionString = databaseUrl;
+            }
+
+            realtime.AddPublicChannel("tasks");
+            realtime.AddPublicChannel("workflows:{runId}");
+        }));
+
+        options.Packages.Add(new KernInertiaPackage(static inertia =>
+        {
+            inertia.DefaultTitle = "Kern Playground";
+            inertia.UseVite = true;
+            inertia.Vite.EntryPoint = "Resources/js/app.tsx";
+            inertia.Share = static async (httpContext, cancellationToken) =>
+            {
+                ITaskRepository repository = httpContext.RequestServices.GetRequiredService<ITaskRepository>();
+                int taskCount = await repository.CountAsync(cancellationToken);
+                return new InertiaProps
+                {
+                    ["appName"] = "Kern Playground",
+                    ["taskCount"] = taskCount,
+                };
+            };
+        }));
+
+        options.Packages.Add(new InspirePackage());
+
+        options.Commands.Add(new GenerateTypesCommand());
+        options.AddKernAICommands();
 
         options.Routes.Web = WebRoutes.Map;
         options.Routes.Api = ApiRoutes.Map;

@@ -12,7 +12,7 @@ namespace Kern.Cli;
 public static class KernCliApp
 {
     private static readonly FrozenSet<string> _builtInCommands = FrozenSet.ToFrozenSet(
-        ["new", "dev", "info", "-h", "--help", "-v", "--version", "help"],
+        ["new", "dev", "info", "verify", "-h", "--help", "-v", "--version", "help"],
         StringComparer.Ordinal);
 
     /// <summary>
@@ -22,6 +22,14 @@ public static class KernCliApp
         string[] args,
         IAnsiConsole console,
         TimeProvider timeProvider,
+        CancellationToken cancellationToken = default) =>
+        await RunAsync(args, console, timeProvider, processRunner: null, cancellationToken);
+
+    public static async Task<int> RunAsync(
+        string[] args,
+        IAnsiConsole console,
+        TimeProvider timeProvider,
+        IProcessCommandRunner? processRunner,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -40,6 +48,7 @@ public static class KernCliApp
         KernTypeRegistrar registrar = new();
         registrar.RegisterInstance(typeof(IAnsiConsole), console);
         registrar.RegisterInstance(typeof(TimeProvider), timeProvider);
+        registrar.RegisterInstance(typeof(IProcessCommandRunner), processRunner ?? new SystemProcessCommandRunner());
 
         CommandApp app = new(registrar);
         app.Configure(config =>
@@ -62,6 +71,12 @@ public static class KernCliApp
 
             config.AddCommand<InfoCommand>("info")
                 .WithDescription("Display Kern, .NET SDK, and project diagnostics");
+
+            config.AddCommand<VerifyCliCommand>("verify")
+                .WithDescription("Run build, format, frontend, auth matrix, and feature verification checks")
+                .WithExample("verify")
+                .WithExample("verify", "--feature", "auth", "--json")
+                .WithExample("verify", "--app-only", "--no-browser");
         });
 
         try

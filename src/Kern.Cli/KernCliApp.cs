@@ -99,7 +99,7 @@ public static class KernCliApp
             return infoAttr.InformationalVersion;
         }
 
-        return assembly.GetName().Version?.ToString() ?? "0.1.0";
+        return assembly.GetName().Version?.ToString() ?? "0.0.1";
     }
 
     internal static string GetPackageVersion()
@@ -111,6 +111,6 @@ public static class KernCliApp
             version = version[..metadataIndex].Trim();
         }
 
-        return string.IsNullOrWhiteSpace(version) ? "0.1.0" : version;
+        return string.IsNullOrWhiteSpace(version) ? "0.0.1" : version;
     }
 }

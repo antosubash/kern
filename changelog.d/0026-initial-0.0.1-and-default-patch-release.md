@@ -1,0 +1,3 @@
+- Set initial `<VersionPrefix>` and `KernCliApp` fallback versions to `0.0.1`.
+- Add `scripts/next-version.sh` defaulting to `patch` bumps (using `0.0.1` when no release tag exists) with `--bump`, `--version`, and `--current` support, verified inside `scripts/release-dry-run.sh`.
+- Update `.github/workflows/release.yml` to support `workflow_dispatch` defaulting to `patch` (plus optional `minor`, `major`, explicit `version`, and `dry_run` inputs) alongside `v*` tag pushes, syncing `Directory.Build.props` to the resolved version during release builds.

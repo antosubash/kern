@@ -220,6 +220,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Using `SemaphoreSlim` or node-local timers for cluster-wide mutual exclusion:* Violates Rule 9 multi-node safety.
   - *Emitting raw lock names in traces, metrics, CLI output, or Redis keys:* Lock names often carry tenant, account, or job identifiers (Rule 14).
 
+### 28. Test-Runner-Agnostic `Kern.Testing` Harness (Rules 5, 6, 8, 9, 14, 19 & 21)
+- **Decision:** Add `src/Kern.Testing` (`KernTestApp<TEntryPoint>`, `KernTestAppOptions`, `KernAssertionException`, `KernMailAssertions`, `KernJobAssertions`, `KernStorageAssertions`, `KernRealtimeAssertions`, `InertiaTestExtensions`) using **zero new NuGet packages** — reusing already-approved `Microsoft.AspNetCore.Mvc.Testing` `11.0.1` and `Microsoft.Extensions.TimeProvider.Testing` `11.1.0` alongside `KernPostgresTestDatabase` (`Kern.Data`). Keep every `KernTestApp<TEntryPoint>` instance completely isolated (own `FakeTimeProvider`, own in-memory fakes/recorders, own optional PostgreSQL database, zero global/static mutable state), mint sessions through ASP.NET Core's real `IAuthenticationService.SignInAsync`, wrap real subsystem drivers (`InMemoryQueueDriver`, `InMemoryRealtimeBackplane`, `InMemoryMailTransport`) without modifying production drivers, and redact cookies, tokens, mail bodies, job payloads, and realtime payloads from assertion error messages (Rule 14).
+- **Rejected ideas:**
+  - *Static Laravel-style facades (`Mail.AssertSent(...)`, `Queue.Fake()`):* Introduces global mutable state that breaks parallel tests and violates Rule 9.
+  - *Taking a dependency on xUnit/NUnit/MSTest inside `Kern.Testing`:* Ties consuming apps to one test runner; throwing `KernAssertionException` keeps `Kern.Testing` runner-agnostic.
+  - *Mutating process environment variables (`DATABASE_URL`) in `UsePostgres(...)`:* Breaks concurrent isolated test apps and violates Rule 9; `KernTestApp` passes connection strings through per-host `IConfiguration` and optional `configureServices`.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

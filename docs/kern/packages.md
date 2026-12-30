@@ -136,7 +136,7 @@ using HttpClient client = app.GetTestClient();
 
 ## First-Party Packages
 
-Kern ships 17 packable `Kern.*` packages:
+Kern ships 18 packable `Kern.*` packages:
 
 | Package | Role / Entry Point | Guide |
 | --- | --- | --- |
@@ -155,5 +155,6 @@ Kern ships 17 packable `Kern.*` packages:
 | `Kern.Storage` | Object/file storage with S3, local, and in-memory drivers (`KernStoragePackage`) | [Object & File Storage](storage.md) |
 | `Kern.Redis` | Optional `StackExchange.Redis` backplane drivers (`KernRedisPackage`) | [Redis Backplane Drivers](redis.md) |
 | `Kern.Admin` | Fail-closed zero-JS Blazor SSR operational dashboard (`KernAdminPackage`) | [Operational Dashboard](admin.md) |
+| `Kern.Testing` | Integration testing harness, isolated Postgres, fake assertions, and Inertia helpers (`KernTestApp<TEntryPoint>`) | [Testing Helpers](testing.md) |
 | `Kern.Verify` | Verification framework, auth matrix, specs, and Playwright checks (`KernVerifyPackage`) | [Verification Framework](verification.md) |
 | `Kern.Cli` | The `kern` global `dotnet tool` (`new`, `make:*`, `dev`, `info`, `verify`) | [CLI Reference](cli.md) |

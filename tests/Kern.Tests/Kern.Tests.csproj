@@ -36,6 +36,7 @@
     <ProjectReference Include="..\..\src\Kern.Realtime\Kern.Realtime.csproj" />
     <ProjectReference Include="..\..\src\Kern.Redis\Kern.Redis.csproj" />
     <ProjectReference Include="..\..\src\Kern.Storage\Kern.Storage.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Testing\Kern.Testing.csproj" />
     <ProjectReference Include="..\..\src\Kern.Verify\Kern.Verify.csproj" />
   </ItemGroup>
 

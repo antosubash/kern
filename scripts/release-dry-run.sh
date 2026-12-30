@@ -27,6 +27,7 @@ EXPECTED_PACKAGES=(
   Kern.Storage
   Kern.Redis
   Kern.Admin
+  Kern.Testing
   Kern.Verify
   Kern.Cli
 )

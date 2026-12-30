@@ -22,6 +22,7 @@ Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/
 - `src/Kern.Generators/` — Roslyn `IIncrementalGenerator` emitting strict compile-time TypeScript `.d.ts` prop definitions from `[KernProps]` types.
 - `src/Kern.Inertia/` — Inertia v3 protocol (`IResult`, composable `InertiaProp`, middleware, `[KernProps]` attribute) and Vite dev/manifest integration.
 - `src/Kern.Cli/` — The `kern` global `dotnet tool` (`kern new [--ssr|--inertia]`, `kern dev`, `kern info`, `kern verify`, and passthrough to app commands like `kern route:list`).
+- `src/Kern.Testing/` — Test-runner-agnostic integration testing helpers (`KernTestApp<TEntryPoint>`, `KernTestAppOptions`, `KernAssertionException`, `FakeTimeProvider` wiring, `UsePostgres` isolation, provider-agnostic `ActingAsAsync`, scoped fake assertions for Mail/Jobs/Storage/Realtime, and Inertia response assertions).
 - `src/Kern.Verify/` — Verification framework (`KernVerifyPackage`, built-in framework verifiers, fail-closed Endpoint Auth & Role Access Matrix, declarative `*.verify.json` specs, and headless Playwright UI verification).
 - `samples/Kern.Playground/` — Living reference monolith using Laravel Go's directory conventions (`Bootstrap/AppOptions.cs`, `Routes/`, `Handlers/`, `Resources/views/`, `Resources/js/pages/`). Every feature is finished only when `Kern.Playground` uses it.
 - `tests/Kern.Tests/` — Unit, protocol, CLI, and `WebApplicationFactory` integration tests, plus plain-request benchmarks against raw ASP.NET Core Minimal APIs.

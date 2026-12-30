@@ -19,13 +19,23 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
         RETURNING id, user_id, name, scopes, created_at, last_used_at, expires_at, revoked_at;
         """;
 
-    private const string _validateAndTouchDbClockSql = """
-        UPDATE kern_api_tokens
-        SET last_used_at = now()
+    private const string _selectActiveByHashDbClockSql = """
+        SELECT id, user_id, name, scopes, created_at, last_used_at, expires_at, revoked_at,
+               (last_used_at IS NULL OR last_used_at <= now() - interval '60 seconds') AS should_touch
+        FROM kern_api_tokens
         WHERE token_hash = @hash
             AND revoked_at IS NULL
+            AND (expires_at IS NULL OR expires_at > now());
+        """;
+
+    private const string _touchLastUsedDbClockSql = """
+        UPDATE kern_api_tokens
+        SET last_used_at = now()
+        WHERE id = @id
+            AND revoked_at IS NULL
             AND (expires_at IS NULL OR expires_at > now())
-        RETURNING id, user_id, name, scopes, created_at, last_used_at, expires_at, revoked_at;
+            AND (last_used_at IS NULL OR last_used_at <= now() - interval '60 seconds')
+        RETURNING last_used_at;
         """;
 
     private const string _validateAndTouchClientClockSql = """
@@ -177,19 +187,57 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
         await EnsureInitializedAsync(cancellationToken);
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = ClockedCommand(
-            connection,
-            _validateAndTouchDbClockSql,
-            _validateAndTouchClientClockSql,
-            ("hash", NpgsqlDbType.Text, tokenHash));
 
-        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
+        if (_useClientClock)
         {
-            return null;
+            await using NpgsqlCommand clientCommand = ClockedCommand(
+                connection,
+                _validateAndTouchClientClockSql,
+                _validateAndTouchClientClockSql,
+                ("hash", NpgsqlDbType.Text, tokenHash));
+
+            await using NpgsqlDataReader clientReader = await clientCommand.ExecuteReaderAsync(cancellationToken);
+            if (!await clientReader.ReadAsync(cancellationToken))
+            {
+                return null;
+            }
+
+            return await ReadSummaryAsync(clientReader, cancellationToken);
         }
 
-        return await ReadSummaryAsync(reader, cancellationToken);
+        ApiTokenSummary summary;
+        bool shouldTouch;
+
+        await using (NpgsqlCommand selectCommand = Command(
+            connection,
+            _selectActiveByHashDbClockSql,
+            ("hash", NpgsqlDbType.Text, tokenHash)))
+        {
+            await using NpgsqlDataReader reader = await selectCommand.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+            {
+                return null;
+            }
+
+            summary = await ReadSummaryAsync(reader, cancellationToken);
+            shouldTouch = reader.GetBoolean(8);
+        }
+
+        if (shouldTouch)
+        {
+            await using NpgsqlCommand touchCommand = Command(
+                connection,
+                _touchLastUsedDbClockSql,
+                ("id", NpgsqlDbType.Uuid, summary.TokenId));
+
+            object? touchedAt = await touchCommand.ExecuteScalarAsync(cancellationToken);
+            if (touchedAt is DateTimeOffset updatedLastUsedAt)
+            {
+                summary = summary with { LastUsedAt = updatedLastUsedAt };
+            }
+        }
+
+        return summary;
     }
 
     public async Task<bool> RevokeByIdAsync(

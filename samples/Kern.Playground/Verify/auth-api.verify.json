@@ -1,0 +1,40 @@
+{
+  "feature": "auth",
+  "name": "auth:declarative-role-spec",
+  "description": "Verifies persona-authenticated /api/me and Admin-only /api/admin/audit via declarative spec",
+  "steps": [
+    {
+      "type": "http",
+      "method": "GET",
+      "path": "/api/me",
+      "persona": "anonymous",
+      "expectStatus": 401
+    },
+    {
+      "type": "http",
+      "method": "GET",
+      "path": "/api/me",
+      "persona": "member",
+      "expectStatus": 200,
+      "expectJsonEquals": {
+        "id": "verify-member",
+        "name": "Verify Member"
+      }
+    },
+    {
+      "type": "http",
+      "method": "GET",
+      "path": "/api/admin/audit",
+      "persona": "member",
+      "expectStatus": 403
+    },
+    {
+      "type": "http",
+      "method": "GET",
+      "path": "/api/admin/audit",
+      "persona": "admin",
+      "expectStatus": 200,
+      "expectContentType": "application/json"
+    }
+  ]
+}

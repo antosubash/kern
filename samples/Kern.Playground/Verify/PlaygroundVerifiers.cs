@@ -15,6 +15,12 @@ public static class PlaygroundVerification
         verify.AddVerifier(new TasksFeatureVerifier());
         verify.AddVerifier(new SsrFeatureVerifier());
 
+        string specDir = Path.Combine(AppContext.BaseDirectory, "Verify");
+        if (Directory.Exists(specDir))
+        {
+            verify.AddSpecDirectory(specDir);
+        }
+
         verify.ConfigureAuthMatrix(static matrix =>
         {
             matrix.RequireCompleteCoverage = true;

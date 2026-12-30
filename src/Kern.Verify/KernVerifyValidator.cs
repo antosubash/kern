@@ -54,6 +54,32 @@ public static partial class KernVerifyValidator
             }
         }
 
+        if (options.SpecDirectories.Count > 0 || options.SpecFiles.Count > 0)
+        {
+            (IReadOnlyList<Specs.LoadedVerifySpec> specs, IReadOnlyList<string> specErrors) =
+                Specs.VerifySpecLoader.LoadAll(options.SpecDirectories, options.SpecFiles);
+            errors.AddRange(specErrors);
+
+            foreach (Specs.LoadedVerifySpec spec in specs)
+            {
+                if (!IdentifierRegex().IsMatch(spec.Document.Feature))
+                {
+                    errors.Add(
+                        $"Spec '{spec.SourcePath}' has invalid feature '{spec.Document.Feature}'. Expected lowercase letters, digits, '-', '_', or ':'.");
+                }
+
+                if (!IdentifierRegex().IsMatch(spec.Document.Name))
+                {
+                    errors.Add(
+                        $"Spec '{spec.SourcePath}' has invalid name '{spec.Document.Name}'. Expected lowercase letters, digits, '-', '_', or ':'.");
+                }
+                else if (!verifierNames.Add(spec.Document.Name))
+                {
+                    errors.Add($"Duplicate verifier name '{spec.Document.Name}' (from spec '{spec.SourcePath}').");
+                }
+            }
+        }
+
         ValidateAuthMatrix(options.AuthMatrix, errors);
         return errors;
     }

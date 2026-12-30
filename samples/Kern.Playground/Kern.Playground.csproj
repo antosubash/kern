@@ -24,4 +24,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Verify\*.verify.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

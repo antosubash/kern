@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <PackageDescription>Fail-closed operational dashboard package for Kern monoliths: routes, health, durable queues, workflows, active sessions, cache stats, redacted rate-limit windows, and latest Kern.Verify summary built on shared Rule 16 UI primitives.</PackageDescription>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Kern.Auth\Kern.Auth.csproj" />
+    <ProjectReference Include="..\Kern.Cache\Kern.Cache.csproj" />
+    <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\Kern.Jobs\Kern.Jobs.csproj" />
+    <ProjectReference Include="..\Kern.RateLimiting\Kern.RateLimiting.csproj" />
+    <ProjectReference Include="..\Kern.Verify\Kern.Verify.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\kern-admin.css" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

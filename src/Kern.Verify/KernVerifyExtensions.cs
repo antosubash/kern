@@ -20,6 +20,7 @@ public static class KernVerifyExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
+        services.TryAddSingleton<IKernVerifyReportStore, InMemoryVerifyReportStore>();
         services.AddSingleton<KernVerifyRunner>();
 
         services.AddLogging(static logging =>

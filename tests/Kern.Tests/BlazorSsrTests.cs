@@ -51,6 +51,15 @@ public sealed class BlazorSsrTests : IClassFixture<WebApplicationFactory<Program
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("prefers-color-scheme: dark", css, StringComparison.Ordinal);
+        Assert.Contains("var(--kern-bg)", css, StringComparison.Ordinal);
+
+        using HttpResponseMessage uiResponse = await client.GetAsync(
+            new Uri("/vendor/kern-ui/kern-ui.css", UriKind.Relative),
+            cancellationToken);
+        string uiCss = await uiResponse.Content.ReadAsStringAsync(cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, uiResponse.StatusCode);
+        Assert.Equal("text/css", uiResponse.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("prefers-color-scheme: dark", uiCss, StringComparison.Ordinal);
     }
 }

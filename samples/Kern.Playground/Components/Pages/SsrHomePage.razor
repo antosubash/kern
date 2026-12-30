@@ -1,11 +1,14 @@
+@using Kern.Core.UI
 @using Kern.Playground.Models
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@EffectiveUiContext.Culture.TwoLetterISOLanguageName">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@AppName — Blazor SSR</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4ed8'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='system-ui,sans-serif' font-size='20' font-weight='800' fill='%23fff'%3EK%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="@KernUiConventions.StylesheetPath" />
     <link rel="stylesheet" href="/css/kern.css" />
 </head>
 <body>
@@ -21,6 +24,7 @@
                 <a href="/">Home</a>
                 <a href="/tasks">Tasks</a>
                 <a href="/ssr" aria-current="page">SSR</a>
+                <a href="/_kern/admin">Admin</a>
             </nav>
         </div>
     </header>
@@ -43,7 +47,7 @@
         <section class="card" aria-labelledby="tasks-heading">
             <div class="card-header">
                 <h2 id="tasks-heading">Current tasks</h2>
-                <span class="count-pill">@Tasks.Count total</span>
+                <span class="count-pill">@Tasks.Count total · @EffectiveUiContext.TimeZoneLabel</span>
             </div>
 
             @if (Tasks.Count == 0)
@@ -60,7 +64,7 @@
                                 <th scope="col">Title</th>
                                 <th scope="col">Notes</th>
                                 <th scope="col">Status</th>
-                                <th scope="col">Created (UTC)</th>
+                                <th scope="col">Created (@EffectiveUiContext.TimeZoneLabel)</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -80,7 +84,7 @@
                                             <span class="status-badge status-pending">Pending</span>
                                         }
                                     </td>
-                                    <td class="cell-nowrap">@task.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                    <td class="cell-nowrap">@EffectiveUiContext.FormatTimestamp(task.CreatedAt)</td>
                                 </tr>
                             }
                         </tbody>
@@ -93,7 +97,7 @@
     <footer class="site-footer">
         <div class="container footer-inner">
             <span>@AppName · Rendered on .NET 11</span>
-            <span><a href="/up">Health check</a></span>
+            <span><a href="/up">Health check</a> · Time zone: @EffectiveUiContext.TimeZoneLabel</span>
         </div>
     </footer>
 </body>
@@ -105,4 +109,9 @@
 
     [Parameter]
     public IReadOnlyList<TaskItem> Tasks { get; set; } = [];
+
+    [Parameter]
+    public KernUiContext? UiContext { get; set; }
+
+    private KernUiContext EffectiveUiContext => UiContext ?? KernUiContext.Default;
 }

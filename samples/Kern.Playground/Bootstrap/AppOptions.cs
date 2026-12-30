@@ -1,9 +1,11 @@
 using System.Security.Claims;
+using Kern.Admin;
 using Kern.AI;
 using Kern.AI.Tools;
 using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
+using Kern.Core.UI;
 using Kern.Data;
 using Kern.Inertia;
 using Kern.Jobs;
@@ -57,6 +59,8 @@ public static class AppOptions
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
                 services.AddSingleton<IPlaygroundUserStore, PlaygroundUserStore>();
+                services.AddAuthorizationBuilder()
+                    .AddPolicy("KernAdmin", static policy => policy.RequireRole("Admin"));
             },
         };
 
@@ -224,6 +228,12 @@ public static class AppOptions
         }));
 
         options.Packages.Add(new InspirePackage());
+        options.Packages.Add(new KernUiPackage());
+        options.Packages.Add(new KernAdminPackage(static admin =>
+        {
+            admin.AuthorizationPolicy = "KernAdmin";
+            admin.Title = "Kern Playground Admin";
+        }));
         options.Packages.Add(new KernVerifyPackage(PlaygroundVerification.Configure));
 
         options.Commands.Add(new GenerateTypesCommand());

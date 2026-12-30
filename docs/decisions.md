@@ -205,6 +205,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Using `.GetAwaiter().GetResult()` inside sync `IDistributedCache` methods:* Violates async/deadlock safety (`BannedSymbols.txt`); `StackExchange.Redis` exposes native synchronous `IDatabase` methods.
   - *Using `KEYS` or `SCAN` for cache clearing, pruning, or partition resets:* Poor performance and unsafe on large shared Redis instances; dedicated ZSET/SET indexes handle scoping and cleanup in deterministic batches.
 
+### 26. Rule 16 Shared UI Primitives (`Kern.Core.UI`) & Fail-Closed Ops Dashboard (`Kern.Admin`) (Rules 5, 9, 10, 11, 14 & 16)
+- **Decision:** Settle shared UI conventions in `Kern.Core` (`KernUiConventions`, `KernUiTokens`, `KernUiContext`, `IKernUiContextAccessor`, `KernConflictProblem`, `KernUiPackage`, and embedded `/vendor/kern-ui/kern-ui.css`) with zero new NuGet packages. Keep `KernUiPackage` / `AddKernUi()` opt-in via idempotent `KernUiBuilder` so default `KernApp` incurs zero `IHttpContextAccessor` AsyncLocal overhead on plain requests. Ship `src/Kern.Admin` (`Microsoft.NET.Sdk.Razor`) with zero-JS Blazor SSR pages (`RazorComponentResult`), embedded `/vendor/kern-admin/kern-admin.css` overridable via `CompositeFileProvider`, fail-closed `AuthorizationPolicy` (null by default, validated in `OnAfterRegister`), scoped `KernAdminAuthorizationResultHandler` (leaving non-admin endpoints untouched), explicit `IAntiforgery.ValidateRequestAsync` CSRF validation and unknown-field rejection on safe POST actions, strict Rule 14 redaction/allowlist projections (never exposing payloads, session keys/hashes, API tokens, cache keys/values, or rate-limit partition keys/IPs), and an instance-scoped `IKernVerifyReportStore` in `Kern.Verify`.
+- **Rejected ideas:**
+  - *Auto-registering `AddHttpContextAccessor()` globally in `KernApp`:* Adds AsyncLocal overhead to every HTTP request even for pure JSON APIs that never render UI.
+  - *Mounting `/_kern/admin` openly in Development or defaulting to an implicit policy:* Violates Rules 11 & 14; operators must explicitly configure `AuthorizationPolicy`.
+  - *Showing raw job payloads, workflow step outputs/tokens, cache keys, or rate-limit partition keys in admin views:* Violates Rule 14 secret and PII hygiene.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

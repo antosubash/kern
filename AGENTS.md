@@ -7,7 +7,9 @@ Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/
 ## Project layout
 
 - `src/Kern.Core/` — Application host (`KernApp`, `KernOptions`), explicit single-file wiring, startup validation, routing inspection, Blazor SSR support (`RazorComponentResult` + minimal CSS/JS conventions), typed input/validation, and built-in console command dispatch.
-- `src/Kern.Inertia/` — Inertia v3 protocol (`IResult`, composable `InertiaProp`, middleware) and Vite dev/manifest integration.
+- `src/Kern.Data/` — PostgreSQL data layer (`AddKernPostgres`, `KernPostgresValidator`, `KernPostgresHealthCheck`, `db:migrate`, `db:status`, `KernPostgresTestDatabase`).
+- `src/Kern.Generators/` — Roslyn `IIncrementalGenerator` emitting strict compile-time TypeScript `.d.ts` prop definitions from `[KernProps]` types.
+- `src/Kern.Inertia/` — Inertia v3 protocol (`IResult`, composable `InertiaProp`, middleware, `[KernProps]` attribute) and Vite dev/manifest integration.
 - `src/Kern.Cli/` — The `kern` global `dotnet tool` (`kern new [--ssr|--inertia]`, `kern dev`, `kern info`, and passthrough to app commands like `kern route:list`).
 - `samples/Kern.Playground/` — Living reference monolith using Laravel Go's directory conventions (`Bootstrap/AppOptions.cs`, `Routes/`, `Handlers/`, `Resources/views/`, `Resources/js/pages/`). Every feature is finished only when `Kern.Playground` uses it.
 - `tests/Kern.Tests/` — Unit, protocol, CLI, and `WebApplicationFactory` integration tests, plus plain-request benchmarks against raw ASP.NET Core Minimal APIs.
@@ -23,6 +25,7 @@ See [RULES.md](RULES.md) for the full numbered rulebook. In particular:
 - Own only the core: app, wiring, scope and routing. For everything else, look in order: .NET / ASP.NET Core standard library, a package already installed, a new package, own code.
 - Use a package's own API. Do not wrap it only to rename it.
 - Keep no global or static mutable state. Every request, job and test gets its own scope.
+- Design every subsystem to be **multi-node safe by default**: stateless web and worker nodes, shared backing storage (no sticky sessions or node-local durable state), fenced leases, authoritative database clocks across nodes, and driver interfaces so external backplanes can plug in later.
 - Keep all application wiring in one file (`Bootstrap/AppOptions.cs`). Collect and report every startup problem at once before the first request.
 - Refuse or warn about anything that isn't understood: settings, options, input fields and names. Never ignore it silently.
 - Add a setting only when two real uses need different values, and give it a safe default.

@@ -9,6 +9,7 @@ Each pull request gets one full review for bugs, maintainability and code reuse.
 - Weakens security or leaks a secret or private field through any way out: responses, logs, traces, error pages, queues, live connections or admin screens.
 - Loses or alters stored data, breaks an existing PostgreSQL schema or migration, or fails to isolate test databases across parallel test processes.
 - Introduces global or static mutable state, leaks state across requests/jobs/tests, or bypasses scoped dependencies.
+- Assumes a single machine (node-local mutable state across requests or workers, sticky sessions, host-clock-dependent cross-node leases, unfenced worker heartbeats/acks, or uncoordinated in-process scheduling for cluster-wide work).
 - Gives a wrong result, crashes, hangs, deadlocks (e.g., sync-over-async), or repeats work in a case a user can reach, including dropped connections, retries and concurrent requests.
 - Silently ignores unknown settings, options, input fields or names instead of refusing or warning about them.
 - Reports only the first startup/wiring problem instead of reporting all startup problems before the first request.
@@ -32,6 +33,7 @@ Each pull request gets one full review for bugs, maintainability and code reuse.
 ## Always check
 
 - Zero global/static mutable state; time comes from `TimeProvider`, never `DateTime.Now` or `DateTime.UtcNow`.
+- Multi-node safe by default: no sticky-session or single-machine assumptions; cross-node leases use fencing tokens and the database clock in production, and cluster-wide work uses deduplicated durable queues/workflows rather than in-process timers.
 - All application wiring lives in one place (`Bootstrap/AppOptions.cs`), and startup validation collects and reports every problem at once before the first request.
 - Unknown settings, options, input fields and names are refused or warned about, never silently ignored.
 - Bad inputs are tested alongside good inputs: blank, wrong type, unknown fields, too long, too large.

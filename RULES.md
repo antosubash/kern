@@ -6,7 +6,7 @@ These rules are for people and coding agents. If a rule has to be broken, say so
 
 - **Goal:** Build Kern, an opinionated, batteries-included C# / .NET 11 monolith framework modeled on Laravel Go that pairs ASP.NET Core Minimal APIs, EF Core, Blazor SSR (minimal JS & CSS), Inertia.js, SignalR, and `Microsoft.Extensions.AI` with explicit wiring, zero-boilerplate defaults, and compile-time safety.
 - **Out of scope:** Custom HTTP server (always use ASP.NET Core/Kestrel), MVC Controllers or legacy Razor Pages scaffolding, custom template engine (use Blazor SSR), custom ORM (always use EF Core), microservices/service-mesh orchestration, and multi-database support before the primary database is complete.
-- **Rule for new requests:** Everything runs locally on one machine with no external paid services required by default (local PostgreSQL for database; in-memory/test fakes for unit and HTTP tests).
+- **Rule for new requests:** Every feature and subsystem must be **multi-node safe by default** — able to scale horizontally across multiple web and worker machines with zero sticky sessions, zero single-node in-memory state assumptions, authoritative database clocks, and fenced leases — while still runnable locally on one machine with no external paid services required (local PostgreSQL for durable drivers; in-memory fakes only for tests and zero-config local dev).
 - **Language and version:** C# 15 / .NET 11 (`net11.0`, SDK `11.0.x`), plus TypeScript / Node.js 22 for the Inertia + Vite frontend.
 - **Database:** PostgreSQL (via EF Core + `Npgsql.EntityFrameworkCore.PostgreSQL`) until the maintainer decides to add a second database.
 - **Commands to install, lint, check types, test and run:**
@@ -32,15 +32,22 @@ These rules are for people and coding agents. If a rule has to be broken, say so
 
 ## Design
 
-9. Keep no global state. Each request, job and test gets its own scope.
+9. Keep no global or node-local mutable state. Each request, job and test gets its own scope. Shared or durable state (sessions, caches, rate limits, locks, queues, workflows, live broadcasts, and Data Protection keys) lives in shared backing storage so multiple web and worker nodes scale horizontally without sticky sessions.
 10. Keep all wiring in one file. Report every startup problem at once, before the first request.
 11. Refuse or warn about anything that isn't understood: settings, options, input fields and names. Never ignore it silently.
 12. When the same kind of problem appears a second time, fix it in the core and add a check that covers every place.
-13. Put a guarantee in the layer that can enforce it. For example, let the database refuse writes instead of searching the SQL for them.
+13. Put a guarantee in the layer that can enforce it. For example, let the database refuse writes instead of searching the SQL for them, use atomic `FOR UPDATE SKIP LOCKED` claims, fencing tokens on worker leases, optimistic concurrency checks, and authoritative database clocks instead of host clocks across nodes.
 14. When a change handles a secret or private field, check every way out: responses, logs, traces, error pages, queues, live connections and admin screens.
 15. When a login ends, end everything that was opened with it.
 16. Before the second package that draws pages, settle theme, languages, time zones, phone layout, expired logins and conflict messages. Reuse them everywhere.
 17. Follow the language's naming conventions. Name files and tests after their subject, never after a phase, round or ticket.
+
+### Multi-node defaults
+
+- **Stateless nodes:** Any web or worker machine can start, stop, crash, or restart at any time without losing committed work or pinning users to a node.
+- **Shared backing store & pluggable drivers:** Coordinate cross-node state through PostgreSQL by default behind driver interfaces (`IQueueDriver`, `IWorkflowStore`, etc.) so external backplanes (Redis, NATS, SQS, SignalR backplane) can swap in without changing application code.
+- **Fenced leases & authoritative clock:** Cross-node leases, retries, heartbeats, and acknowledgements use fencing tokens (e.g., `lease_token`) and the database clock in production (falling back to `TimeProvider` only in tests).
+- **Node-local vs cluster-wide work:** In-process timers (`KernTick`) run on every node for local tasks (such as flushing process-local metrics). Work that must execute once across the fleet goes through a deduplicated durable queue or workflow.
 
 ## Tests
 
@@ -50,7 +57,7 @@ These rules are for people and coding agents. If a rule has to be broken, say so
 21. Give each test process its own database, so that tests can run in parallel.
 22. Test the examples and steps in the guides by running them.
 23. Measure the speed of a plain request from the first week, against raw ASP.NET Core Minimal APIs. Profile before optimizing.
-24. Before calling a queue finished, test it with a large backlog, killed workers and a database restart.
+24. Before calling a queue finished, test it with a large backlog, multiple concurrent workers, killed workers (including stale-lease fencing), and a database restart.
 
 ## Pull requests and reviews
 

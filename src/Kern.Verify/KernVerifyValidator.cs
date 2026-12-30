@@ -1,0 +1,171 @@
+using System.Text.RegularExpressions;
+using Kern.Core;
+
+namespace Kern.Verify;
+
+public static partial class KernVerifyValidator
+{
+    public static void Validate(KernVerifyOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        IReadOnlyList<string> errors = CollectErrors(options);
+        if (errors.Count > 0)
+        {
+            throw new KernStartupException(errors);
+        }
+    }
+
+    public static IReadOnlyList<string> CollectErrors(KernVerifyOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        List<string> errors = [];
+        HashSet<string> verifierNames = new(StringComparer.OrdinalIgnoreCase);
+
+        for (int index = 0; index < options.Verifiers.Count; index++)
+        {
+            IKernVerifier? verifier = options.Verifiers[index];
+            if (verifier is null)
+            {
+                errors.Add($"KernVerifyOptions.Verifiers[{index}] must not be null.");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(verifier.Feature) || !IdentifierRegex().IsMatch(verifier.Feature))
+            {
+                errors.Add(
+                    $"Verifier '{verifier.Name}' has invalid feature '{verifier.Feature}'. Expected lowercase letters, digits, '-', '_', or ':'.");
+            }
+
+            if (string.IsNullOrWhiteSpace(verifier.Name) || !IdentifierRegex().IsMatch(verifier.Name))
+            {
+                errors.Add(
+                    $"Verifier at index {index} has invalid name '{verifier.Name}'. Expected lowercase letters, digits, '-', '_', or ':'.");
+            }
+            else if (!verifierNames.Add(verifier.Name))
+            {
+                errors.Add($"Duplicate verifier name '{verifier.Name}'.");
+            }
+
+            if (string.IsNullOrWhiteSpace(verifier.Description))
+            {
+                errors.Add($"Verifier '{verifier.Name}' must provide a non-empty Description.");
+            }
+        }
+
+        ValidateAuthMatrix(options.AuthMatrix, errors);
+        return errors;
+    }
+
+    private static void ValidateAuthMatrix(KernAuthMatrixOptions matrix, List<string> errors)
+    {
+        if (!matrix.Enabled)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(matrix.LoginPath) || !matrix.LoginPath.StartsWith('/', StringComparison.Ordinal))
+        {
+            errors.Add("AuthMatrix.LoginPath must start with '/'.");
+        }
+
+        if (string.IsNullOrWhiteSpace(matrix.ApiPrefix) || !matrix.ApiPrefix.StartsWith('/', StringComparison.Ordinal))
+        {
+            errors.Add("AuthMatrix.ApiPrefix must start with '/'.");
+        }
+
+        HashSet<string> personaNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            VerifyPersona.AnonymousName,
+        };
+
+        for (int index = 0; index < matrix.Personas.Count; index++)
+        {
+            VerifyPersona? persona = matrix.Personas[index];
+            if (persona is null)
+            {
+                errors.Add($"AuthMatrix.Personas[{index}] must not be null.");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(persona.Name))
+            {
+                errors.Add($"AuthMatrix.Personas[{index}].Name must not be empty.");
+                continue;
+            }
+
+            bool isAnonymousName = string.Equals(persona.Name, VerifyPersona.AnonymousName, StringComparison.OrdinalIgnoreCase);
+            if (!isAnonymousName && !personaNames.Add(persona.Name))
+            {
+                errors.Add($"Duplicate AuthMatrix persona '{persona.Name}'.");
+            }
+
+            if (!persona.IsAnonymous && string.IsNullOrWhiteSpace(persona.UserId))
+            {
+                errors.Add($"AuthMatrix persona '{persona.Name}' must set UserId (or mark IsAnonymous = true).");
+            }
+        }
+
+        HashSet<string> ruleKeys = new(StringComparer.OrdinalIgnoreCase);
+        for (int index = 0; index < matrix.Rules.Count; index++)
+        {
+            AuthMatrixRule? rule = matrix.Rules[index];
+            if (rule is null)
+            {
+                errors.Add($"AuthMatrix.Rules[{index}] must not be null.");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(rule.Method))
+            {
+                errors.Add($"AuthMatrix.Rules[{index}].Method must not be empty.");
+            }
+
+            if (string.IsNullOrWhiteSpace(rule.Pattern) || !rule.Pattern.StartsWith('/', StringComparison.Ordinal))
+            {
+                errors.Add($"AuthMatrix.Rules[{index}].Pattern ('{rule.Pattern}') must start with '/'.");
+            }
+
+            string key = $"{rule.Method.Trim().ToUpperInvariant()} {rule.Pattern.Trim()}";
+            if (!ruleKeys.Add(key))
+            {
+                errors.Add($"Duplicate AuthMatrix rule for '{key}'.");
+            }
+
+            if (rule.AllowAnonymous && (rule.AllowedRoles.Count > 0 || rule.AllowedPersonas.Count > 0))
+            {
+                errors.Add($"AuthMatrix rule '{key}' cannot combine AllowAnonymous with AllowedRoles or AllowedPersonas.");
+            }
+
+            foreach (string personaName in rule.AllowedPersonas)
+            {
+                if (!personaNames.Contains(personaName))
+                {
+                    errors.Add($"AuthMatrix rule '{key}' references unknown persona '{personaName}'.");
+                }
+            }
+
+            foreach ((string personaName, int statusCode) in rule.PersonaExpectedStatuses)
+            {
+                if (!personaNames.Contains(personaName))
+                {
+                    errors.Add($"AuthMatrix rule '{key}' status override references unknown persona '{personaName}'.");
+                }
+
+                if (statusCode < 100 || statusCode > 599)
+                {
+                    errors.Add($"AuthMatrix rule '{key}' has invalid HTTP status override {statusCode} for persona '{personaName}'.");
+                }
+            }
+
+            if (rule.ExpectedAllowedStatus is < 100 or > 599)
+            {
+                errors.Add($"AuthMatrix rule '{key}' has invalid ExpectedAllowedStatus {rule.ExpectedAllowedStatus}.");
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9._:-]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex IdentifierRegex();
+}

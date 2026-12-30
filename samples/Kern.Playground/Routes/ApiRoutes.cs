@@ -28,6 +28,26 @@ public static class ApiRoutes
         MapAuthRoutes(routes);
 
         routes.MapGet(
+            "/me",
+            static (System.Security.Claims.ClaimsPrincipal user) => TypedResults.Ok(new
+            {
+                id = user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+                name = user.Identity?.Name,
+                roles = user.FindAll(System.Security.Claims.ClaimTypes.Role).Select(static c => c.Value).ToArray(),
+            }))
+            .RequireAuthorization()
+            .WithName("api.me");
+
+        routes.MapGet(
+            "/admin/audit",
+            static (ITaskAuditLog auditLog) => TypedResults.Ok(new
+            {
+                entries = auditLog.GetEntries(),
+            }))
+            .RequireAuthorization(static policy => policy.RequireRole("Admin"))
+            .WithName("api.admin.audit");
+
+        routes.MapGet(
             "/tasks",
             static async (ITaskRepository repository, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))

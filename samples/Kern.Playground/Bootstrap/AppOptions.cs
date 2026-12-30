@@ -16,9 +16,11 @@ using Kern.Playground.Models;
 using Kern.Playground.Packages;
 using Kern.Playground.Routes;
 using Kern.Playground.Services;
+using Kern.Playground.Verify;
 using Kern.Playground.Workflows;
 using Kern.RateLimiting;
 using Kern.Realtime;
+using Kern.Verify;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -162,6 +164,7 @@ public static class AppOptions
         }));
 
         options.Packages.Add(new InspirePackage());
+        options.Packages.Add(new KernVerifyPackage(PlaygroundVerification.Configure));
 
         options.Commands.Add(new GenerateTypesCommand());
 

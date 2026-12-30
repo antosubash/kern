@@ -250,14 +250,48 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
                 ? appResult.StandardError
                 : appResult.StandardOutput;
 
-            bool missingVerifyCommand = appExitCode != 0 && IsVerifyCommandMissing(appRawOutput);
-            if (missingVerifyCommand)
+            bool installedVerify = false;
+            if (appExitCode != 0 && IsVerifyCommandMissing(appRawOutput))
             {
-                appRawOutput = _missingVerifyCommandGuidance;
+                VerifyInstallResult installResult = await VerifyInstaller.EnsureInstalledAndWiredAsync(
+                    projectPath,
+                    projectDirectory,
+                    _processRunner,
+                    cancellationToken);
+
+                if (installResult.Succeeded)
+                {
+                    installedVerify = installResult.PackageAdded || installResult.AppOptionsUpdated;
+                    if (!appArgs.Contains("--no-build", StringComparer.Ordinal))
+                    {
+                        appArgs.Insert(2, "--no-build");
+                    }
+
+                    appResult = await _processRunner.RunAsync(
+                        "dotnet",
+                        appArgs,
+                        projectDirectory,
+                        cancellationToken);
+
+                    appExitCode = appResult.ExitCode;
+                    appRawOutput = string.IsNullOrWhiteSpace(appResult.StandardOutput)
+                        ? appResult.StandardError
+                        : appResult.StandardOutput;
+                }
+                else
+                {
+                    appRawOutput = installResult.ErrorMessage ?? _missingVerifyCommandGuidance;
+                }
             }
-            else if (settings.JsonOutput && TryParseJsonElement(appResult.StandardOutput, out JsonElement parsed))
+
+            if (settings.JsonOutput && TryParseJsonElement(appResult.StandardOutput, out JsonElement parsed))
             {
                 appReportJson = parsed;
+            }
+
+            if (installedVerify && !settings.JsonOutput)
+            {
+                _console.MarkupLine("[green]Installed Kern.Verify and registered KernVerifyPackage in Bootstrap/AppOptions.cs.[/]");
             }
         }
 
@@ -291,17 +325,7 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
             RenderStaticTable(staticChecks);
         }
 
-        if (string.Equals(appRawOutput, _missingVerifyCommandGuidance, StringComparison.Ordinal))
-        {
-            Panel panel = new(Markup.Escape(_missingVerifyCommandGuidance))
-            {
-                Header = new PanelHeader("Kern.Verify Not Installed"),
-                Border = BoxBorder.Rounded,
-                BorderStyle = new Style(Color.Yellow),
-            };
-            _console.Write(panel);
-        }
-        else if (!string.IsNullOrWhiteSpace(appRawOutput))
+        if (!string.IsNullOrWhiteSpace(appRawOutput))
         {
             await _console.Profile.Out.Writer.WriteLineAsync(
                 appRawOutput.TrimEnd().AsMemory(),
@@ -312,17 +336,7 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
     }
 
     private const string _missingVerifyCommandGuidance =
-        """
-        This application does not have Kern.Verify registered.
-        Install Kern.Verify and register KernVerifyPackage in Bootstrap/AppOptions.cs:
-
-          dotnet add package Kern.Verify
-          options.Packages.Add(new KernVerifyPackage());
-
-        Or run static build, format, and frontend checks only with:
-
-          kern verify --static-only
-        """;
+        "This application does not have Kern.Verify registered. Run 'dotnet add package Kern.Verify' and register KernVerifyPackage in Bootstrap/AppOptions.cs, or run 'kern verify --static-only'.";
 
     private static bool IsVerifyCommandMissing(string? output) =>
         !string.IsNullOrWhiteSpace(output) &&

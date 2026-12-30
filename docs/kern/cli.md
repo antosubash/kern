@@ -76,7 +76,7 @@ Prints a diagnostic table containing:
 kern verify [--feature <NAME>] [--category <NAME>] [--app-only] [--no-browser] [--json] [--list]
 ```
 
-Runs solution build, formatting, frontend checks (when `package.json` is present), built-in framework verifiers, the fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks. Use `--app-only` to skip outer build/frontend steps, `--no-browser` to skip Playwright UI checks, `--list` to enumerate registered verifiers, and `--json` for machine-readable output. See [Verification Framework](verification.md) for full details.
+Runs solution build, formatting, frontend checks (when `package.json` is present), built-in framework verifiers, the fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks. If the target app does not yet have `Kern.Verify` installed, `kern verify` automatically installs `Kern.Verify`, registers `KernVerifyPackage` in `Bootstrap/AppOptions.cs`, rebuilds, and runs verification. Use `--static-only` to run only build/format/frontend checks, `--app-only` to skip outer build/frontend steps, `--no-browser` to skip Playwright UI checks, `--list` to enumerate registered verifiers, and `--json` for machine-readable output. See [Verification Framework](verification.md) for full details.
 
 ## App Command Passthrough
 

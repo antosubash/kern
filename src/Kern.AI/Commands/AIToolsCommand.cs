@@ -30,10 +30,10 @@ public sealed class AIToolsCommand : IKernCommand
 
         Table table = new Table()
             .Border(TableBorder.Rounded)
-            .AddColumn("Name")
-            .AddColumn("Subsystem")
-            .AddColumn("Mutation")
-            .AddColumn("Approval Default")
+            .AddColumn(new TableColumn("Name").NoWrap())
+            .AddColumn(new TableColumn("Subsystem").NoWrap())
+            .AddColumn(new TableColumn("Mutation").NoWrap())
+            .AddColumn(new TableColumn("Approval").NoWrap())
             .AddColumn("Description");
 
         foreach (KernBuiltInToolDescriptor tool in tools)

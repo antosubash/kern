@@ -15,6 +15,13 @@ public sealed class DbMigrateCommand<TContext> : IKernCommand
     public async Task<int> ExecuteAsync(KernCommandContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (context.Arguments.Count > 0)
+        {
+            context.Console.MarkupLine($"[red]{Markup.Escape($"Unknown option or argument '{context.Arguments[0]}'.")}[/]");
+            return 1;
+        }
 
         await using AsyncServiceScope scope = context.App.Services.CreateAsyncScope();
         TContext db = scope.ServiceProvider.GetRequiredService<TContext>();

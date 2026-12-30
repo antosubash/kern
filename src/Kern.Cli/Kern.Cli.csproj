@@ -5,6 +5,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>kern</ToolCommandName>
     <PackageId>Kern.Cli</PackageId>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <PackageDescription>CLI tool for scaffolding, developing, and inspecting Kern .NET 11 monolith applications.</PackageDescription>
   </PropertyGroup>
 

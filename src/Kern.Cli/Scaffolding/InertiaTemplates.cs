@@ -20,6 +20,7 @@ internal static class InertiaTemplates
             ["Resources/views/app.html"] = AppHtml(),
             ["Resources/css/app.css"] = AppCss(),
             ["Resources/js/app.tsx"] = AppTsx(),
+            ["Resources/js/lib/useKernLive.ts"] = InertiaRealtimeTemplates.UseKernLiveTs(),
             ["Resources/js/vite-env.d.ts"] = "/// <reference types=\"vite/client\" />\n",
             ["Resources/js/pages/Home.tsx"] = HomeTsx(appName),
             ["package.json"] = PackageJson(appName),
@@ -303,6 +304,7 @@ internal static class InertiaTemplates
           },
           "dependencies": {
             "@inertiajs/react": "^3.12.0",
+            "@microsoft/signalr": "^11.0.0",
             "react": "^19.3.1",
             "react-dom": "^19.3.1"
           },
@@ -441,6 +443,7 @@ internal static class InertiaTemplates
         - `Resources/views/app.html` — root Inertia HTML shell (`{{title}}`, `{{head}}`, `{{body}}`).
         - `Resources/css/app.css` — Tailwind 4 stylesheet entry.
         - `Resources/js/app.tsx` — Inertia React bootstrap.
+        - `Resources/js/lib/useKernLive.ts` — SignalR client hook bridging `.Live(...)` Inertia props.
         - `Resources/js/pages/` — typed React page components.
         - `docs/kern/` — version-matched Kern framework reference guides.
 

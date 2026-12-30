@@ -42,6 +42,7 @@ public sealed partial class CliScaffoldTests
         "Models/HomeProps.cs",
         "Resources/views/app.html",
         "Resources/js/app.tsx",
+        "Resources/js/lib/useKernLive.ts",
         "Resources/js/vite-env.d.ts",
         "Resources/js/pages/Home.tsx",
         "package.json",
@@ -148,6 +149,7 @@ public sealed partial class CliScaffoldTests
 
             Assert.Equal("myinertiaapp", root.GetProperty("name").GetString());
             Assert.Equal("^3.12.0", deps.GetProperty("@inertiajs/react").GetString());
+            Assert.Equal("^11.0.0", deps.GetProperty("@microsoft/signalr").GetString());
             Assert.Equal("^19.3.1", deps.GetProperty("react").GetString());
             Assert.Equal("^19.3.1", deps.GetProperty("react-dom").GetString());
             Assert.Equal("^8.4.6", devDeps.GetProperty("vite").GetString());
@@ -166,6 +168,12 @@ public sealed partial class CliScaffoldTests
                 Path.Combine(tempDir, "Resources/js/vite-env.d.ts"),
                 TestContext.Current.CancellationToken);
             Assert.Contains("vite/client", viteEnv, StringComparison.Ordinal);
+
+            string useKernLive = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Resources/js/lib/useKernLive.ts"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("export function useKernLive", useKernLive, StringComparison.Ordinal);
+            Assert.Contains("@microsoft/signalr", useKernLive, StringComparison.Ordinal);
         }
         finally
         {

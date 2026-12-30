@@ -7,6 +7,7 @@ using Kern.Playground.Data;
 using Kern.Playground.Jobs;
 using Kern.Playground.Routes;
 using Kern.Playground.Services;
+using Kern.Playground.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Playground.Bootstrap;
@@ -47,6 +48,7 @@ public static class AppOptions
                     }
 
                     jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
+                    jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
                 });
 
                 services.AddKernInertia(static inertia =>
@@ -74,6 +76,7 @@ public static class AppOptions
 
         options.Commands.Add(new GenerateTypesCommand());
         options.AddKernJobCommands();
+        options.AddKernWorkflowCommands();
         if (usePostgres)
         {
             options.AddKernDatabaseCommands<PlaygroundDbContext>();

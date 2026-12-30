@@ -1,0 +1,5 @@
+- Added durable, multi-node-safe replay-journaled workflows in `Kern.Jobs.Workflows` (`IKernWorkflow`, `WorkflowRun` with `DoAsync`, `StepAsync<T>`, `SleepAsync`, `SleepUntilAsync`, and `WaitForAsync<T>`).
+- Added pluggable `IWorkflowStore` with PostgreSQL (`PostgresWorkflowStore`, advisory-locked DDL, fenced `lease_token` mutations, atomic token resolution) and `InMemoryWorkflowStore` implementations passing a shared contract test suite.
+- Added `IKernWorkflowEngine`, internal `WorkflowAdvanceJob` dispatch over existing `KernQueueWorker` workers, and Spectre.Console CLI commands (`workflow:list`, `workflow:status`, `workflow:cancel`).
+- Wired a three-step `TaskApprovalWorkflow` into `samples/Kern.Playground` with approval, inspection, and token-resolution endpoints.
+- Added `docs/kern/workflows.md`, workflow architecture notes in `docs/decisions.md`, and contract, replay-engine, CLI, and multi-node tests.

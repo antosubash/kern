@@ -75,6 +75,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *`WolverineFx`:* Full messaging/CQRS host competing with Kern's explicit `Bootstrap/AppOptions.cs` + Minimal APIs; lacks Laravel Go's replay-journaled workflow model.
   - *`TickerQ`:* Cron/time scheduler rather than a unified durable queue + replay-journaled workflow engine; .NET 11 `PeriodicTimer` already covers repeating node-local ticks.
 
+### 10. Phase 3 (PR #7): Replay-journaled workflows over `Kern.Jobs` (Rules 5, 6 & 36)
+- **Decision:** Build durable multi-day workflows inside `src/Kern.Jobs/Workflows/` directly on top of the existing `IQueueDriver` workers (`WorkflowAdvanceJob`) and a pluggable `IWorkflowStore` (`PostgresWorkflowStore` + `InMemoryWorkflowStore`). Steps replay deterministically from an append-only step journal (`kern_workflow_steps`), run mutations are fenced by per-lease `lease_token`, sleeps and wait timeouts schedule delayed `WorkflowAdvanceJob` entries with deduplication keys, and external tokens resolve atomically with `FOR UPDATE`.
+- **Rejected packages:**
+  - *`Elsa`:* Heavy designer/activity runtime duplicating ASP.NET Core DI, routing, and persistence conventions instead of plain C# async handlers.
+  - *`DurableTask` / `Temporalio`:* Require separate storage hubs or external server clusters, conflicting with Kern's single-database PostgreSQL monolith baseline.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

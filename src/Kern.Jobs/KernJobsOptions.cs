@@ -1,4 +1,5 @@
 using Kern.Jobs.Ticks;
+using Kern.Jobs.Workflows;
 
 namespace Kern.Jobs;
 
@@ -34,6 +35,8 @@ public sealed class KernJobsOptions
 
     public IList<KernJobRegistration> Jobs { get; } = [];
 
+    public IList<KernWorkflowRegistration> Workflows { get; } = [];
+
     public IList<KernTick> Ticks { get; } = [];
 
     public KernJobsOptions RegisterJob<TJob, THandler>(
@@ -48,6 +51,21 @@ public sealed class KernJobsOptions
         string resolvedName = name ?? (typeof(TJob).FullName ?? typeof(TJob).Name).ToLowerInvariant();
 #pragma warning restore CA1308
         Jobs.Add(new KernJobRegistration(resolvedName, typeof(TJob), typeof(THandler), jobOptions));
+        return this;
+    }
+
+    public KernJobsOptions RegisterWorkflow<TWorkflow, THandler>(
+        string? name = null,
+        Action<KernWorkflowOptions>? configure = null)
+        where TWorkflow : IKernWorkflow
+        where THandler : class, IKernWorkflowHandler<TWorkflow>
+    {
+        KernWorkflowOptions workflowOptions = new() { Queue = DefaultQueue };
+        configure?.Invoke(workflowOptions);
+#pragma warning disable CA1308 // Workflow names are constrained to lowercase by KernJobsValidator.
+        string resolvedName = name ?? (typeof(TWorkflow).FullName ?? typeof(TWorkflow).Name).ToLowerInvariant();
+#pragma warning restore CA1308
+        Workflows.Add(new KernWorkflowRegistration(resolvedName, typeof(TWorkflow), typeof(THandler), workflowOptions));
         return this;
     }
 }

@@ -1,3 +1,4 @@
+using Kern.Core.Pagination;
 using Kern.Inertia;
 
 namespace Kern.Playground.Models;
@@ -20,10 +21,15 @@ public sealed record HomePageProps(
 public sealed record TaskStats(int Total, int Completed, int Pending);
 
 [KernProps]
+public sealed record TaskListQueryProps(string Mode, string Sort, string Dir, int PerPage);
+
+[KernProps]
 public sealed record TasksPageProps(
     string AppName,
     int TaskCount,
-    IReadOnlyList<TaskItem> Tasks,
+    Paginated<TaskItem>? Tasks,
+    CursorPage<TaskItem>? CursorTasks,
+    TaskListQueryProps Query,
     TaskStats? Stats,
     IReadOnlyList<string>? Tips,
     string? Summary);

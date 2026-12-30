@@ -1,4 +1,5 @@
 using Kern.Core.Idempotency;
+using Kern.Core.Pagination;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
@@ -19,8 +20,43 @@ public static class TaskRoutes
 
         routes.MapGet(
             "/tasks",
-            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))
+            static async (
+                HttpContext httpContext,
+                ITaskRepository repository,
+                IKernCursorCodec cursorCodec,
+                CancellationToken cancellationToken) =>
+            {
+                IQueryCollection query = httpContext.Request.Query;
+                if (query.Count == 0)
+                {
+                    return TypedResults.Ok(await repository.GetAllAsync(cancellationToken));
+                }
+
+                if (!TaskListRequestParser.TryParse(
+                    query,
+                    cursorCodec,
+                    out ParsedTaskListRequest? parsed,
+                    out IResult? problemResult) ||
+                    parsed is null)
+                {
+                    return problemResult!;
+                }
+
+                if (string.Equals(parsed.Mode, TaskListRequestParser.CursorMode, StringComparison.Ordinal) &&
+                    parsed.CursorQuery is not null)
+                {
+                    CursorPage<TaskItem> cursorPage = await repository.GetCursorPageAsync(
+                        parsed.CursorQuery,
+                        cursorCodec,
+                        cancellationToken);
+                    return TypedResults.Ok(cursorPage);
+                }
+
+                Paginated<TaskItem> paginated = await repository.GetPageAsync(
+                    parsed.PageQuery!,
+                    cancellationToken);
+                return TypedResults.Ok(paginated);
+            })
             .WithName("api.tasks.index");
 
         routes.MapGet(

@@ -1,4 +1,5 @@
 using Kern.Core;
+using Kern.Core.Pagination;
 using Kern.Playground.Models;
 
 namespace Kern.Playground.Services;
@@ -51,6 +52,92 @@ public sealed class InMemoryTaskRepository : ITaskRepository
         {
             return Task.FromResult<IReadOnlyList<TaskItem>>([.. _tasks]);
         }
+    }
+
+    public Task<Paginated<TaskItem>> GetPageAsync(PageQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<Paginated<TaskItem>>(cancellationToken);
+        }
+
+        string sort = TaskPagination.NormalizeSort(query.Sort);
+        bool descending = query.Direction == SortDirection.Descending;
+
+        TaskItem[] snapshot;
+        lock (_lock)
+        {
+            snapshot = [.. _tasks];
+        }
+
+        IEnumerable<TaskItem> ordered = (sort, descending) switch
+        {
+            (TaskPagination.SortTitle, true) => snapshot.OrderByDescending(static task => task.Title, StringComparer.Ordinal).ThenByDescending(static task => task.Id),
+            (TaskPagination.SortTitle, false) => snapshot.OrderBy(static task => task.Title, StringComparer.Ordinal).ThenBy(static task => task.Id),
+            (TaskPagination.SortCreatedAt, true) => snapshot.OrderByDescending(static task => task.CreatedAt).ThenByDescending(static task => task.Id),
+            (TaskPagination.SortCreatedAt, false) => snapshot.OrderBy(static task => task.CreatedAt).ThenBy(static task => task.Id),
+            (TaskPagination.SortDone, true) => snapshot.OrderByDescending(static task => task.Done).ThenByDescending(static task => task.Id),
+            (TaskPagination.SortDone, false) => snapshot.OrderBy(static task => task.Done).ThenBy(static task => task.Id),
+            (_, true) => snapshot.OrderByDescending(static task => task.Id),
+            _ => snapshot.OrderBy(static task => task.Id),
+        };
+
+        return Task.FromResult(ordered.Paginate(query));
+    }
+
+    public Task<CursorPage<TaskItem>> GetCursorPageAsync(
+        CursorQuery query,
+        IKernCursorCodec cursorCodec,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(cursorCodec);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<CursorPage<TaskItem>>(cancellationToken);
+        }
+
+        string sort = TaskPagination.NormalizeSort(query.Sort);
+        TaskItem[] snapshot;
+        lock (_lock)
+        {
+            snapshot = [.. _tasks];
+        }
+
+        CursorPage<TaskItem> page = sort switch
+        {
+            TaskPagination.SortTitle => snapshot.CursorPaginate(
+                query,
+                sort,
+                static task => task.Title,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose),
+            TaskPagination.SortCreatedAt => snapshot.CursorPaginate(
+                query,
+                sort,
+                static task => task.CreatedAt,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose),
+            TaskPagination.SortDone => snapshot.CursorPaginate(
+                query,
+                sort,
+                static task => task.Done,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose),
+            _ => snapshot.CursorPaginate(
+                query,
+                TaskPagination.SortId,
+                static task => task.Id,
+                static task => task.Id,
+                cursorCodec,
+                TaskPagination.CursorPurpose),
+        };
+
+        return Task.FromResult(page);
     }
 
     public Task<int> CountAsync(CancellationToken cancellationToken)

@@ -54,6 +54,14 @@ export interface AuthUserSummary {
   readonly name: string;
 }
 
+export interface CursorPage<T> {
+  readonly items: readonly T[];
+  readonly perPage: number;
+  readonly nextCursor: string | null;
+  readonly prevCursor: string | null;
+  readonly hasMore: boolean;
+}
+
 export interface HomeLinks {
   readonly tasks: string;
   readonly ssr: string;
@@ -77,6 +85,16 @@ export interface LoginPageProps {
   readonly demoEmail: string;
 }
 
+export interface Paginated<T> {
+  readonly items: readonly T[];
+  readonly page: number;
+  readonly perPage: number;
+  readonly total: number;
+  readonly totalPages: number;
+  readonly hasNext: boolean;
+  readonly hasPrevious: boolean;
+}
+
 export interface RouteHighlight {
   readonly pattern: string;
   readonly label: string;
@@ -91,6 +109,13 @@ export interface TaskItem {
   readonly createdAt: string;
 }
 
+export interface TaskListQueryProps {
+  readonly mode: string;
+  readonly sort: string;
+  readonly dir: string;
+  readonly perPage: number;
+}
+
 export interface TaskStats {
   readonly total: number;
   readonly completed: number;
@@ -100,7 +125,9 @@ export interface TaskStats {
 export interface TasksPageProps {
   readonly appName: string;
   readonly taskCount: number;
-  readonly tasks: readonly TaskItem[];
+  readonly tasks: Paginated<TaskItem> | null;
+  readonly cursorTasks: CursorPage<TaskItem> | null;
+  readonly query: TaskListQueryProps;
   readonly stats: TaskStats | null;
   readonly tips: readonly string[] | null;
   readonly summary: string | null;

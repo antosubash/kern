@@ -242,6 +242,14 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Allowlisting all response headers or relying only on a denylist:* Risks leaking custom secret/session headers on replay; combining an explicit safe allowlist with a hard forbidden-header denylist enforces Rule 14 fail-closed.
   - *Buffering unbounded response bodies in memory before caching:* Exposes nodes to memory exhaustion; `TeeCaptureStream` streams directly to the client and drops its capture buffer on overflow while releasing the in-flight claim.
 
+### 32. Pagination & Query Helpers (`Kern.Core.Pagination`, `Kern.Data.Pagination`, `Kern.Generators`) (Rules 5, 8, 9, 11, 14 & 16)
+- **Decision:** Keep pagination models (`Paginated<T>`, `CursorPage<T>`, `SortDirection`), strict query-string parsing (`PaginationQueryParser` rejecting unknown, duplicate, conflicting, negative, non-integer, and oversized parameters with HTTP 400 `ValidationProblemDetails`), tamper-evident encrypted cursor encoding (`IKernCursorCodec` / `DataProtectionCursorCodec` backed by ASP.NET Core `IDataProtectionProvider` with chained purpose strings and registered via opt-in `AddKernPagination()`), in-memory parity helpers (`KernEnumerablePaginationExtensions`), and the pure C# zero-JS Blazor SSR `KernPager` component (using Rule 16 `/vendor/kern-ui/kern-ui.css` tokens) inside `src/Kern.Core/Pagination/` while keeping `Kern.Core.csproj` on `Microsoft.NET.Sdk`. Add EF Core `PaginateAsync` and parameterized keyset `CursorPaginateAsync` extensions directly over `IQueryable<T>` in `src/Kern.Data/Pagination/`. Teach `Kern.Generators` to emit reusable generic `Paginated<T>` and `CursorPage<T>` TypeScript interfaces while preserving `KERN001` diagnostics for unsupported inner types. Zero new NuGet or npm packages.
+- **Rejected ideas:**
+  - *Switching `Kern.Core.csproj` to `Microsoft.NET.Sdk.Razor`:* Unnecessary SDK change for a single lightweight `ComponentBase` pager; pure C# `BuildRenderTree` with literal sequence numbers keeps `Kern.Core` minimal.
+  - *Returning raw unencrypted IDs/sort keys as Base64 cursors:* Leaks database key ordering/values and permits tampering or cross-endpoint replay (Rule 14); Data Protection encrypts, authenticates, and chains per-endpoint purpose strings across multi-node clusters.
+  - *Wrapping EF Core in a custom query builder or repository base class:* Duplicates EF Core's `IQueryable<T>` and violates Rules 5 & 8.
+  - *Silently clamping negative pages, oversized `perPage`, or ignoring unknown sort/query parameters:* Violates Rule 11; bad inputs return explicit HTTP 400 `ValidationProblemDetails`.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

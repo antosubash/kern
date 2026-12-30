@@ -156,4 +156,19 @@ public sealed class InMemoryTaskRepository : ITaskRepository
             return Task.FromResult(true);
         }
     }
+
+    internal bool Remove(int id)
+    {
+        lock (_lock)
+        {
+            int index = _tasks.FindIndex(task => task.Id == id);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _tasks.RemoveAt(index);
+            return true;
+        }
+    }
 }

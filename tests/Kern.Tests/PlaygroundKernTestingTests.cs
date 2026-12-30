@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using Kern.Data;
+using Kern.Data.Outbox;
 using Kern.Mail;
 using Kern.Playground.Components.Mail;
 using Kern.Playground.Data;
@@ -227,8 +228,21 @@ public sealed class PlaygroundKernTestingTests
                     configureServices: static (services, connectionString) =>
                     {
                         services.RemoveAll<ITaskRepository>();
+                        services.RemoveAll<ITaskOutboxWriter>();
+                        services.RemoveAll<IOutboxStore>();
+                        services.RemoveAll<InMemoryOutboxStore>();
                         services.AddKernPostgres<PlaygroundDbContext>(postgres => postgres.ConnectionString = connectionString);
                         services.AddScoped<ITaskRepository, PostgresTaskRepository>();
+                        services.AddScoped<ITaskOutboxWriter, PostgresTaskOutboxWriter>();
+                        services.AddSingleton<IOutboxStore>(sp =>
+                        {
+                            KernOutboxOptions outboxOptions = sp.GetRequiredService<KernOutboxOptions>();
+                            return new PostgresOutboxStore(
+                                connectionString,
+                                sp.GetRequiredService<TimeProvider>(),
+                                outboxOptions.UseClientClock,
+                                outboxOptions);
+                        });
                     });
             },
             ct))

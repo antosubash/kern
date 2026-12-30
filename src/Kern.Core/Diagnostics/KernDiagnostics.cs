@@ -20,6 +20,7 @@ public static class KernDiagnostics
     public const string MailName = "Kern.Mail";
     public const string StorageName = "Kern.Storage";
     public const string LocksName = "Kern.Locks";
+    public const string OutboxName = "Kern.Outbox";
 
     public const string Version = "1.0.0";
 
@@ -35,6 +36,7 @@ public static class KernDiagnostics
         MailName,
         StorageName,
         LocksName,
+        OutboxName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -49,6 +51,7 @@ public static class KernDiagnostics
         MailName,
         StorageName,
         LocksName,
+        OutboxName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -71,6 +74,8 @@ public static class KernDiagnostics
 
     public static ActivitySource LocksSource { get; } = new(LocksName, Version);
 
+    public static ActivitySource OutboxSource { get; } = new(OutboxName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -90,6 +95,8 @@ public static class KernDiagnostics
     public static Meter StorageMeter { get; } = new(StorageName, Version);
 
     public static Meter LocksMeter { get; } = new(LocksName, Version);
+
+    public static Meter OutboxMeter { get; } = new(OutboxName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -170,6 +177,11 @@ public static class KernDiagnostics
         "kern.lock.operations",
         unit: "{operation}",
         description: "Number of distributed lock operations.");
+
+    public static Counter<long> OutboxMessagesRelayed { get; } = OutboxMeter.CreateCounter<long>(
+        "kern.outbox.messages.relayed",
+        unit: "{message}",
+        description: "Number of transactional outbox messages relayed to subsystem handlers.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

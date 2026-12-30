@@ -8,6 +8,7 @@ using Kern.Cache;
 using Kern.Cache.Stores;
 using Kern.Core.Locks;
 using Kern.Data.Locks;
+using Kern.Data.Outbox;
 using Kern.Data.Testing;
 using Kern.Jobs;
 using Kern.Jobs.Drivers;
@@ -252,6 +253,23 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(1, lockResult.FencingToken);
         }
 
+        long outboxMessageId;
+        await using (PostgresOutboxStore outboxStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await outboxStore.EnsureSchemaAsync(cancellationToken);
+            OutboxEnqueueResult enqueuedOutbox = await outboxStore.InsertAsync(
+                new OutboxEnqueueRequest("job", """{"step":"before-upgrade"}""", DedupKey: "upgrade-outbox-1"),
+                transaction: null,
+                cancellationToken);
+
+            Assert.True(enqueuedOutbox.Enqueued);
+            Assert.NotNull(enqueuedOutbox.Id);
+            outboxMessageId = enqueuedOutbox.Id.Value;
+        }
+
         // Phase 2: simulate upgraded nodes re-running migrations/schema init on the same database.
         await using (PlaygroundDbContext upgradedDbContext = CreateDbContext(database.ConnectionString))
         {
@@ -459,6 +477,26 @@ public sealed class UpgradeCompatibilityTests
                 cancellationToken);
             Assert.True(reacquired.Acquired);
             Assert.Equal(2, reacquired.FencingToken);
+        }
+
+        await using (PostgresOutboxStore upgradedOutboxStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedOutboxStore.EnsureSchemaAsync(cancellationToken);
+            IReadOnlyList<OutboxClaimedMessage> claimed = await upgradedOutboxStore.ClaimBatchAsync(
+                batchSize: 10,
+                leaseDuration: TimeSpan.FromMinutes(1),
+                workerId: "upgraded-outbox-worker",
+                cancellationToken);
+
+            OutboxClaimedMessage persistedOutbox = Assert.Single(claimed);
+            Assert.Equal(outboxMessageId, persistedOutbox.Id);
+            Assert.Equal("job", persistedOutbox.Kind);
+            Assert.Equal("upgrade-outbox-1", persistedOutbox.DedupKey);
+            using JsonDocument outboxDoc = JsonDocument.Parse(persistedOutbox.PayloadJson);
+            Assert.Equal("before-upgrade", outboxDoc.RootElement.GetProperty("step").GetString());
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Kern.Data;
 using Npgsql;
 using NpgsqlTypes;
@@ -169,13 +170,48 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         Volatile.Write(ref _schemaEnsured, 1);
     }
 
-    public async Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken)
+    public Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken) =>
+        PushAsync(item, transaction: null, cancellationToken);
+
+    public async Task<QueueEnqueueResult> PushAsync(
+        QueueEnqueueItem item,
+        DbTransaction? transaction,
+        CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ValidateEnqueueItem(item);
 
+        if (transaction is not null)
+        {
+            NpgsqlTransaction npgsqlTransaction = transaction as NpgsqlTransaction
+                ?? throw new ArgumentException(
+                    $"PostgresQueueDriver requires an {nameof(NpgsqlTransaction)} when a transaction is provided.",
+                    nameof(transaction));
+
+            if (npgsqlTransaction.Connection is null)
+            {
+                throw new InvalidOperationException("The provided NpgsqlTransaction is no longer bound to an open connection.");
+            }
+
+            // Ensure schema on an independent connection so caller transactions are never aborted by DDL.
+            await EnsureSchemaAsync(cancellationToken);
+            return await ExecutePushAsync(npgsqlTransaction.Connection, npgsqlTransaction, item, cancellationToken);
+        }
+
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = new(_useClientClock ? _pushClientClockSql : _pushDbClockSql, connection);
+        return await ExecutePushAsync(connection, transaction: null, item, cancellationToken);
+    }
+
+    private async Task<QueueEnqueueResult> ExecutePushAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        QueueEnqueueItem item,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(
+            _useClientClock ? _pushClientClockSql : _pushDbClockSql,
+            connection,
+            transaction);
         command.Parameters.Add("queue", NpgsqlDbType.Text).Value = item.Queue;
         command.Parameters.Add("jobType", NpgsqlDbType.Text).Value = item.JobType;
         command.Parameters.Add("payload", NpgsqlDbType.Jsonb).Value = item.PayloadJson;

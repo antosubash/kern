@@ -91,6 +91,7 @@ public static class KernJobsExtensions
         services.AddSingleton<IKernWorkflowEngine, KernWorkflowEngine>();
         services.AddSingleton<IKernScheduler, KernScheduler>();
         services.AddSingleton<KernQueueWorker>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.JobOutboxHandler>());
 
         if (options.Ticks.Count > 0)
         {

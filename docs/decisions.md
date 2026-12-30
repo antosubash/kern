@@ -227,6 +227,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Taking a dependency on xUnit/NUnit/MSTest inside `Kern.Testing`:* Ties consuming apps to one test runner; throwing `KernAssertionException` keeps `Kern.Testing` runner-agnostic.
   - *Mutating process environment variables (`DATABASE_URL`) in `UsePostgres(...)`:* Breaks concurrent isolated test apps and violates Rule 9; `KernTestApp` passes connection strings through per-host `IConfiguration` and optional `configureServices`.
 
+### 29. Multi-Node Transactional Outbox (`Kern.Data.Outbox`) (Rules 3, 4, 9, 10, 14 & 20)
+- **Decision:** Place the core transactional outbox (`IKernOutbox`, `IOutboxStore`, `IOutboxHandler`, `PostgresOutboxStore`, `InMemoryOutboxStore`, `KernOutboxRelayService`, `KernOutboxPackage`, `outbox:status`, `outbox:relay`) inside `Kern.Data/Outbox/` rather than creating a new packable project, and place subsystem adapters (`JobOutboxHandler`, `MailOutboxHandler`, `RealtimeOutboxHandler`) in `Kern.Jobs`, `Kern.Mail`, and `Kern.Realtime` (all registered via `TryAddEnumerable`). Persist rows in `kern_outbox_messages` (lock-free `to_regclass` fast-path + advisory lock `739182652`), claim batches with `FOR UPDATE SKIP LOCKED` + `lease_token` fencing on PostgreSQL `now()`, enforce idempotency with `ux_kern_outbox_dedup` (`WHERE dedup_key IS NOT NULL`), and keep `Kern.Jobs` direct-enlistment available via `PostgresQueueDriver.PushAsync(item, DbTransaction?, ct)`. Relay `mail` and `realtime` through `IKernMailer` / `SendMailJob` and `IKernBroadcaster` so external drivers (such as `Kern.Redis`, SMTP, and HTTP mail APIs) receive at-least-once post-commit delivery with derived `outbox:{id}` deduplication keys. Zero new NuGet packages.
+- **Rejected ideas:**
+  - *Adding a separate `Kern.Outbox` NuGet package:* Would introduce unnecessary package-count drift and circular dependency pressure with `Kern.Jobs`, `Kern.Mail`, and `Kern.Realtime`, which already depend on `Kern.Data`.
+  - *Storing exception messages or raw payloads in relay telemetry/logs/CLI:* Violates Rule 14; relay spans/metrics emit only `kern.outbox.kind` and `kern.outbox.outcome`, and `FailAsync` records only the exception type name during relay.
+  - *Two-phase commit (2PC / XA) across PostgreSQL, Redis, and SMTP:* Adds fragile cross-system coordination unsupported by HTTP/SMTP mail providers and Redis pub/sub; the PostgreSQL outbox + at-least-once fenced relay is simpler and resilient to node crashes.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

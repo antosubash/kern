@@ -14,7 +14,7 @@ pg_dump --format=custom --no-owner --no-privileges \
 
 Keep the existing database volume and **preserve `kern_data_protection_keys`**. Active authentication cookies and antiforgery tokens are protected by the XML keys stored in `kern_data_protection_keys`; dropping or rotating away those keys during a deploy signs out active users and breaks rolling deploys where old and new web nodes serve traffic side by side.
 
-> **Do not truncate or recreate Kern subsystem tables** (`kern_auth_sessions`, `kern_data_protection_keys`, `kern_api_tokens`, `kern_auth_tokens`, `kern_jobs`, `kern_failed_jobs`, `kern_schedules`, `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`, `kern_locks`, `kern_outbox_messages`) during an upgrade.
+> **Do not truncate or recreate Kern subsystem tables** (`kern_auth_sessions`, `kern_data_protection_keys`, `kern_api_tokens`, `kern_auth_tokens`, `kern_jobs`, `kern_failed_jobs`, `kern_schedules`, `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`, `kern_locks`, `kern_outbox_messages`, `kern_idempotency_keys`) during an upgrade.
 
 ## 2. Additive EF Core migrations and subsystem schemas
 
@@ -41,10 +41,11 @@ Kern's built-in subsystem schemas are created and verified idempotently at start
 | Schedules (`Kern.Jobs.Scheduling`) | `kern_schedules` | `739182651` |
 | Transactional outbox (`Kern.Data.Outbox`) | `kern_outbox_messages` | `739182652` |
 | Distributed locks (`Kern.Data.Locks`) | `kern_locks` | `739182653` |
+| HTTP idempotency (`Kern.Data.Idempotency`) | `kern_idempotency_keys` | `739182655` |
 
 The remaining packages own **no** PostgreSQL tables:
 
-- `Kern.Data` runs your application's EF Core `DbContext` migrations (and optionally hosts `KernOutboxPackage` for `kern_outbox_messages` and `KernLocksPackage` for `kern_locks`).
+- `Kern.Data` runs your application's EF Core `DbContext` migrations (and optionally hosts `KernOutboxPackage` for `kern_outbox_messages`, `KernLocksPackage` for `kern_locks`, and `KernIdempotencyPackage` for `kern_idempotency_keys`).
 - `Kern.Realtime` uses PostgreSQL `LISTEN`/`NOTIFY` pub/sub channels without persistent tables.
 - `Kern.Mail` dispatches transactional email through `Kern.Jobs` (`kern_jobs` / `kern_failed_jobs`).
 - `Kern.Storage` stores objects in S3-compatible storage, local disk, or memory.
@@ -119,6 +120,7 @@ After all web and worker nodes are running the new build, verify health and ever
 - [ ] `kern cache:stats` (when `Kern.Cache` is installed) confirms connectivity to `kern_cache_entries` and expected entry counts.
 - [ ] `kern ratelimit:list` (when `Kern.RateLimiting` is installed) confirms active fixed-window buckets are readable from `kern_rate_limits`.
 - [ ] `kern lock:list` (when `KernLocksPackage` is installed) confirms active locks and fencing tokens are readable from `kern_locks`.
+- [ ] `kern idempotency:prune` (when `KernIdempotencyPackage` is installed) completes cleanly against `kern_idempotency_keys`.
 - [ ] An authenticated session created **before** the upgrade stays valid on new nodes, and a session created on a new node stays valid on still-running old nodes during rollout (confirming `kern_data_protection_keys` and `kern_auth_sessions` remain compatible).
 - [ ] Jobs enqueued **before** the upgrade drain cleanly on upgraded workers (and jobs enqueued by new nodes remain claimable by old workers during rollout).
 
@@ -127,6 +129,6 @@ After all web and worker nodes are running the new build, verify health and ever
 Per Rule 40, rehearse upgrades against an isolated copy of production-shaped data before deploying:
 
 1. **Automated compatibility tests:** Kern's test suite verifies data durability and rolling-deploy invariants in:
-   - `UpgradeCompatibilityTests.ExistingPostgresData_SurvivesRepeatedMigrationsAndStoreReinitialization` — seeds EF Core task rows, queue jobs, workflow runs, recurring schedules, AI agent sessions, Data Protection XML keys, auth sessions, API tokens, auth verification/reset tokens, cache entries, rate-limit buckets, and distributed locks (`kern_locks`), then re-runs migrations and reinitializes every PostgreSQL store.
+   - `UpgradeCompatibilityTests.ExistingPostgresData_SurvivesRepeatedMigrationsAndStoreReinitialization` — seeds EF Core task rows, queue jobs, workflow runs, recurring schedules, AI agent sessions, Data Protection XML keys, auth sessions, API tokens, auth verification/reset tokens, cache entries, rate-limit buckets, distributed locks (`kern_locks`), transactional outbox messages (`kern_outbox_messages`), and HTTP idempotency keys (`kern_idempotency_keys`), then re-runs migrations and reinitializes every PostgreSQL store.
    - `UpgradeRollingDeployTests` — verifies two independent `WebApplication` hosts sharing one PostgreSQL database keep auth cookies valid and drain jobs bidirectionally, verifies additive DDL upgrades from legacy `kern_auth_sessions` / `kern_data_protection_keys` schemas preserve rows while creating `kern_api_tokens` and `kern_auth_tokens`, and verifies the lock-free `to_regclass(...)` fast-path completes immediately while uncommitted DML holds row locks across all primary tables.
 2. **Side-by-side release rehearsal:** Restore the previously published `Kern.*` release into an isolated package cache (`dotnet restore --packages <isolated-dir>`) so local pack caches cannot mask the published binaries, seed live data on a temporary database, then start a second app built against the target release `<version>` alongside the old process. Verify bidirectional cookie auth, bidirectional job draining, intact workflow/AI/cache/rate-limit state, and additive creation of any newly introduced tables before dropping the temporary database and rehearsal directory.

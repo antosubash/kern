@@ -1,0 +1,4 @@
+- Add HTTP `Idempotency-Key` support for unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`) with `Kern.Core.Idempotency` (`IIdempotencyStore`, `InMemoryIdempotencyStore`, `KernIdempotencyOptions`, `KernIdempotencyEndpointFilter`, `.RequireIdempotency(...)`, `idempotency:prune`, and `KernDiagnostics.IdempotencySource`/`IdempotencyRequests`).
+- Add PostgreSQL idempotency driver and package in `Kern.Data.Idempotency` (`PostgresIdempotencyStore` over `kern_idempotency_keys` with advisory lock `739182655`, `KernIdempotencyPackage`, `AddKernIdempotency`, `KernIdempotencyDataValidator`).
+- Add optional Redis idempotency driver (`RedisIdempotencyStore` with atomic Lua scripts and Cluster-safe `{prefix:idem}` hash tag) enabled via `KernRedisOptions.UseIdempotency` (default `true`).
+- Wire `KernIdempotencyPackage` in `samples/Kern.Playground/Bootstrap/AppOptions.cs` and attach `.RequireIdempotency()` to `POST /api/tasks`.

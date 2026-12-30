@@ -1,3 +1,4 @@
+using Kern.Core.Idempotency;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
@@ -41,6 +42,7 @@ public static class TaskRoutes
                 TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
+            .RequireIdempotency()
             .WithName("api.tasks.store");
 
         routes.MapPatch(

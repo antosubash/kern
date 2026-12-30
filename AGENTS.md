@@ -6,8 +6,15 @@ Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/
 
 ## Project layout
 
-- `src/Kern.Core/` — Application host (`KernApp`, `KernOptions`), explicit single-file wiring, startup validation, routing inspection, Blazor SSR support (`RazorComponentResult` + minimal CSS/JS conventions), typed input/validation, and built-in console command dispatch.
+- `src/Kern.Core/` — Application host (`KernApp`, `KernOptions`), explicit single-file wiring, startup validation, routing inspection, Blazor SSR support (`RazorComponentResult` + minimal CSS/JS conventions), typed input/validation, `IKernPackage` extensibility, `KernDiagnostics`, and built-in console command dispatch.
 - `src/Kern.Data/` — PostgreSQL data layer (`AddKernPostgres`, `KernPostgresValidator`, `KernPostgresHealthCheck`, `db:migrate`, `db:status`, `KernPostgresTestDatabase`).
+- `src/Kern.Jobs/` — Multi-node durable queues (`FOR UPDATE SKIP LOCKED`, fenced leases), replay-journaled multi-day workflows, node-local `KernTick`, and `queue:*` / `workflow:*` commands.
+- `src/Kern.Realtime/` — Multi-node SignalR broadcasting over PostgreSQL `LISTEN`/`NOTIFY` (`IRealtimeBackplane`, fail-closed channel authorization, and Inertia `.Live()` bridge).
+- `src/Kern.Auth/` — Multi-node cookie authentication (`ITicketStore` with SHA-256 session hashes), PostgreSQL Data Protection key ring, cross-node SignalR revocation, and `auth:*` commands.
+- `src/Kern.AI/` — Multi-node AI agents (`Microsoft.Extensions.AI`, `Microsoft.Agents.AI`, MCP tools), PostgreSQL `AgentSession` store, `WorkflowRun.RunAgentAsync` approvals, and `ai:*` commands.
+- `src/Kern.Observability/` — OpenTelemetry SDK package (`KernObservabilityPackage`, OTLP export, Rule 14 redaction) over zero-dependency `KernDiagnostics` sources/meters, plus `telemetry:info`.
+- `src/Kern.Cache/` — Multi-node `HybridCache` L1 + PostgreSQL L2 `IDistributedCache` (`KernCachePackage`, `IKernCacheStore`) and `cache:*` commands.
+- `src/Kern.RateLimiting/` — Multi-node ASP.NET Core `RateLimiter` over PostgreSQL fixed-window counters (`KernRateLimitingPackage`, `IRateLimitStore`) and `ratelimit:*` commands.
 - `src/Kern.Generators/` — Roslyn `IIncrementalGenerator` emitting strict compile-time TypeScript `.d.ts` prop definitions from `[KernProps]` types.
 - `src/Kern.Inertia/` — Inertia v3 protocol (`IResult`, composable `InertiaProp`, middleware, `[KernProps]` attribute) and Vite dev/manifest integration.
 - `src/Kern.Cli/` — The `kern` global `dotnet tool` (`kern new [--ssr|--inertia]`, `kern dev`, `kern info`, `kern verify`, and passthrough to app commands like `kern route:list`).

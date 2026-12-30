@@ -9,6 +9,7 @@ Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/
 - `src/Kern.Core/` — Application host (`KernApp`, `KernOptions`), explicit single-file wiring, startup validation, routing inspection, Blazor SSR support (`RazorComponentResult` + minimal CSS/JS conventions), typed input/validation, `IKernPackage` extensibility, `KernDiagnostics`, and built-in console command dispatch.
 - `src/Kern.Data/` — PostgreSQL data layer (`AddKernPostgres`, `KernPostgresValidator`, `KernPostgresHealthCheck`, `db:migrate`, `db:status`, `KernPostgresTestDatabase`).
 - `src/Kern.Jobs/` — Multi-node durable queues (`FOR UPDATE SKIP LOCKED`, fenced leases), replay-journaled multi-day workflows, node-local `KernTick`, and `queue:*` / `workflow:*` commands.
+- `src/Kern.Mail/` — Multi-node transactional email (`KernMailPackage`, `IKernMailer`, `IMailTransport`, `SendMailJob` over `Kern.Jobs`, Blazor SSR `HtmlRenderer` templates, `MailKit` SMTP + `IHttpClientFactory` HTTP API transports, `InMemoryMailTransport`) and `mail:info` / `mail:test` commands.
 - `src/Kern.Realtime/` — Multi-node SignalR broadcasting over PostgreSQL `LISTEN`/`NOTIFY` (`IRealtimeBackplane`, fail-closed channel authorization, and Inertia `.Live()` bridge).
 - `src/Kern.Auth/` — Multi-node cookie authentication (`ITicketStore` with SHA-256 session hashes), PostgreSQL Data Protection key ring, cross-node SignalR revocation, and `auth:*` commands.
 - `src/Kern.AI/` — Multi-node AI agents (`Microsoft.Extensions.AI`, `Microsoft.Agents.AI`, MCP tools), PostgreSQL `AgentSession` store, `WorkflowRun.RunAgentAsync` approvals, and `ai:*` commands.
@@ -65,7 +66,8 @@ See [RULES.md](RULES.md) for the full numbered rulebook. In particular:
 
 A bug fix needs none of this.
 
-- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it and all checks pass.
+- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it, all checks pass, and benchmarks have been run.
+- Always run benchmarks after creating a new feature to verify there are no performance regressions (and add or update benchmarks when a feature introduces a new hot path).
 - Read `docs/decisions.md` and the current plan before designing changes.
 - Ask the user only what changes the goal or scope, cannot be undone, costs money, needs a new account or real data, or trades away security or privacy. Ask it all at once with your recommendation.
 - Decide internal names, file layout, tests and small wording yourself.
@@ -76,7 +78,7 @@ A bug fix needs none of this.
 - Test bad input as well as good input: blank, wrong type, unknown fields, too long, too large.
 - Every subsystem has a fake for tests; all drivers pass one shared set of tests.
 - Give each test process its own database so tests can run in parallel.
-- Measure plain-request speed against raw ASP.NET Core Minimal APIs from the first week; profile before optimizing.
+- Always run benchmarks after creating new features and measure plain-request speed against raw ASP.NET Core Minimal APIs; profile before optimizing.
 - Never skip or weaken a test to make it pass.
 
 ### Commands

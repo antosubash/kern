@@ -30,4 +30,56 @@ public sealed class KernAuthOptions
     public bool RequireHttpsCookie { get; set; }
 
     public SameSiteMode SameSite { get; set; } = SameSiteMode.Lax;
+
+    private readonly List<KernOAuthProviderOptions> _oauthProviders = [];
+    private readonly List<KernOidcProviderOptions> _oidcProviders = [];
+
+    public IReadOnlyList<KernOAuthProviderOptions> OAuthProviders => _oauthProviders;
+
+    public IReadOnlyList<KernOidcProviderOptions> OidcProviders => _oidcProviders;
+
+    public KernAuthOptions AddOAuth(string scheme, Action<KernOAuthProviderOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        string normalizedScheme = scheme ?? string.Empty;
+        KernOAuthProviderOptions provider = new()
+        {
+            Scheme = normalizedScheme,
+            CallbackPath = string.IsNullOrWhiteSpace(normalizedScheme)
+                ? string.Empty
+                : $"/signin-{ToLowerAscii(normalizedScheme)}",
+        };
+
+        configure(provider);
+        _oauthProviders.Add(provider);
+        return this;
+    }
+
+    public KernAuthOptions AddOpenIdConnect(string scheme, Action<KernOidcProviderOptions> configure)
+    {
+        ArgumentNullException.ThrowIfNull(configure);
+
+        string normalizedScheme = scheme ?? string.Empty;
+        KernOidcProviderOptions provider = new()
+        {
+            Scheme = normalizedScheme,
+            CallbackPath = string.IsNullOrWhiteSpace(normalizedScheme)
+                ? string.Empty
+                : $"/signin-oidc-{ToLowerAscii(normalizedScheme)}",
+        };
+
+        configure(provider);
+        _oidcProviders.Add(provider);
+        return this;
+    }
+
+    private static string ToLowerAscii(string value) =>
+        string.Create(value.Length, value, static (span, input) =>
+        {
+            for (int i = 0; i < input.Length; i++)
+            {
+                span[i] = char.ToLowerInvariant(input[i]);
+            }
+        });
 }

@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
+using Cronos;
 using Kern.Core;
 using Kern.Data;
+using Kern.Jobs.Scheduling;
 using Kern.Jobs.Ticks;
 using Kern.Jobs.Workflows;
 
@@ -72,9 +74,15 @@ public static partial class KernJobsValidator
             errors.Add("IdlePollMax must be greater than or equal to IdlePollMin.");
         }
 
+        if (options.SchedulePollInterval <= TimeSpan.Zero)
+        {
+            errors.Add("SchedulePollInterval must be greater than zero.");
+        }
+
         ValidatePostgresConnectionString(options.PostgresConnectionString, errors);
         ValidateJobs(options.Jobs, errors);
         ValidateWorkflows(options.Workflows, errors);
+        ValidateSchedules(options.Schedules, options.Jobs, errors);
         ValidateTicks(options.Ticks, errors);
 
         if (errors.Count > 0)
@@ -268,6 +276,83 @@ public static partial class KernJobsValidator
                         errors.Add($"Workflows[{i}].Options.Backoff[{b}] must not be negative.");
                     }
                 }
+            }
+        }
+    }
+
+    private static void ValidateSchedules(
+        IList<KernScheduleRegistration> schedules,
+        IList<KernJobRegistration> jobs,
+        List<string> errors)
+    {
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<Type> registeredJobTypes = [];
+        foreach (KernJobRegistration? job in jobs)
+        {
+            if (job?.JobType is not null)
+            {
+                registeredJobTypes.Add(job.JobType);
+            }
+        }
+
+        DateTimeOffset probeUtc = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        for (int i = 0; i < schedules.Count; i++)
+        {
+            KernScheduleRegistration? schedule = schedules[i];
+            if (schedule is null)
+            {
+                errors.Add($"Schedules[{i}] must not be null.");
+                continue;
+            }
+
+            if (!IsValidName(schedule.Name))
+            {
+                errors.Add($"Schedules[{i}].Name '{schedule.Name}' must match '^[a-z][a-z0-9:._-]*$'.");
+            }
+            else if (!names.Add(schedule.Name))
+            {
+                errors.Add($"Schedules[{i}].Name '{schedule.Name}' is duplicated (names are case-insensitive).");
+            }
+
+            bool cronValid = KernScheduleRegistry.TryParseCron(schedule.CronExpression, out CronExpression? parsedCron);
+            if (!cronValid)
+            {
+                errors.Add($"Schedules[{i}].CronExpression '{schedule.CronExpression}' is not a valid 5-field cron expression.");
+            }
+
+            if (schedule.JobType is null)
+            {
+                errors.Add($"Schedules[{i}].JobType must not be null.");
+            }
+            else if (!registeredJobTypes.Contains(schedule.JobType))
+            {
+                errors.Add($"Schedules[{i}].JobType '{schedule.JobType.Name}' is not registered in Jobs.");
+            }
+
+            if (schedule.Factory is null)
+            {
+                errors.Add($"Schedules[{i}].Factory must not be null.");
+            }
+
+            if (schedule.Options is null)
+            {
+                errors.Add($"Schedules[{i}].Options must not be null.");
+                continue;
+            }
+
+            if (!KernScheduleRegistry.TryResolveTimeZone(schedule.Options.TimeZone, out TimeZoneInfo? timeZone))
+            {
+                errors.Add($"Schedules[{i}].Options.TimeZone '{schedule.Options.TimeZone}' is not a valid time zone.");
+            }
+            else if (cronValid && parsedCron!.GetNextOccurrence(probeUtc, timeZone!, inclusive: true) is null)
+            {
+                errors.Add($"Schedules[{i}].CronExpression '{schedule.CronExpression}' produces no future occurrences.");
+            }
+
+            if (schedule.Options.Queue is not null && !IsValidQueueName(schedule.Options.Queue))
+            {
+                errors.Add($"Schedules[{i}].Options.Queue '{schedule.Options.Queue}' must match '^[a-z][a-z0-9:._-]*$'.");
             }
         }
     }

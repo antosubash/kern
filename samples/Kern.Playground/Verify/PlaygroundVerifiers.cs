@@ -124,6 +124,18 @@ public static class PlaygroundVerification
                 "/api/auth/sessions/{sessionId:guid}",
                 samplePath: $"/api/auth/sessions/{Guid.Empty}",
                 expectedStatus: StatusCodes.Status404NotFound);
+            matrix.RequireAuthenticated("GET", "/api/auth/tokens", expectedStatus: StatusCodes.Status200OK);
+            matrix.RequireAuthenticated(
+                "POST",
+                "/api/auth/tokens",
+                expectedStatus: StatusCodes.Status201Created,
+                requestBody: """{"name":"Auth matrix smoke token","scopes":["tasks:read"]}""");
+            matrix.RequireAuthenticated(
+                "DELETE",
+                "/api/auth/tokens/{tokenId:guid}",
+                samplePath: $"/api/auth/tokens/{Guid.Empty}",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.RequireAuthenticated("GET", "/api/tokens/verify", expectedStatus: StatusCodes.Status200OK);
             matrix.RequireRoles("GET", "/api/admin/audit", ["Admin"], expectedStatus: StatusCodes.Status200OK);
 
             // Keep session-revoking routes last so persona cookies remain valid for earlier checks.

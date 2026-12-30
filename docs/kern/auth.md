@@ -1,18 +1,21 @@
-# Multi-Node Authentication & Sessions
+# Multi-Node Authentication, External OAuth/OIDC & API Tokens
 
-`Kern.Auth` provides stateless, multi-node cookie authentication and session revocation built directly on ASP.NET Core's native primitives — Cookie Authentication, `ITicketStore`, and Data Protection `IXmlRepository` — with **zero new NuGet packages**. Sessions and Data Protection keys are stored in PostgreSQL (`PostgresAuthSessionStore`, `PostgresDataProtectionKeyRepository`) for horizontal scaling without sticky sessions, or in memory (`InMemoryAuthSessionStore`, `InMemoryDataProtectionKeyRepository`) for tests and zero-config local development.
+`Kern.Auth` provides stateless, multi-node cookie authentication, external OAuth 2.0 / OpenID Connect login, revocable Personal Access / API Tokens, and session revocation built directly on ASP.NET Core's native primitives — Cookie Authentication, `ITicketStore`, Data Protection `IXmlRepository`, `OAuthHandler`, and `OpenIdConnectHandler`. Sessions, API token hashes, and Data Protection keys are stored in PostgreSQL (`PostgresAuthSessionStore`, `PostgresApiTokenStore`, `PostgresDataProtectionKeyRepository`) for horizontal scaling without sticky sessions, or in memory (`InMemoryAuthSessionStore`, `InMemoryApiTokenStore`, `InMemoryDataProtectionKeyRepository`) for tests and zero-config local development.
 
 ## Architecture
 
 | Component | Role |
 | --- | --- |
+| Smart Policy Scheme (`Kern.Smart`) | Routes requests carrying an `Authorization` header to `Kern.ApiToken` and all other requests to `Kern.Cookie`, while keeping `Kern.Cookie` as the default sign-in/sign-out scheme. |
 | ASP.NET Core Cookie Authentication (`Kern.Cookie`) | Issues and validates signed, encrypted session cookies using `HttpOnly` and configurable `SameSite` / `Secure` policies. |
 | `ITicketStore` + `IAuthSessionStore` | Keeps only an opaque session key in the cookie; stores only its **SHA-256 hash** (`session_key_hash`) and serialized authentication ticket (`bytea`) server-side in PostgreSQL or memory. |
+| External OAuth / OIDC (`AddOAuth`, `AddOpenIdConnect`) | Wires ASP.NET Core's built-in `OAuthHandler` and `OpenIdConnectHandler` (PKCE + Authorization Code) into `Kern.Cookie`, validating credentials/callback paths at startup, sanitizing redirects via `KernRedirectValidator`, and stamping a fresh `"kern:sid"` on every external sign-in to prevent session fixation. |
+| Multi-Node API Tokens (`Kern.ApiToken` + `IApiTokenStore`) | Authenticates `Authorization: Bearer kern_pat_...` tokens across all nodes by looking up only `SHA-256(token)` in `kern_api_tokens`, atomically updating `last_used_at`, enforcing scopes (`RequireScope` / `RequireApiTokenScope`), and supporting immediate revocation. |
 | Data Protection `IXmlRepository` | Persists Data Protection XML key rings in `kern_data_protection_keys` via pure synchronous ADO.NET (`PostgresDataProtectionKeyRepository`), enabling every web node to decrypt cookies issued by any other node with zero sync-over-async. |
-| `IKernSessionManager` | Coordinates sign-in, sign-out, single-session revocation, revoke-all-for-user, and active session listings while fanning out SignalR disconnects across the cluster. |
+| `IKernSessionManager` & `IKernApiTokenManager` | Coordinates session sign-in/sign-out/revocation (with cross-node SignalR disconnects) and API token creation (returning plaintext *once*), validation, listing, and revocation. |
 | `Kern.Realtime` control channel (`_kern:control`) | Propagates `revoke:session` and `revoke:user` events over the shared `IRealtimeBackplane` so ending a login immediately terminates live SignalR connections on every node (Rule 15). |
 
-**Zero extra dependencies:** `Kern.Auth` references only `Microsoft.AspNetCore.App`, `Kern.Core`, `Kern.Data`, and `Kern.Realtime`. It reuses ASP.NET Core's own Cookie Authentication and Data Protection APIs without custom crypto, custom JWT stacks, or rename wrappers (Rules 5 and 8).
+`Kern.Auth` references `Microsoft.AspNetCore.App`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` (`11.0.1`), `Kern.Core`, `Kern.Data`, and `Kern.Realtime`. It reuses ASP.NET Core's own Cookie, OAuth, OIDC, Authorization, and Data Protection APIs without custom crypto or rename wrappers (Rules 5 and 8).
 
 ## Wiring in `Bootstrap/AppOptions.cs`
 
@@ -154,18 +157,71 @@ Guid sessionId = await sessionManager.SignInAsync(
 | `RequireHttpsCookie` | `bool` | `false` | Forces `CookieSecurePolicy.Always` when `true` (set to `true` in HTTPS production environments). |
 | `SameSite` | `SameSiteMode` | `SameSiteMode.Lax` | `SameSite` attribute applied to the session cookie. |
 
-`KernAuthDefaults` also exposes `AuthenticationScheme` (`"Kern.Cookie"`), `SessionIdClaimType` (`"kern:sid"`), `InertiaHeader` (`"X-Inertia"`), and `InertiaLocationHeader` (`"X-Inertia-Location"`).
+`KernAuthDefaults` also exposes `AuthenticationScheme` (`"Kern.Cookie"`), `SmartScheme` (`"Kern.Smart"`), `ApiTokenScheme` (`"Kern.ApiToken"`), `SessionIdClaimType` (`"kern:sid"`), `ApiTokenIdClaimType` (`"kern:tid"`), `ApiTokenScopeClaimType` (`"kern:scope"`), `WildcardScope` (`"*"`), `ApiTokenPrefix` (`"kern_pat_"`), `InertiaHeader` (`"X-Inertia"`), and `InertiaLocationHeader` (`"X-Inertia-Location"`).
+
+## External OAuth 2.0 & OpenID Connect Login
+
+Register external providers directly inside `KernAuthOptions` using ASP.NET Core's built-in `OAuthHandler` (`AddOAuth`) and `OpenIdConnectHandler` (`AddOpenIdConnect`):
+
+```csharp
+options.Packages.Add(new KernAuthPackage(auth =>
+{
+    auth.PostgresConnectionString = databaseUrl;
+
+    auth.AddOAuth("github", oauth =>
+    {
+        oauth.DisplayName = "GitHub";
+        oauth.ClientId = Environment.GetEnvironmentVariable("GITHUB_CLIENT_ID") ?? string.Empty;
+        oauth.ClientSecret = Environment.GetEnvironmentVariable("GITHUB_CLIENT_SECRET") ?? string.Empty;
+        oauth.AuthorizationEndpoint = "https://github.com/login/oauth/authorize";
+        oauth.TokenEndpoint = "https://github.com/login/oauth/access_token";
+        oauth.UserInformationEndpoint = "https://api.github.com/user";
+        oauth.Scopes.Add("read:user");
+        // Escape hatch directly onto ASP.NET Core's native OAuthOptions (Rule 8):
+        oauth.Configure = native => native.ClaimActions.MapJsonKey(ClaimTypes.NameIdentifier, "id");
+    });
+
+    auth.AddOpenIdConnect("entra", oidc =>
+    {
+        oidc.DisplayName = "Microsoft Entra";
+        oidc.Authority = "https://login.microsoftonline.com/<tenant>/v2.0";
+        oidc.ClientId = Environment.GetEnvironmentVariable("ENTRA_CLIENT_ID") ?? string.Empty;
+        oidc.ClientSecret = Environment.GetEnvironmentVariable("ENTRA_CLIENT_SECRET") ?? string.Empty;
+        oidc.Scopes.Add("email");
+    });
+}));
+```
+
+Initiate an external challenge using `KernRedirectValidator.CreateChallengeProperties`:
+
+```csharp
+routes.MapGet("/auth/{scheme}", (string scheme, string? returnUrl) =>
+    Results.Challenge(KernRedirectValidator.CreateChallengeProperties(returnUrl, "/account"), [scheme]));
+```
+
+- **Aggregate startup validation (Rules 10 & 11):** `KernAuthValidator` validates every registered scheme name (rejecting reserved or duplicate schemes), `ClientId`, `ClientSecret` (never echoed in errors), endpoints/authority (enforcing HTTPS when `RequireHttpsMetadata` is `true` and rejecting embedded userinfo), `CallbackPath` (rejecting collisions with `LoginPath` or other providers), and scopes before the first request.
+- **Session fixation & open-redirect protection:** On callback (`OnTicketReceived`), `Kern.Auth` strips any pre-existing `"kern:sid"` claim, stamps a fresh UUID v7 `"kern:sid"`, sanitizes `ReturnUri` through `KernRedirectValidator`, and signs the principal into `Kern.Cookie`.
+
+## Multi-Node Personal Access / API Tokens
+
+`IKernApiTokenManager` issues high-entropy `kern_pat_<64-hex>` tokens backed by `IApiTokenStore` (`PostgresApiTokenStore` or `InMemoryApiTokenStore`):
+
+- **Hashed at rest, returned once (Rule 14):** Only `SHA-256(token)` is stored in `kern_api_tokens`. `CreateTokenAsync` returns `IssuedApiToken(Token, PlaintextToken)` once at creation time; listings, traces, logs, and error responses never include plaintext tokens or hashes.
+- **Scopes & Authorization:**
+  - `policy.RequireScope("tasks:read")` — allows interactive cookie sessions (`Kern.Cookie`) and API tokens (`Kern.ApiToken`) that carry `"tasks:read"` or `"*"`.
+  - `policy.RequireApiTokenScope("tasks:write")` — requires an `Authorization: Bearer` API token with `"tasks:write"` or `"*"` (rejects cookie-only requests).
+- **Bearer handling:** Requests carrying an `Authorization` header are routed by `Kern.Smart` to `Kern.ApiToken`. Valid tokens are verified on every request against `revoked_at` and `expires_at` via a read-only PostgreSQL `SELECT` fast-path, throttling `last_used_at` `UPDATE`s to once per 60 seconds (using PostgreSQL `now()`) to avoid row-lock contention on hot tokens. Expired, revoked, or malformed headers return `401 Unauthorized` with RFC 6750 `WWW-Authenticate: Bearer error="..."` without echoing header contents; missing scopes return `403 Forbidden` with `error="insufficient_scope"`.
 
 ## Multi-Node PostgreSQL Schema & Storage
 
-`PostgresAuthSchema` provisions both auth tables and indexes on demand with zero race conditions across booting nodes:
+`PostgresAuthSchema` provisions all auth tables and indexes on demand with zero race conditions across booting nodes:
 
-- **Lock-free DDL fast-path:** Both `EnsureAsync` (used by `PostgresAuthSessionStore`) and synchronous `Ensure` (used by `PostgresDataProtectionKeyRepository`) check `to_regclass(...) IS NOT NULL` for all four schema objects *before* opening a transaction to avoid DDL `ShareLock` deadlocks under concurrent DML.
+- **Lock-free DDL fast-path:** Both `EnsureAsync` (used by `PostgresAuthSessionStore` and `PostgresApiTokenStore`) and synchronous `Ensure` (used by `PostgresDataProtectionKeyRepository`) check `to_regclass(...) IS NOT NULL` for all seven schema objects *before* opening a transaction to avoid DDL `ShareLock` deadlocks under concurrent DML.
 - **Advisory-locked creation:** Only when at least one object is missing does `PostgresAuthSchema` open a transaction, acquire `SELECT pg_advisory_xact_lock(739182648);` (distinct from queue `739182645`, workflow `739182646`, and AI session `739182647`), re-check `to_regclass(...)`, and create missing objects.
-- **Authoritative database clock:** Production queries in `PostgresAuthSessionStore` evaluate expiration, creation, `last_seen_at`, and `revoked_at` using PostgreSQL `now()` so clock skew across web nodes cannot extend or prematurely expire sessions.
+- **Authoritative database clock:** Production queries in `PostgresAuthSessionStore` and `PostgresApiTokenStore` evaluate expiration, creation, `last_seen_at`, `last_used_at`, and `revoked_at` using PostgreSQL `now()` so clock skew across web nodes cannot extend or prematurely expire credentials.
 - **Pure synchronous `IXmlRepository`:** ASP.NET Core Data Protection calls `GetAllElements()` and `StoreElement(...)` synchronously. `PostgresDataProtectionKeyRepository` executes pure synchronous ADO.NET (`OpenConnection()`, `ExecuteReader()`, `ExecuteNonQuery()`) with zero `async`/`await` and zero sync-over-async.
-- **Secret and ticket hygiene (Rule 14):** Raw cookie keys are never persisted — only their SHA-256 hash (`session_key_hash`). `ListActiveAsync` selects only `id, user_id, created_at, last_seen_at, expires_at, revoked_at` and never selects `ticket` or `session_key_hash`.
-- **Connection validation:** Both PostgreSQL constructors validate `connectionString` with `KernPostgresValidator.Validate` so malformed connection strings fail cleanly without leaking keys or passwords.
+- **Secret and ticket hygiene (Rule 14):** Raw cookie keys and API tokens are never persisted — only their SHA-256 hashes (`session_key_hash`, `token_hash`). `ListActiveAsync` never selects tickets or hashes.
+- **Connection validation:** All PostgreSQL constructors validate `connectionString` with `KernPostgresValidator.Validate` so malformed connection strings fail cleanly without leaking keys or passwords.
 
 ### Schema Objects
 
@@ -175,6 +231,9 @@ Guid sessionId = await sessionManager.SignInAsync(
 | `ix_kern_auth_sessions_user_active` | `ON kern_auth_sessions (user_id, last_seen_at DESC) WHERE revoked_at IS NULL` |
 | `ix_kern_auth_sessions_expires` | `ON kern_auth_sessions (expires_at)` |
 | `kern_data_protection_keys` | `friendly_name text PRIMARY KEY`, `xml text NOT NULL`, `created_at timestamptz NOT NULL` |
+| `kern_api_tokens` | `id uuid PRIMARY KEY`, `token_hash text NOT NULL UNIQUE`, `user_id text NOT NULL`, `name text NOT NULL`, `scopes text[] NOT NULL`, `created_at timestamptz NOT NULL`, `last_used_at timestamptz NULL`, `expires_at timestamptz NULL`, `revoked_at timestamptz NULL` with `fillfactor = 80`, `autovacuum_vacuum_scale_factor = 0.01`, `autovacuum_analyze_scale_factor = 0.01` |
+| `ix_kern_api_tokens_user_active` | `ON kern_api_tokens (user_id, created_at DESC) WHERE revoked_at IS NULL` |
+| `ix_kern_api_tokens_expires` | `ON kern_api_tokens (expires_at) WHERE expires_at IS NOT NULL` |
 
 ## Cross-Node SignalR Revocation (Rule 15)
 
@@ -199,34 +258,38 @@ Rule 15 requires that **when a login ends, everything opened with it ends too** 
 
 ## Open-Redirect Protection (`KernRedirectValidator`)
 
-After login, always validate any caller-supplied `returnUrl` using `KernRedirectValidator` before issuing a redirect. It accepts only safe local relative paths (starting with a single `/`, rejecting absolute URIs, scheme-relative `//host` URLs, backslashes, and control characters) and falls back to `"/"` when the input is blank or unsafe.
+After login or before issuing an external OAuth/OIDC challenge, always validate any caller-supplied `returnUrl` using `KernRedirectValidator` (`IsSafeLocalUrl`, `SanitizeReturnUrl`, `CreateChallengeProperties`). It accepts only safe local relative paths (starting with a single `/`, rejecting absolute URIs, scheme-relative `//host` URLs, backslashes, and control characters) and falls back to `"/"` when the input is blank or unsafe.
 
 ## CLI Commands
 
-Calling `options.AddKernAuthCommands()` registers three `IKernCommand` management commands:
+Calling `options.AddKernAuthCommands()` (or registering `KernAuthPackage`) registers five `IKernCommand` management commands:
 
 | Command | Description |
 | --- | --- |
-| `auth:sessions` | Lists active session metadata (IDs, user IDs, timestamps — never cookie keys, hashes, or serialized tickets). Supports optional user filtering. |
-| `auth:revoke` | Revokes a single session by ID or all active sessions for a user and publishes the corresponding `_kern:control` SignalR disconnect event. |
-| `auth:prune` | Deletes revoked and expired rows from `kern_auth_sessions` and reports the number of pruned rows. |
+| `auth:sessions` | Lists active session metadata (IDs, user IDs, timestamps — never cookie keys, hashes, or serialized tickets). Supports `--user` and `--limit`. |
+| `auth:revoke` | Revokes a single session by ID or all active sessions for a user (`--user`) and publishes the corresponding `_kern:control` SignalR disconnect event. |
+| `auth:prune` | Deletes revoked and expired rows from `kern_auth_sessions` (and expired/revoked `kern_api_tokens`) and reports the number of pruned rows. |
+| `auth:tokens` | Lists active API token metadata (IDs, user IDs, names, scopes, timestamps — never plaintext tokens or hashes). Supports `--user` and `--limit`. |
+| `auth:token-revoke` | Revokes a single API token by ID (`<token-id>`) or all active API tokens for a user (`--user <user-id>`) immediately across all nodes. |
 
 ```bash
 dotnet run --project samples/Kern.Playground -- auth:sessions
 dotnet run --project samples/Kern.Playground -- auth:revoke <session-id-or-user-id>
 dotnet run --project samples/Kern.Playground -- auth:prune
+dotnet run --project samples/Kern.Playground -- auth:tokens [--user <user-id>] [--limit <n>]
+dotnet run --project samples/Kern.Playground -- auth:token-revoke <token-id>
 ```
 
 ## Testing
 
-- **Fast unit & integration tests:** Leave `PostgresConnectionString` as `null` to use `InMemoryAuthSessionStore` and `InMemoryDataProtectionKeyRepository` backed by `FakeTimeProvider`.
-- **Shared PostgreSQL contract tests:** Run the same session lifecycle, expiration, revocation, `ListActiveAsync` metadata redaction, and bad-input tests against both `InMemoryAuthSessionStore` and `PostgresAuthSessionStore` using `KernPostgresTestDatabase` (one isolated database per test process) and `useClientClock = true` with `FakeTimeProvider`.
-- **Cross-node verification:** Spin up two hosts sharing one `KernPostgresTestDatabase` (and `PostgresRealtimeBackplane`) to verify cookie decryption across nodes via `kern_data_protection_keys`, session revocation reflected immediately on the sibling node, and SignalR socket termination via `_kern:control`.
-- **Bad input coverage (Rule 20):** Test empty `Guid`, blank/whitespace hashes and user IDs, empty ticket arrays, `limit < 1`, malformed/open-redirect `returnUrl` values, and unauthenticated API vs Inertia vs HTML requests.
+- **Fast unit & integration tests:** Leave `PostgresConnectionString` as `null` to use `InMemoryAuthSessionStore`, `InMemoryApiTokenStore`, and `InMemoryDataProtectionKeyRepository` backed by `FakeTimeProvider`.
+- **Shared PostgreSQL contract tests:** Run the same session and API token lifecycle, expiration, revocation, `ListActiveAsync` metadata redaction, and bad-input tests against both in-memory and PostgreSQL stores using `KernPostgresTestDatabase` (one isolated database per test process) and `useClientClock = true` with `FakeTimeProvider`.
+- **Cross-node verification:** Spin up two hosts sharing one `KernPostgresTestDatabase` (and `PostgresRealtimeBackplane`) to verify cookie decryption across nodes via `kern_data_protection_keys`, session and API token revocation reflected immediately on the sibling node, and SignalR socket termination via `_kern:control`.
+- **Bad input & security coverage (Rule 20):** Test empty `Guid`, blank/whitespace hashes/names/scopes/user IDs, `limit < 1`, expired/revoked tokens, wrong scopes, malformed `Authorization` headers, external OAuth/OIDC startup validation, session fixation on external callback, and open-redirect `returnUrl` values.
 
-## Reference Example: `Kern.Playground` Auth & Session Management
+## Reference Example: `Kern.Playground` Auth, Sessions & API Tokens
 
-`samples/Kern.Playground` includes an end-to-end Inertia React authentication and session management reference powered by `Kern.Auth` and `Kern.Realtime`:
+`samples/Kern.Playground` includes an end-to-end Inertia React authentication, session management, and API token reference powered by `Kern.Auth` and `Kern.Realtime`:
 
 - **Shared Inertia `auth` prop:** Every Inertia page receives `auth.user` (`id`, `email`, `name`, or `null` when signed out) and `auth.can.manageAccount`. `Home.tsx` renders an `Account` nav link when signed in and a `Sign in` link when signed out.
 - **Demo account:** The login page hints the demo email `demo@kern.dev` without embedding or pre-filling a password in source code (Rule 14).
@@ -240,3 +303,7 @@ dotnet run --project samples/Kern.Playground -- auth:prune
 | `POST /api/auth/logout` | Signs out the current session (`{ signedOut: true }`) and returns the user to `/login`. |
 | `DELETE /api/auth/sessions/{sessionId}` | Revokes a single session (`{ revoked: true, sessionId }`). Redirects to `/login` when revoking the current session, or reloads `sessions` via Inertia partial reload otherwise. |
 | `POST /api/auth/sessions/revoke-all` | Revokes all active sessions for the signed-in user (`{ revokedCount }`), immediately ending live SignalR connections across nodes, and returns the user to `/login`. |
+| `GET /api/auth/tokens` | Lists active API tokens for the signed-in user without secrets (requires `tokens:read` scope for API tokens). |
+| `POST /api/auth/tokens` | Issues a new Personal Access Token (`{ name, scopes?, expiresInDays? }`), returning `201 Created` with `{ token, plaintextToken }` once (requires `tokens:write` scope for API tokens). |
+| `DELETE /api/auth/tokens/{tokenId}` | Revokes an owned API token immediately across all nodes (requires `tokens:write` scope for API tokens). |
+| `GET /api/tokens/verify` | Verifies cookie or `Authorization: Bearer` authentication with `tasks:read` scope, returning `{ userId, tokenId, scopes }`. |

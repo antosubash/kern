@@ -17,6 +17,7 @@ EXPECTED_PACKAGES=(
   Kern.Generators
   Kern.Inertia
   Kern.Jobs
+  Kern.Mail
   Kern.Realtime
   Kern.AI
   Kern.Auth

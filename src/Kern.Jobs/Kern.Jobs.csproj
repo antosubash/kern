@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <PackageDescription>Multi-node durable PostgreSQL background queues, leased workers, ticks, and replay-journaled workflows for Kern.</PackageDescription>
+    <PackageDescription>Multi-node durable PostgreSQL background queues, leased workers, recurring cron schedules, ticks, and replay-journaled workflows for Kern.</PackageDescription>
   </PropertyGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Cronos" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
     <ProjectReference Include="..\Kern.Data\Kern.Data.csproj" />
   </ItemGroup>

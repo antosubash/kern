@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+
 namespace Kern.Auth;
 
 #pragma warning disable CA1054, CA1055 // Local relative URL strings are intentionally validated before constructing redirects.
@@ -35,6 +37,14 @@ public static class KernRedirectValidator
     public static string SanitizeReturnUrl(string? url, string fallback = "/")
     {
         return IsSafeLocalUrl(url) ? url! : fallback;
+    }
+
+    public static AuthenticationProperties CreateChallengeProperties(string? returnUrl, string fallback = "/")
+    {
+        return new AuthenticationProperties
+        {
+            RedirectUri = SanitizeReturnUrl(returnUrl, fallback),
+        };
     }
 }
 #pragma warning restore CA1054, CA1055

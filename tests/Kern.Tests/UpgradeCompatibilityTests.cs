@@ -7,6 +7,7 @@ using Kern.Cache.Stores;
 using Kern.Data.Testing;
 using Kern.Jobs;
 using Kern.Jobs.Drivers;
+using Kern.Jobs.Scheduling;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Data;
 using Kern.RateLimiting;
@@ -27,6 +28,7 @@ public sealed class UpgradeCompatibilityTests
     private const string _jobPayload = "{\"step\":\"before-upgrade\"}";
     private const string _workflowName = "upgrade-workflow";
     private const string _workflowInput = "{\"orderId\":42}";
+    private const string _scheduleName = "upgrade-schedule";
     private const string _dataProtectionKeyName = "key-upgrade-probe";
     private const string _sessionKeyHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string _sessionUserId = "user-upgrade-probe";
@@ -110,6 +112,19 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(workflowRunId, started.RunId);
         }
 
+        ScheduleDefinition scheduleDefinition = new(_scheduleName, "0 * * * *", "UTC", _jobType, _queueName);
+        await using (PostgresScheduleStore scheduleStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await scheduleStore.EnsureSchemaAsync(cancellationToken);
+            await scheduleStore.SyncSchedulesAsync(
+                [scheduleDefinition],
+                static (_, now) => now.AddHours(1),
+                cancellationToken);
+        }
+
         using (PostgresDataProtectionKeyRepository keyRepository = new(database.ConnectionString, timeProvider))
         {
             keyRepository.StoreElement(expectedKeyElement, _dataProtectionKeyName);
@@ -126,6 +141,24 @@ public sealed class UpgradeCompatibilityTests
                 _sessionKeyHash,
                 _sessionUserId,
                 _ticketBytes,
+                sessionExpiresAt,
+                cancellationToken);
+        }
+
+        Guid apiTokenId = Guid.CreateVersion7();
+        const string apiTokenHash = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        await using (PostgresApiTokenStore tokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await tokenStore.EnsureSchemaAsync(cancellationToken);
+            _ = await tokenStore.CreateAsync(
+                apiTokenId,
+                apiTokenHash,
+                _sessionUserId,
+                "Upgrade Probe Token",
+                ["tasks:read"],
                 sessionExpiresAt,
                 cancellationToken);
         }
@@ -218,6 +251,21 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(WorkflowStatus.Pending, details.Run.Status);
         }
 
+        await using (PostgresScheduleStore upgradedScheduleStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedScheduleStore.EnsureSchemaAsync(cancellationToken);
+            ScheduleState? persistedSchedule = await upgradedScheduleStore.GetAsync(_scheduleName, cancellationToken);
+
+            Assert.NotNull(persistedSchedule);
+            Assert.Equal(_scheduleName, persistedSchedule.Name);
+            Assert.Equal("0 * * * *", persistedSchedule.CronExpression);
+            Assert.Equal("UTC", persistedSchedule.TimeZone);
+            Assert.Equal(_fixedNow.AddHours(1), persistedSchedule.NextRunAt);
+        }
+
         using (PostgresDataProtectionKeyRepository upgradedKeyRepository = new(database.ConnectionString, timeProvider))
         {
             IReadOnlyCollection<XElement> elements = upgradedKeyRepository.GetAllElements();
@@ -242,6 +290,25 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(_ticketBytes, persistedSession.TicketBytes);
             Assert.Equal(sessionExpiresAt, persistedSession.ExpiresAt);
             Assert.Null(persistedSession.RevokedAt);
+        }
+
+        await using (PostgresApiTokenStore upgradedTokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedTokenStore.EnsureSchemaAsync(cancellationToken);
+            ApiTokenSummary? persistedToken = await upgradedTokenStore.ValidateAndTouchByHashAsync(
+                apiTokenHash,
+                cancellationToken);
+
+            Assert.NotNull(persistedToken);
+            Assert.Equal(apiTokenId, persistedToken.TokenId);
+            Assert.Equal(_sessionUserId, persistedToken.UserId);
+            Assert.Equal("Upgrade Probe Token", persistedToken.Name);
+            Assert.Equal(["tasks:read"], persistedToken.Scopes);
+            Assert.Equal(sessionExpiresAt, persistedToken.ExpiresAt);
+            Assert.Null(persistedToken.RevokedAt);
         }
 
         await using (PostgresCacheStore upgradedCacheStore = new(

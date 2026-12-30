@@ -2,10 +2,12 @@ using System.Security.Claims;
 using Kern.AI;
 using Kern.AI.Tools;
 using Kern.Auth;
+using Kern.Cache;
 using Kern.Core;
 using Kern.Data;
 using Kern.Inertia;
 using Kern.Jobs;
+using Kern.Observability;
 using Kern.Playground.Commands;
 using Kern.Playground.Data;
 using Kern.Playground.Handlers.Auth;
@@ -15,9 +17,11 @@ using Kern.Playground.Packages;
 using Kern.Playground.Routes;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
+using Kern.RateLimiting;
 using Kern.Realtime;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Playground.Bootstrap;
@@ -69,6 +73,21 @@ public static class AppOptions
                 postgres => postgres.ConnectionString = databaseUrl!));
         }
 
+        options.Packages.Add(new KernObservabilityPackage(static otel =>
+        {
+            otel.ServiceName = "kern-playground";
+        }));
+
+        options.Packages.Add(new KernCachePackage(cache =>
+        {
+            if (usePostgres)
+            {
+                cache.PostgresConnectionString = databaseUrl;
+            }
+
+            cache.KeyPrefix = "playground";
+        }));
+
         options.Packages.Add(new KernJobsPackage(jobs =>
         {
             if (usePostgres)
@@ -81,7 +100,7 @@ public static class AppOptions
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
         }));
 
-        // Register auth before realtime and Inertia so HttpContext.User is populated before hub auth and shared props run.
+        // Register auth before rate limiting, realtime, and Inertia so HttpContext.User is populated before policies, hub auth, and shared props run.
         options.Packages.Add(new KernAuthPackage(auth =>
         {
             if (usePostgres)
@@ -90,6 +109,17 @@ public static class AppOptions
             }
 
             auth.ApplicationName = "Kern.Playground";
+        }));
+
+        options.Packages.Add(new KernRateLimitingPackage(rateLimiting =>
+        {
+            if (usePostgres)
+            {
+                rateLimiting.PostgresConnectionString = databaseUrl;
+            }
+
+            rateLimiting.AddFixedWindow("auth-login", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
+            rateLimiting.AddFixedWindow("assistant-runs", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
         }));
 
         options.Packages.Add(new KernRealtimePackage(realtime =>
@@ -164,6 +194,7 @@ public static class AppOptions
                 {
                     await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
                     ITaskRepository repository = scope.ServiceProvider.GetRequiredService<ITaskRepository>();
+                    HybridCache cache = scope.ServiceProvider.GetRequiredService<HybridCache>();
                     IKernBroadcaster broadcaster = scope.ServiceProvider.GetRequiredService<IKernBroadcaster>();
 
                     IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
@@ -179,6 +210,7 @@ public static class AppOptions
                     }
 
                     _ = await repository.ToggleAsync(taskId, cancellationToken);
+                    await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
                     await broadcaster.InvalidateAsync("tasks", cancellationToken);
                     return $"Completed task {taskId} ('{task.Title}').";
                 },

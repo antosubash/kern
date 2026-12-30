@@ -1,0 +1,1 @@
+- Wire `Kern.Observability`, `Kern.Cache`, and `Kern.RateLimiting` into `Kern.Playground` with cached task statistics invalidated on task mutations, fixed-window rate limits on `/api/auth/login` (20/min) and `/api/assistant/runs` (10/min), integration tests (`PlaygroundScaleAndObservabilityTests`), and README links to the observability, cache, and rate-limiting guides.

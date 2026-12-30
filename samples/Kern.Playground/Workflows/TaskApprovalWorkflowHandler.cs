@@ -1,6 +1,7 @@
 using Kern.Jobs.Workflows;
 using Kern.Playground.Services;
 using Kern.Realtime;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 
 namespace Kern.Playground.Workflows;
@@ -10,22 +11,26 @@ public sealed partial class TaskApprovalWorkflowHandler : IKernWorkflowHandler<T
     private readonly ITaskRepository _repository;
     private readonly ITaskAuditLog _auditLog;
     private readonly IKernBroadcaster _broadcaster;
+    private readonly HybridCache _cache;
     private readonly ILogger<TaskApprovalWorkflowHandler> _logger;
 
     public TaskApprovalWorkflowHandler(
         ITaskRepository repository,
         ITaskAuditLog auditLog,
         IKernBroadcaster broadcaster,
+        HybridCache cache,
         ILogger<TaskApprovalWorkflowHandler> logger)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(auditLog);
         ArgumentNullException.ThrowIfNull(broadcaster);
+        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _auditLog = auditLog;
         _broadcaster = broadcaster;
+        _cache = cache;
         _logger = logger;
     }
 
@@ -62,6 +67,7 @@ public sealed partial class TaskApprovalWorkflowHandler : IKernWorkflowHandler<T
                 if (decision.Approved)
                 {
                     _ = await _repository.ToggleAsync(submission.TaskId, ct);
+                    await TaskStatsCache.InvalidateAsync(_cache, ct);
                 }
 
                 string summary = decision.Approved

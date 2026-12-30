@@ -5,6 +5,7 @@ using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Realtime;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Playground.Handlers.Tasks;
@@ -30,7 +31,8 @@ public static class TasksHandler
                     static async (ctx, ct) =>
                     {
                         ITaskRepository scopedRepository = ctx.RequestServices.GetRequiredService<ITaskRepository>();
-                        return await ComputeStatsAsync(scopedRepository, ct);
+                        HybridCache cache = ctx.RequestServices.GetRequiredService<HybridCache>();
+                        return await TaskStatsCache.GetAsync(cache, scopedRepository, ct);
                     }).Live("tasks"),
                 ["tips"] = Kern.Inertia.Inertia.Optional(GetTips),
                 ["summary"] = Kern.Inertia.Inertia.Lazy(
@@ -48,37 +50,22 @@ public static class TasksHandler
     public static async Task<IResult> Store(
         CreateTaskRequest request,
         ITaskRepository repository,
+        HybridCache cache,
         IKernQueue queue,
         IKernBroadcaster broadcaster,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(broadcaster);
 
         TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
+        await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
         _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
         await broadcaster.InvalidateAsync("tasks", cancellationToken);
         return Results.Redirect("/tasks");
-    }
-
-    private static async Task<object?> ComputeStatsAsync(
-        ITaskRepository repository,
-        CancellationToken cancellationToken)
-    {
-        IReadOnlyList<TaskItem> items = await repository.GetAllAsync(cancellationToken);
-        int completed = 0;
-        foreach (TaskItem item in items)
-        {
-            if (item.Done)
-            {
-                completed++;
-            }
-        }
-
-        int pending = items.Count - completed;
-        return new TaskStats(items.Count, completed, pending);
     }
 
     private static string[] GetTips() =>

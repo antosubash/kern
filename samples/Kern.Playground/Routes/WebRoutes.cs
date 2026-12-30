@@ -21,7 +21,7 @@ public static class WebRoutes
         routes.MapGet("/ssr", SsrHandler.Show).WithName("ssr.home");
 
         routes.MapGet("/login", AuthHandler.ShowLogin).WithName("auth.login");
-        routes.MapPost("/login", AuthHandler.Login).WithName("auth.login.store");
+        routes.MapPost("/login", AuthHandler.Login).RequireRateLimiting("auth-login").WithName("auth.login.store");
         routes.MapPost("/logout", AuthHandler.Logout).WithName("auth.logout");
         routes.MapGet("/account", AuthHandler.ShowAccount).RequireAuthorization().WithName("auth.account");
     }

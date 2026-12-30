@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Kern.Playground.Routes;
 
@@ -32,16 +33,27 @@ public static class ApiRoutes
                 TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))
             .WithName("api.tasks.index");
 
+        routes.MapGet(
+            "/tasks/stats",
+            static async (
+                HybridCache cache,
+                ITaskRepository repository,
+                CancellationToken cancellationToken) =>
+                TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
+            .WithName("api.tasks.stats");
+
         routes.MapPost(
             "/tasks",
             static async (
                 CreateTaskRequest request,
                 ITaskRepository repository,
+                HybridCache cache,
                 IKernQueue queue,
                 IKernBroadcaster broadcaster,
                 CancellationToken cancellationToken) =>
             {
                 TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
+                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
                 _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
@@ -149,6 +161,7 @@ public static class ApiRoutes
                     $"/api/workflows/{result.RunId}",
                     new { runId = result.RunId, created = result.Created });
             })
+            .RequireRateLimiting("assistant-runs")
             .WithName("api.assistant.runs.store");
 
         routes.MapPost(
@@ -262,6 +275,7 @@ public static class ApiRoutes
                     sessionId = sessionId.ToString("D", CultureInfo.InvariantCulture),
                 });
             })
+            .RequireRateLimiting("auth-login")
             .WithName("api.auth.login");
 
         routes.MapPost(

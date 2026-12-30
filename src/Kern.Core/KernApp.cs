@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Validation;
 using Spectre.Console;
 
 namespace Kern.Core;
@@ -122,10 +123,13 @@ public static class KernApp
         builder.Services.AddSingleton(timeProvider);
         builder.Services.AddHealthChecks();
         builder.Services.AddValidation();
+        builder.Services.AddOptions<ValidationOptions>()
+            .PostConfigure(static validationOptions => SometimesValidatableInfoResolver.Install(validationOptions));
         builder.Services.ConfigureHttpJsonOptions(static jsonOptions =>
         {
             jsonOptions.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
             jsonOptions.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+            SometimesJsonConverterFactory.Configure(jsonOptions.SerializerOptions);
         });
 
         if (options.EnableRazorComponents)

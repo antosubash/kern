@@ -2,21 +2,15 @@ using System.Globalization;
 using System.Security.Claims;
 using Kern.AI;
 using Kern.Auth;
-using Kern.Jobs;
 using Kern.Jobs.Workflows;
-using Kern.Mail;
-using Kern.Playground.Components.Mail;
 using Kern.Playground.Handlers.Auth;
-using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
-using Kern.Realtime;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Kern.Playground.Routes;
 
@@ -29,6 +23,7 @@ public static class ApiRoutes
         routes.MapGet("/ping", static () => "pong").WithName("api.ping");
         MapAuthRoutes(routes);
         StorageRoutes.Map(routes);
+        TaskRoutes.Map(routes);
 
         routes.MapGet(
             "/me",
@@ -49,80 +44,6 @@ public static class ApiRoutes
             }))
             .RequireAuthorization(static policy => policy.RequireRole("Admin"))
             .WithName("api.admin.audit");
-
-        routes.MapGet(
-            "/tasks",
-            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))
-            .WithName("api.tasks.index");
-
-        routes.MapGet(
-            "/tasks/stats",
-            static async (
-                HybridCache cache,
-                ITaskRepository repository,
-                CancellationToken cancellationToken) =>
-                TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
-            .WithName("api.tasks.stats");
-
-        routes.MapPost(
-            "/tasks",
-            static async (
-                CreateTaskRequest request,
-                ITaskRepository repository,
-                HybridCache cache,
-                IKernQueue queue,
-                IKernMailer mailer,
-                IKernBroadcaster broadcaster,
-                CancellationToken cancellationToken) =>
-            {
-                TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
-                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
-                _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
-                string safeTitle = task.Title.Replace('\r', ' ').Replace('\n', ' ');
-                _ = await mailer.SendTemplateAsync<TaskCreatedEmail>(
-                    new KernMailTemplateMessage
-                    {
-                        To = [new KernMailAddress("tasks@kern.playground.local", "Playground Team")],
-                        Subject = $"New task created: {safeTitle}",
-                    },
-                    new Dictionary<string, object?>
-                    {
-                        ["TaskId"] = task.Id,
-                        ["TaskTitle"] = task.Title,
-                        ["Notes"] = task.Notes,
-                    },
-                    cancellationToken: cancellationToken);
-                await broadcaster.InvalidateAsync("tasks", cancellationToken);
-                return TypedResults.Created($"/api/tasks/{task.Id}", task);
-            })
-            .WithName("api.tasks.store");
-
-        routes.MapPost(
-            "/tasks/{id:int}/approval",
-            static async (
-                int id,
-                ITaskRepository repository,
-                IKernWorkflowEngine workflows,
-                CancellationToken cancellationToken) =>
-            {
-                IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
-                TaskItem? task = tasks.FirstOrDefault(item => item.Id == id);
-                if (task is null)
-                {
-                    return Results.NotFound();
-                }
-
-                WorkflowStartResult result = await workflows.StartAsync(
-                    new TaskApprovalWorkflow(task.Id, task.Title),
-                    new WorkflowStartOptions { DeduplicationKey = $"task-approval:{task.Id}" },
-                    cancellationToken);
-
-                return Results.Accepted(
-                    $"/api/workflows/{result.RunId}",
-                    new { runId = result.RunId, created = result.Created });
-            })
-            .WithName("api.tasks.approval");
 
         routes.MapGet(
             "/workflows/{runId:guid}",

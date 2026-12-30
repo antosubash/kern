@@ -64,6 +64,12 @@ public static class PlaygroundVerification
                 expectedStatus: StatusCodes.Status201Created,
                 requestBody: """{"title":"Auth matrix smoke task"}""");
             matrix.AllowAnonymous(
+                "PATCH",
+                "/api/tasks/{id:int}",
+                samplePath: "/api/tasks/999999",
+                expectedStatus: StatusCodes.Status404NotFound,
+                requestBody: """{"done":true}""");
+            matrix.AllowAnonymous(
                 "POST",
                 "/api/tasks/{id:int}/approval",
                 samplePath: "/api/tasks/999999/approval",
@@ -152,7 +158,7 @@ public sealed class TasksFeatureVerifier : IKernVerifier
 
     public string Name => "tasks:api-roundtrip";
 
-    public string Description => "Verifies creating and listing tasks via /api/tasks";
+    public string Description => "Verifies creating, partially updating, and listing tasks via /api/tasks";
 
     public VerifyCategory Category => VerifyCategory.Feature;
 
@@ -161,6 +167,7 @@ public sealed class TasksFeatureVerifier : IKernVerifier
         ArgumentNullException.ThrowIfNull(context);
 
         const string title = "Verify framework roundtrip task";
+        const string updatedTitle = "Verify framework patched task";
         using HttpResponseMessage createResponse = await context.Http.PostAsJsonAsync(
             "/api/tasks",
             new { title, notes = "created by TasksFeatureVerifier" },
@@ -170,6 +177,56 @@ public sealed class TasksFeatureVerifier : IKernVerifier
         if (createResponse.StatusCode != HttpStatusCode.Created)
         {
             return VerifyOutcome.Fail($"POST /api/tasks returned {(int)createResponse.StatusCode} instead of 201.");
+        }
+
+        TaskItem? created = await createResponse.Content.ReadFromJsonAsync<TaskItem>(cancellationToken);
+        if (created is null)
+        {
+            return VerifyOutcome.Fail("POST /api/tasks did not return a valid TaskItem body.");
+        }
+
+        // First PATCH: update only done (omit title and notes to verify they remain unchanged).
+        using HttpResponseMessage patchDoneResponse = await context.Http.PatchAsJsonAsync(
+            $"/api/tasks/{created.Id}",
+            new { done = true },
+            cancellationToken);
+        context.Evidence.Add("patchDoneStatus", (int)patchDoneResponse.StatusCode);
+        if (patchDoneResponse.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"PATCH /api/tasks/{created.Id} (done) returned {(int)patchDoneResponse.StatusCode} instead of 200.");
+        }
+
+        TaskItem? afterDonePatch = await patchDoneResponse.Content.ReadFromJsonAsync<TaskItem>(cancellationToken);
+        if (afterDonePatch is null ||
+            !afterDonePatch.Done ||
+            !string.Equals(afterDonePatch.Title, title, StringComparison.Ordinal) ||
+            !string.Equals(afterDonePatch.Notes, "created by TasksFeatureVerifier", StringComparison.Ordinal))
+        {
+            return VerifyOutcome.Fail("PATCH /api/tasks/{id} did not preserve omitted title/notes when updating done.");
+        }
+
+        // Second PATCH: update title and explicitly clear notes with null (omit done).
+        using StringContent clearNotesBody = new(
+            $$"""{"title":"{{updatedTitle}}","notes":null}""",
+            System.Text.Encoding.UTF8,
+            "application/json");
+        using HttpResponseMessage patchClearResponse = await context.Http.PatchAsync(
+            new Uri($"/api/tasks/{created.Id}", UriKind.Relative),
+            clearNotesBody,
+            cancellationToken);
+        context.Evidence.Add("patchClearStatus", (int)patchClearResponse.StatusCode);
+        if (patchClearResponse.StatusCode != HttpStatusCode.OK)
+        {
+            return VerifyOutcome.Fail($"PATCH /api/tasks/{created.Id} (clear notes) returned {(int)patchClearResponse.StatusCode} instead of 200.");
+        }
+
+        TaskItem? afterClearPatch = await patchClearResponse.Content.ReadFromJsonAsync<TaskItem>(cancellationToken);
+        if (afterClearPatch is null ||
+            !afterClearPatch.Done ||
+            !string.Equals(afterClearPatch.Title, updatedTitle, StringComparison.Ordinal) ||
+            afterClearPatch.Notes.Length != 0)
+        {
+            return VerifyOutcome.Fail("PATCH /api/tasks/{id} did not apply updated title and explicit null notes while preserving done.");
         }
 
         using HttpResponseMessage listResponse = await context.Http.GetAsync(
@@ -185,11 +242,11 @@ public sealed class TasksFeatureVerifier : IKernVerifier
         using JsonDocument doc = JsonDocument.Parse(json);
         bool found = doc.RootElement.EnumerateArray().Any(item =>
             item.TryGetProperty("title", out JsonElement titleProp)
-            && string.Equals(titleProp.GetString(), title, StringComparison.Ordinal));
+            && string.Equals(titleProp.GetString(), updatedTitle, StringComparison.Ordinal));
 
         return found
-            ? VerifyOutcome.Pass("Task created and returned by GET /api/tasks.")
-            : VerifyOutcome.Fail("Created task was not found in GET /api/tasks response.");
+            ? VerifyOutcome.Pass("Task created, partially updated via PATCH, and returned by GET /api/tasks.")
+            : VerifyOutcome.Fail("Patched task was not found in GET /api/tasks response.");
     }
 }
 

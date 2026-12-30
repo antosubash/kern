@@ -7,15 +7,18 @@ namespace Kern.Generators;
 
 internal sealed class PropFieldModel : IEquatable<PropFieldModel>
 {
-    public PropFieldModel(string name, string typeScriptType)
+    public PropFieldModel(string name, string typeScriptType, bool isOptional = false)
     {
         Name = name;
         TypeScriptType = typeScriptType;
+        IsOptional = isOptional;
     }
 
     public string Name { get; }
 
     public string TypeScriptType { get; }
+
+    public bool IsOptional { get; }
 
     public bool Equals(PropFieldModel? other)
     {
@@ -25,7 +28,8 @@ internal sealed class PropFieldModel : IEquatable<PropFieldModel>
         }
 
         return string.Equals(Name, other.Name, StringComparison.Ordinal) &&
-            string.Equals(TypeScriptType, other.TypeScriptType, StringComparison.Ordinal);
+            string.Equals(TypeScriptType, other.TypeScriptType, StringComparison.Ordinal) &&
+            IsOptional == other.IsOptional;
     }
 
     public override bool Equals(object? obj) => Equals(obj as PropFieldModel);
@@ -37,6 +41,7 @@ internal sealed class PropFieldModel : IEquatable<PropFieldModel>
             int hash = 17;
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(Name);
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(TypeScriptType);
+            hash = (hash * 31) + IsOptional.GetHashCode();
             return hash;
         }
     }

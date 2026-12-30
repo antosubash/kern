@@ -67,8 +67,9 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
             }
 
             string propName = GetJsonPropertyName(property) ?? ToCamelCase(property.Name);
+            bool isOptional = TypeScriptTypeMapper.TryUnwrapSometimes(property.Type, out ITypeSymbol mappedType);
 
-            if (!TypeScriptTypeMapper.TryMap(property.Type, knownPropTypeNames, out string tsType))
+            if (!TypeScriptTypeMapper.TryMap(mappedType, knownPropTypeNames, out string tsType))
             {
                 Location location = property.Locations.Length > 0 ? property.Locations[0] : Location.None;
                 string unsupportedTypeName = property.Type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
@@ -80,7 +81,7 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
                 continue;
             }
 
-            fields.Add(new PropFieldModel(propName, tsType));
+            fields.Add(new PropFieldModel(propName, tsType, isOptional));
         }
 
         PropTypeModel model = new(typeSymbol.Name, fields);
@@ -201,6 +202,11 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
             PropFieldModel field = typeModel.Fields[i];
             builder.Append("  readonly ");
             builder.Append(FormatTypeScriptPropertyName(field.Name));
+            if (field.IsOptional)
+            {
+                builder.Append('?');
+            }
+
             builder.Append(": ");
             builder.Append(field.TypeScriptType);
             builder.Append(";\n");

@@ -7,6 +7,7 @@ namespace Kern.Generators;
 internal static class TypeScriptTypeMapper
 {
     internal const string KernPropsAttributeMetadataName = "Kern.Inertia.KernPropsAttribute";
+    internal const string SometimesTypeMetadataName = "Kern.Core.Sometimes`1";
 
     private static readonly HashSet<string> _stringBclTypes = new(StringComparer.Ordinal)
     {
@@ -121,6 +122,24 @@ internal static class TypeScriptTypeMapper
         }
 
         tsType = string.Empty;
+        return false;
+    }
+
+    internal static bool TryUnwrapSometimes(ITypeSymbol symbol, out ITypeSymbol innerType)
+    {
+        if (symbol is INamedTypeSymbol namedSymbol &&
+            namedSymbol.IsGenericType &&
+            namedSymbol.TypeArguments.Length == 1 &&
+            string.Equals(
+                GetFullMetadataName(namedSymbol.OriginalDefinition),
+                SometimesTypeMetadataName,
+                StringComparison.Ordinal))
+        {
+            innerType = namedSymbol.TypeArguments[0];
+            return true;
+        }
+
+        innerType = symbol;
         return false;
     }
 

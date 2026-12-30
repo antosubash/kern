@@ -1,3 +1,4 @@
+using Kern.Core;
 using Kern.Playground.Data;
 using Kern.Playground.Models;
 using Microsoft.EntityFrameworkCore;
@@ -49,6 +50,53 @@ public sealed class PostgresTaskRepository : ITaskRepository
         _dbContext.Tasks.Add(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        return new TaskItem(entity.Id, entity.Title, entity.Notes, entity.Done, entity.CreatedAt);
+    }
+
+    public async Task<TaskItem?> PatchAsync(
+        int id,
+        Sometimes<string> title,
+        Sometimes<string?> notes,
+        Sometimes<bool> done,
+        CancellationToken cancellationToken)
+    {
+        string? normalizedTitle = null;
+        if (title.IsPresent)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(title.Value);
+            normalizedTitle = title.Value.Trim();
+        }
+
+        string? normalizedNotes = null;
+        if (notes.IsPresent)
+        {
+            normalizedNotes = string.IsNullOrWhiteSpace(notes.Value) ? string.Empty : notes.Value.Trim();
+        }
+
+        TaskEntity? entity = await _dbContext.Tasks
+            .FirstOrDefaultAsync(task => task.Id == id, cancellationToken);
+
+        if (entity is null)
+        {
+            return null;
+        }
+
+        if (title.IsPresent)
+        {
+            entity.Title = normalizedTitle!;
+        }
+
+        if (notes.IsPresent)
+        {
+            entity.Notes = normalizedNotes!;
+        }
+
+        if (done.IsPresent)
+        {
+            entity.Done = done.Value;
+        }
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
         return new TaskItem(entity.Id, entity.Title, entity.Notes, entity.Done, entity.CreatedAt);
     }
 

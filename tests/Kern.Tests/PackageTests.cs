@@ -299,7 +299,7 @@ public sealed class PackageTests
         }
     }
 
-    private sealed record QuoteStore(string Quote);
+    internal sealed record QuoteStore(string Quote);
 
     private sealed class SharedBuilder
     {

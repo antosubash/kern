@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Kern.Core;
 using Kern.Generators;
 using Kern.Inertia;
 using Microsoft.CodeAnalysis;
@@ -368,7 +369,7 @@ public sealed class SourceGeneratorTests
         Assert.Equal(NormalizeLineEndings(committedDeclaration), emittedContent);
     }
 
-    private static (ImmutableArray<Diagnostic> GeneratorDiagnostics, GeneratorDriverRunResult RunResult, string GeneratedSource)
+    internal static (ImmutableArray<Diagnostic> GeneratorDiagnostics, GeneratorDriverRunResult RunResult, string GeneratedSource)
         RunGenerator(string source) =>
         RunGenerator([source], includeImplicitUsings: false);
 
@@ -419,7 +420,7 @@ public sealed class SourceGeneratorTests
         return (runResult.Diagnostics, runResult, generated.SourceText.ToString());
     }
 
-    private static string ExtractGeneratedContent(string generatedSource)
+    internal static string ExtractGeneratedContent(string generatedSource)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(
             generatedSource,
@@ -442,7 +443,7 @@ public sealed class SourceGeneratorTests
         throw new InvalidOperationException("Generated source did not contain KernGeneratedTypeScriptProps.Content literal.");
     }
 
-    private static Dictionary<string, string> ExtractGeneratedInterfaces(string generatedSource)
+    internal static Dictionary<string, string> ExtractGeneratedInterfaces(string generatedSource)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(
             generatedSource,
@@ -498,6 +499,7 @@ public sealed class SourceGeneratorTests
             typeof(Uri).Assembly.Location,
             typeof(JsonPropertyNameAttribute).Assembly.Location,
             typeof(RequiredAttribute).Assembly.Location,
+            typeof(Sometimes<>).Assembly.Location,
             typeof(KernPropsAttribute).Assembly.Location,
             Assembly.Load("System.Runtime").Location,
             Assembly.Load("System.Collections").Location,
@@ -532,6 +534,6 @@ public sealed class SourceGeneratorTests
         throw new DirectoryNotFoundException("Could not locate Kern.slnx starting from AppContext.BaseDirectory.");
     }
 
-    private static string NormalizeLineEndings(string value) =>
+    internal static string NormalizeLineEndings(string value) =>
         value.Replace("\r\n", "\n", StringComparison.Ordinal);
 }

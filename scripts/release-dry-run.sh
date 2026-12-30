@@ -17,12 +17,14 @@ EXPECTED_PACKAGES=(
   Kern.Generators
   Kern.Inertia
   Kern.Jobs
+  Kern.Mail
   Kern.Realtime
   Kern.AI
   Kern.Auth
   Kern.Observability
   Kern.Cache
   Kern.RateLimiting
+  Kern.Storage
   Kern.Verify
   Kern.Cli
 )

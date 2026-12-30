@@ -87,6 +87,12 @@ public static class AppOptions
             }
 
             jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
+            jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(name: "playground.summarize-tasks");
+            jobs.Schedule<SummarizeTasksJob>(
+                name: "playground.hourly-task-summary",
+                cronExpression: "0 * * * *",
+                factory: static _ => new SummarizeTasksJob("scheduled"),
+                timeZone: "UTC");
             jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
         }));

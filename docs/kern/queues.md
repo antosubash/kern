@@ -221,11 +221,32 @@ Runtime guarantees:
 
 Use `KernTick` only for node-local work (for example, flushing process-local metrics). Exceptions inside a tick are caught and logged by exception type name only so one failing tick cannot stop sibling ticks or the host.
 
-For work that must execute **once across a multi-node fleet**, dispatch a job via `IKernQueue` with a `KernDispatchOptions.DeduplicationKey` (for instance, `$"billing-close:{periodKey}"`). PostgreSQL's unique partial index `ux_kern_jobs_dedup` enforces deduplication atomically across nodes.
+For work that must execute **once across a multi-node fleet**, either:
+
+1. Register a declarative recurring schedule with `jobs.Schedule<TJob>(...)` (recommended for cron schedules), or
+2. Dispatch an ad-hoc job via `IKernQueue` with a `KernDispatchOptions.DeduplicationKey` (for instance, `$"billing-close:{periodKey}"`). PostgreSQL's unique partial index `ux_kern_jobs_dedup` enforces deduplication atomically across nodes.
+
+## Cluster-Wide Recurring Cron Scheduler
+
+`Kern.Jobs.Scheduling` adds a multi-node safe recurring cron scheduler backed by `IScheduleStore` (`PostgresScheduleStore` in production, `InMemoryScheduleStore` for tests and zero-config local dev):
+
+```csharp
+jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(name: "playground.summarize-tasks");
+jobs.Schedule<SummarizeTasksJob>(
+    name: "playground.hourly-task-summary",
+    cronExpression: "0 * * * *",
+    factory: static _ => new SummarizeTasksJob("scheduled"),
+    timeZone: "UTC");
+```
+
+- **Multi-node coordination:** Schedule definitions and watermarks (`next_run_at`, `last_run_at`, `last_enqueued_job_id`) live in `kern_schedules` (initialized via a lock-free `to_regclass` fast-path and `pg_advisory_xact_lock(739182651)`). Each node's `KernSchedulerHostedService` polls every `KernJobsOptions.SchedulePollInterval` (default `5s`) and claims due rows atomically with `FOR UPDATE SKIP LOCKED` against PostgreSQL `now()`. Claimed slots are dispatched through `IKernQueue` with deterministic deduplication keys (`kern:schedule:<name>:<unixSeconds>`), guaranteeing at-most-once enqueueing per cron slot across any number of nodes.
+- **Time zones & DST:** Standard 5-field cron expressions are evaluated with `Cronos` against `"UTC"` or any valid IANA time zone (e.g., `"America/New_York"`, `"Europe/Vienna"`).
+- **Startup validation:** `KernJobsValidator.Validate` rejects invalid or impossible cron expressions, duplicate/invalid schedule names, unknown time zones, unregistered job types, null factories, invalid queue overrides, and non-positive `SchedulePollInterval` before the first request.
+- **Redacted telemetry:** Dispatches emit `kern.schedule.dispatch` spans on `KernDiagnostics.JobsSource` and increment `kern.schedules.triggered` on `KernDiagnostics.JobsMeter` with schedule name, trigger kind (`scheduled`/`manual`), outcome (`enqueued`/`deduplicated`/`failed`), job type, and queue — never payloads or secrets.
 
 ## CLI Commands
 
-Calling `options.AddKernJobCommands()` registers four `IKernCommand` implementations (`Kern.Jobs.Commands`). All flags support both `--flag value` and `--flag=value` forms; unknown options, invalid queue names, and non-positive integers are rejected with exit code `1` (Rule 11).
+`KernJobsPackage` (or `options.AddKernJobCommands()` + `options.AddKernScheduleCommands()`) registers queue and schedule `IKernCommand` implementations (`Kern.Jobs.Commands`). All flags support both `--flag value` and `--flag=value` forms; unknown options, invalid queue/schedule names, and non-positive integers are rejected with exit code `1` (Rule 11).
 
 | Command | Flags / Arguments | Description |
 | --- | --- | --- |
@@ -233,6 +254,8 @@ Calling `options.AddKernJobCommands()` registers four `IKernCommand` implementat
 | `queue:status` | `[--queue <name>]` | Ensures schema and prints a rounded table with `Queue`, `Pending`, `Delayed`, `Reserved`, and `Failed` counts. |
 | `queue:failed` | `[--limit <n>]` | Ensures schema and prints up to `n` (default `25`) dead-lettered jobs with `ID`, `Queue`, `Job`, `Attempts`, `Error`, and UTC `Failed At`. |
 | `queue:retry` | `<id\|all>` | Ensures schema and requeues a single failed job ID (positive `long`) or all failed jobs (`all`, case-insensitive). Returns exit code `1` if the specified ID is not found. |
+| `schedule:list` | _(none)_ | Syncs registered schedules and prints a rounded table with `Schedule`, `Cron`, `Time Zone`, `Job`, `Queue`, `Last Run`, and `Next Run`. |
+| `schedule:run` | `<name>` | Manually triggers a registered schedule immediately and prints the enqueued job ID. |
 
 ```bash
 dotnet run --project samples/Kern.Playground -- queue:status --queue default
@@ -241,6 +264,8 @@ dotnet run --project samples/Kern.Playground -- queue:work --once
 dotnet run --project samples/Kern.Playground -- queue:failed --limit 50
 dotnet run --project samples/Kern.Playground -- queue:retry 42
 dotnet run --project samples/Kern.Playground -- queue:retry all
+dotnet run --project samples/Kern.Playground -- schedule:list
+dotnet run --project samples/Kern.Playground -- schedule:run playground.hourly-task-summary
 ```
 
 ## Testing & Resilience Expectations

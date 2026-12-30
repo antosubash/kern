@@ -67,9 +67,78 @@ options.AddKernAuthCommands();
 
 **Middleware ordering matters:** `app.UseKernAuth()` must run **before** `app.UseKernInertia()` and `app.MapKernRealtime()` so authenticated `HttpContext.User` claims (including `kern:sid`) are populated before Inertia renders props or SignalR authorizes and tracks hub connections.
 
-When using compile-time packages (`options.Packages`), add `new KernAuthPackage(...)` **before** `KernInertiaPackage` and `KernRealtimePackage`. It registers `AddKernAuth`, runs `UseKernAuth()`, and installs `auth:sessions`, `auth:revoke`, and `auth:prune`.
+When using compile-time packages (`options.Packages`), register `KernAuthPackage` **before** `KernRealtimePackage` and `KernInertiaPackage`:
+
+```csharp
+using Kern.Auth;
+using Kern.Core;
+using Kern.Inertia;
+using Kern.Realtime;
+
+string? rawDatabaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+string? databaseUrl = string.IsNullOrWhiteSpace(rawDatabaseUrl) ? null : rawDatabaseUrl;
+
+KernOptions options = new();
+
+options.Packages.Add(new KernAuthPackage(auth =>
+{
+    auth.PostgresConnectionString = databaseUrl;
+    auth.ApplicationName = "MyApp";
+}));
+
+options.Packages.Add(new KernRealtimePackage(realtime =>
+{
+    realtime.PostgresConnectionString = databaseUrl;
+    // Register public and authenticated channels...
+}));
+
+options.Packages.Add(new KernInertiaPackage());
+```
+
+`KernAuthPackage` registers `AddKernAuth`, runs `UseKernAuth()`, and installs `auth:sessions`, `auth:revoke`, and `auth:prune`.
 
 When `PostgresConnectionString` is set, `AddKernAuth` registers `PostgresAuthSessionStore` and `PostgresDataProtectionKeyRepository`. When it is `null`, it registers `InMemoryAuthSessionStore` and `InMemoryDataProtectionKeyRepository` for tests and zero-config local development.
+
+## `IKernSessionManager` Signatures
+
+```csharp
+public interface IKernSessionManager
+{
+    Task<Guid> SignInAsync(
+        HttpContext httpContext,
+        ClaimsPrincipal principal,
+        AuthenticationProperties? properties = null,
+        CancellationToken cancellationToken = default);
+
+    Task SignOutAsync(
+        HttpContext httpContext,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> RevokeSessionAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> RevokeAllForUserAsync(
+        string userId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AuthSessionSummary>> ListActiveSessionsAsync(
+        string? userId = null,
+        int limit = 50,
+        CancellationToken cancellationToken = default);
+}
+```
+
+**Note on `SignInAsync`:** The third parameter is `AuthenticationProperties? properties = null`, not `CancellationToken`. Pass `cancellationToken:` by name when omitting `properties` to avoid `CS1503`:
+
+```csharp
+Guid sessionId = await sessionManager.SignInAsync(
+    httpContext,
+    principal,
+    cancellationToken: cancellationToken);
+```
+
+`AuthSessionSummary` exposes `SessionId`, `UserId`, `CreatedAt`, `LastSeenAt`, `ExpiresAt`, and `RevokedAt` (never cookie keys, hashes, or serialized tickets).
 
 ## Configuration (`KernAuthOptions`)
 

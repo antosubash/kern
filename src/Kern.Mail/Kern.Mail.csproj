@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageDescription>Multi-node transactional email with Razor/Blazor SSR templates, queued dispatch via Kern.Jobs, MailKit SMTP and HTTP API transports, in-memory fake, and mail CLI commands for Kern.</PackageDescription>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\Kern.Jobs\Kern.Jobs.csproj" />
+    <PackageReference Include="MailKit" />
+  </ItemGroup>
+
+</Project>

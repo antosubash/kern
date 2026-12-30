@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\Kern.Data\Kern.Data.csproj" />
     <ProjectReference Include="..\..\src\Kern.Inertia\Kern.Inertia.csproj" />
     <ProjectReference Include="..\..\src\Kern.Jobs\Kern.Jobs.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Mail\Kern.Mail.csproj" />
     <ProjectReference Include="..\..\src\Kern.Observability\Kern.Observability.csproj" />
     <ProjectReference Include="..\..\src\Kern.RateLimiting\Kern.RateLimiting.csproj" />
     <ProjectReference Include="..\..\src\Kern.Realtime\Kern.Realtime.csproj" />

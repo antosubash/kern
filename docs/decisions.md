@@ -65,6 +65,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `OpenTelemetry.Instrumentation.AspNetCore` | `1.22.0` | Apache-2.0 | ASP.NET Core HTTP server tracing and metrics (`Kern.Observability`) |
 | `OpenTelemetry.Instrumentation.Http` | `1.22.0` | Apache-2.0 | Outbound `HttpClient` tracing and metrics (`Kern.Observability`) |
 | `OpenTelemetry.Instrumentation.Runtime` | `1.22.0` | Apache-2.0 | .NET runtime GC, thread pool, and memory metrics (`Kern.Observability`) |
+| `MailKit` | `5.2.1` | MIT | Production async SMTP client and RFC 5322 MIME parsing/formatting (`Kern.Mail`) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -162,6 +163,14 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Rejected ideas:**
   - *Hard-coding cookie/session internals inside `Kern.Verify`:* Couples verification to one auth provider; calling `SignInAsync` through `IAuthenticationService` tests the real auth stack and remains provider-agnostic (Rules 5 & 8).
   - *Opt-in per-route auth checks without complete route coverage:* Leaves newly added endpoints silently unprotected; `RequireCompleteCoverage = true` by default fails loudly on any unclassified route (Rule 11).
+
+### 21. Transactional Email (`Kern.Mail`) on `Kern.Jobs`, Blazor SSR `HtmlRenderer`, and `MailKit` (Rules 5, 6, 8, 14 & 19)
+- **Decision:** Build `src/Kern.Mail` (`KernMailPackage`, `IKernMailer`, `IMailTransport`, `SendMailJob`, `RazorMailTemplateRenderer`, `SmtpMailTransport`, `HttpApiMailTransport`, `InMemoryMailTransport`, `KernMailValidator`, and `mail:info` / `mail:test` commands) directly on `Kern.Jobs` (default queued dispatch for multi-node reliability and retries), ASP.NET Core's built-in Blazor SSR `HtmlRenderer` (with automatic plain-text fallback), `IHttpClientFactory` (Resend/Postmark/Generic HTTP APIs), and `MailKit` `5.2.1` (MIT license, .NET Foundation, 320M+ downloads, actively released). Enforce strict RFC 5322 address parsing, CRLF header-injection rejection, reserved-header protection, and Rule 14 redaction across logs, traces (`KernDiagnostics.MailSource`), metrics (`KernDiagnostics.MailMeter`), validation errors, and CLI output.
+- **Rejected packages & ideas:**
+  - *`System.Net.Mail.SmtpClient`:* Officially marked obsolete/not recommended by Microsoft for new development in favor of `MailKit`.
+  - *Custom template engine or `FluentEmail` wrapper:* Duplicates ASP.NET Core's built-in Blazor SSR `HtmlRenderer` and wraps transport APIs unnecessarily (Rules 5 & 8).
+  - *Synchronous HTTP-request-blocking sends by default:* Blocks web threads on SMTP/API latency and loses mail on transient failures; default `SendAsync` / `SendTemplateAsync` dispatches via `Kern.Jobs`, with `SendNowAsync` available for explicit direct sends and `mail:test`.
+  - *Logging recipient addresses, subjects, bodies, reset links, or SMTP/API credentials:* Violates Rule 14 PII and secret hygiene across logs, telemetry, error messages, and CLI output.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

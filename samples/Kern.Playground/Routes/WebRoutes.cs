@@ -1,4 +1,5 @@
 using Kern.Playground.Handlers.Assistant;
+using Kern.Playground.Handlers.Auth;
 using Kern.Playground.Handlers.Home;
 using Kern.Playground.Handlers.Ssr;
 using Kern.Playground.Handlers.Tasks;
@@ -18,5 +19,10 @@ public static class WebRoutes
         routes.MapPost("/tasks", TasksHandler.Store).WithName("tasks.store");
         routes.MapGet("/assistant", AssistantHandler.Show).WithName("assistant.show");
         routes.MapGet("/ssr", SsrHandler.Show).WithName("ssr.home");
+
+        routes.MapGet("/login", AuthHandler.ShowLogin).WithName("auth.login");
+        routes.MapPost("/login", AuthHandler.Login).WithName("auth.login.store");
+        routes.MapPost("/logout", AuthHandler.Logout).WithName("auth.logout");
+        routes.MapGet("/account", AuthHandler.ShowAccount).RequireAuthorization().WithName("auth.account");
     }
 }

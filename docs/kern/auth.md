@@ -154,3 +154,20 @@ dotnet run --project samples/Kern.Playground -- auth:prune
 - **Shared PostgreSQL contract tests:** Run the same session lifecycle, expiration, revocation, `ListActiveAsync` metadata redaction, and bad-input tests against both `InMemoryAuthSessionStore` and `PostgresAuthSessionStore` using `KernPostgresTestDatabase` (one isolated database per test process) and `useClientClock = true` with `FakeTimeProvider`.
 - **Cross-node verification:** Spin up two hosts sharing one `KernPostgresTestDatabase` (and `PostgresRealtimeBackplane`) to verify cookie decryption across nodes via `kern_data_protection_keys`, session revocation reflected immediately on the sibling node, and SignalR socket termination via `_kern:control`.
 - **Bad input coverage (Rule 20):** Test empty `Guid`, blank/whitespace hashes and user IDs, empty ticket arrays, `limit < 1`, malformed/open-redirect `returnUrl` values, and unauthenticated API vs Inertia vs HTML requests.
+
+## Reference Example: `Kern.Playground` Auth & Session Management
+
+`samples/Kern.Playground` includes an end-to-end Inertia React authentication and session management reference powered by `Kern.Auth` and `Kern.Realtime`:
+
+- **Shared Inertia `auth` prop:** Every Inertia page receives `auth.user` (`id`, `email`, `name`, or `null` when signed out) and `auth.can.manageAccount`. `Home.tsx` renders an `Account` nav link when signed in and a `Sign in` link when signed out.
+- **Demo account:** The login page hints the demo email `demo@kern.dev` without embedding or pre-filling a password in source code (Rule 14).
+- **Private SignalR channel:** `Account.tsx` connects to `/_kern/realtime` and subscribes to `users:{userId}`, displaying a live status badge (`Connecting…`, `Connected`, `Reconnecting…`, or `Disconnected (session ended)`) and an alert banner if the connection closes after session revocation.
+
+| Route | Behavior |
+| --- | --- |
+| `GET /login` | Renders the Inertia `Login` page (`appName`, `expired`, `returnUrl`, `demoEmail`). Shows an expiration banner when `expired=true`. |
+| `POST /api/auth/login` | Accepts `{ email, password, returnUrl? }`, validates credentials, and returns `200 OK` with `{ user, sessionId }` (or `400`/`401` on invalid input). On success the client redirects to a validated local `returnUrl` (default `/account`). |
+| `GET /account` | Renders the authenticated Inertia `Account` page (`appName`, `user`, `currentSessionId`, `privateChannel`, `realtimeHubPath`, `sessions`) listing active sessions with created, last-seen, and expiry timestamps. |
+| `POST /api/auth/logout` | Signs out the current session (`{ signedOut: true }`) and returns the user to `/login`. |
+| `DELETE /api/auth/sessions/{sessionId}` | Revokes a single session (`{ revoked: true, sessionId }`). Redirects to `/login` when revoking the current session, or reloads `sessions` via Inertia partial reload otherwise. |
+| `POST /api/auth/sessions/revoke-all` | Revokes all active sessions for the signed-in user (`{ revokedCount }`), immediately ending live SignalR connections across nodes, and returns the user to `/login`. |

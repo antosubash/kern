@@ -1,7 +1,21 @@
 import { Head, Link, usePage } from "@inertiajs/react";
 import type { HomePageProps as GeneratedHomePageProps } from "../types/kern.generated";
 
+interface AuthUser {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+}
+
+interface SharedAuthProps {
+  readonly user: AuthUser | null;
+  readonly can: {
+    readonly manageAccount: boolean;
+  };
+}
+
 interface HomePageProps extends GeneratedHomePageProps {
+  readonly auth?: SharedAuthProps;
   [key: string]: unknown;
 }
 
@@ -59,6 +73,12 @@ export default function Home() {
               >
                 SSR
               </a>
+              <Link
+                href={props.auth?.user ? "/account" : "/login"}
+                className="inline-flex min-h-9 items-center rounded-md px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {props.auth?.user ? "Account" : "Sign in"}
+              </Link>
             </nav>
           </div>
         </header>

@@ -250,9 +250,48 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
                 ? appResult.StandardError
                 : appResult.StandardOutput;
 
+            bool installedVerify = false;
+            if (appExitCode != 0 && IsVerifyCommandMissing(appRawOutput))
+            {
+                VerifyInstallResult installResult = await VerifyInstaller.EnsureInstalledAndWiredAsync(
+                    projectPath,
+                    projectDirectory,
+                    _processRunner,
+                    cancellationToken);
+
+                if (installResult.Succeeded)
+                {
+                    installedVerify = installResult.PackageAdded || installResult.AppOptionsUpdated;
+                    if (!appArgs.Contains("--no-build", StringComparer.Ordinal))
+                    {
+                        appArgs.Insert(2, "--no-build");
+                    }
+
+                    appResult = await _processRunner.RunAsync(
+                        "dotnet",
+                        appArgs,
+                        projectDirectory,
+                        cancellationToken);
+
+                    appExitCode = appResult.ExitCode;
+                    appRawOutput = string.IsNullOrWhiteSpace(appResult.StandardOutput)
+                        ? appResult.StandardError
+                        : appResult.StandardOutput;
+                }
+                else
+                {
+                    appRawOutput = installResult.ErrorMessage ?? _missingVerifyCommandGuidance;
+                }
+            }
+
             if (settings.JsonOutput && TryParseJsonElement(appResult.StandardOutput, out JsonElement parsed))
             {
                 appReportJson = parsed;
+            }
+
+            if (installedVerify && !settings.JsonOutput)
+            {
+                _console.MarkupLine("[green]Installed Kern.Verify and registered KernVerifyPackage in Bootstrap/AppOptions.cs.[/]");
             }
         }
 
@@ -295,6 +334,13 @@ public sealed class VerifyCliCommand : AsyncCommand<VerifyCliSettings>
 
         return allPassed ? 0 : (appExitCode == 2 ? 2 : 1);
     }
+
+    private const string _missingVerifyCommandGuidance =
+        "This application does not have Kern.Verify registered. Run 'dotnet add package Kern.Verify' and register KernVerifyPackage in Bootstrap/AppOptions.cs, or run 'kern verify --static-only'.";
+
+    private static bool IsVerifyCommandMissing(string? output) =>
+        !string.IsNullOrWhiteSpace(output) &&
+        output.Contains("Command 'verify' is not defined", StringComparison.OrdinalIgnoreCase);
 
     private async Task<bool> RunStaticChecksAsync(
         string projectPath,

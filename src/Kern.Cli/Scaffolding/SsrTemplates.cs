@@ -13,6 +13,7 @@ internal static class SsrTemplates
         {
             [$"{appName}.slnx"] = Slnx(appName),
             [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion, resolvedFeatures),
+            ["Properties/launchSettings.json"] = LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace, resolvedFeatures),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
@@ -28,6 +29,24 @@ internal static class SsrTemplates
         PresetTemplates.AddPresetFiles(files, rootNamespace, resolvedFeatures);
         return files;
     }
+
+    internal static string LaunchSettingsJson() =>
+        """
+        {
+          "$schema": "https://json.schemastore.org/launchsettings.json",
+          "profiles": {
+            "http": {
+              "commandName": "Project",
+              "dotnetRunMessages": true,
+              "launchBrowser": false,
+              "applicationUrl": "http://localhost:5178",
+              "environmentVariables": {
+                "ASPNETCORE_ENVIRONMENT": "Development"
+              }
+            }
+          }
+        }
+        """;
 
     private static string Slnx(string appName) =>
         $$"""
@@ -52,6 +71,7 @@ internal static class SsrTemplates
 
               <ItemGroup>
                 <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
             {{extraPackages}}  </ItemGroup>
 
             </Project>
@@ -72,6 +92,7 @@ internal static class SsrTemplates
         {
             return $$"""
                 using Kern.Core;
+                using Kern.Verify;
                 using {{rootNamespace}}.Routes;
 
                 namespace {{rootNamespace}}.Bootstrap;
@@ -90,6 +111,10 @@ internal static class SsrTemplates
                             HealthPath = "/up",
                             EnableRazorComponents = true,
                             EnableStaticAssets = true,
+                            Packages =
+                            {
+                                new KernVerifyPackage(),
+                            },
                             Routes =
                             {
                                 Web = WebRoutes.Map,
@@ -131,7 +156,9 @@ internal static class SsrTemplates
                         },
                     };
 
-            {{packageWiring}}        options.Routes.Web = WebRoutes.Map;
+            {{packageWiring}}        options.Packages.Add(new KernVerifyPackage());
+
+                    options.Routes.Web = WebRoutes.Map;
                     options.Routes.Api = ApiRoutes.Map;
 
                     return options;
@@ -376,6 +403,7 @@ internal static class SsrTemplates
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
         - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
+        - `kern verify` — run build, format, and framework verification checks.
         - `kern dev` — start the development server with hot reload (`dotnet watch`).
         - `kern info` — display Kern, .NET SDK, and project diagnostics.
         """;

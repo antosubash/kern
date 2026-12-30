@@ -14,9 +14,23 @@ Verify your SDK:
 dotnet --version
 ```
 
+## Installing the `kern` CLI
+
+Install `Kern.Cli` as a global `.NET` tool from NuGet.org:
+
+```bash
+dotnet tool install --global Kern.Cli
+```
+
+To update an existing installation:
+
+```bash
+dotnet tool update --global Kern.Cli
+```
+
 ## Scaffolding a Project
 
-Run the `kern` CLI (installed as a global `dotnet tool`, or invoked from this repository with `dotnet run --project src/Kern.Cli -- ...`):
+Run the `kern` CLI (or invoke it from this repository with `dotnet run --project src/Kern.Cli -- ...`):
 
 ```bash
 # Blazor SSR (minimal CSS, zero JS, zero Node.js)
@@ -32,7 +46,7 @@ Options for `kern new`:
 - `-o|--output <DIR>` — target directory (defaults to `./<name>`).
 - `--force` — allow writing into a non-empty directory.
 
-Every scaffolded app includes a `.slnx` solution file, package references matching the `kern` CLI version (`Kern.Core`, plus `Kern.Inertia` and `Kern.Generators` for Inertia), and all version-matched `docs/kern/*.md` guides copied into the project.
+Every scaffolded app includes a `.slnx` solution file, `Properties/launchSettings.json` configured for `Development`, package references matching the `kern` CLI version (`Kern.Core` and `Kern.Verify`, plus `Kern.Inertia` and `Kern.Generators` for Inertia) with `KernVerifyPackage` registered by default, and all version-matched `docs/kern/*.md` guides copied into the project.
 
 ## Directory Structure
 
@@ -42,6 +56,7 @@ Every scaffolded app includes a `.slnx` solution file, package references matchi
 my-app/
 ├── my-app.slnx
 ├── my-app.csproj
+├── Properties/launchSettings.json
 ├── Program.cs
 ├── Bootstrap/AppOptions.cs
 ├── Routes/
@@ -71,6 +86,7 @@ my-app/
 my-app/
 ├── my-app.slnx
 ├── my-app.csproj
+├── Properties/launchSettings.json
 ├── Program.cs
 ├── Bootstrap/AppOptions.cs
 ├── Routes/

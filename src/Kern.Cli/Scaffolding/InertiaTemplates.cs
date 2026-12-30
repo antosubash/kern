@@ -13,6 +13,7 @@ internal static class InertiaTemplates
         {
             [$"{appName}.slnx"] = Slnx(appName),
             [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion, resolvedFeatures),
+            ["Properties/launchSettings.json"] = SsrTemplates.LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace, resolvedFeatures),
             ["Models/HomeProps.cs"] = HomePropsCs(rootNamespace),
@@ -61,7 +62,8 @@ internal static class InertiaTemplates
               <ItemGroup>
                 <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
                 <PackageReference Include="Kern.Inertia" Version="{{packageVersion}}" />
-                <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+                <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Generators" Version="{{packageVersion}}" PrivateAssets="all" />
             {{extraPackages}}  </ItemGroup>
 
             </Project>
@@ -122,6 +124,7 @@ internal static class InertiaTemplates
                             ["appName"] = AppName,
                         });
                     }));
+                    options.Packages.Add(new KernVerifyPackage());
 
                     options.Routes.Web = WebRoutes.Map;
                     options.Routes.Api = ApiRoutes.Map;
@@ -462,6 +465,7 @@ internal static class InertiaTemplates
         - `npm run types:check` — strict TypeScript 7 type checking.
         - `npm run check` — strict Biome 2 lint and format check (`--error-on-warnings`).
         - `npm run build` — build Vite assets into `wwwroot/build`.
+        - `kern verify` — run build, format, frontend, and framework verification checks.
         - `kern dev` — run ASP.NET Core (`dotnet watch`) and Vite concurrently.
         - `kern info` — display Kern, .NET SDK, and project diagnostics.
         """;

@@ -11,6 +11,11 @@ public sealed class KernAIPackage : IKernPackage
 {
     private readonly Action<KernAIOptions> _configure;
 
+    public KernAIPackage()
+        : this(static _ => { })
+    {
+    }
+
     public KernAIPackage(Action<KernAIOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);

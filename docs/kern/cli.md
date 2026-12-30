@@ -2,7 +2,13 @@
 
 `Kern.Cli` is packaged as the `kern` global `dotnet tool` (`PackAsTool=true`, `ToolCommandName=kern`). It uses `Spectre.Console` and `Spectre.Console.Cli` with strict parsing and zero global state.
 
-From inside this repository you can invoke it without installing globally:
+Install globally from NuGet.org:
+
+```bash
+dotnet tool install --global Kern.Cli
+```
+
+From inside this repository you can also invoke it without installing globally:
 
 ```bash
 dotnet run --project src/Kern.Cli -- <command> [options]
@@ -47,7 +53,7 @@ Validation collects all errors at once (`ProjectScaffolder.Validate`) and prints
 Each scaffolded project includes:
 
 - A `<name>.slnx` solution file referencing `<name>.csproj`.
-- NuGet `<PackageReference>` entries matching the installed `kern` CLI version (clean SemVer without build metadata): `Kern.Core` for both templates, `Kern.Inertia` and `Kern.Generators` for `inertia`, plus any selected preset packages.
+- NuGet `<PackageReference>` entries matching the installed `kern` CLI version (clean SemVer without build metadata): `Kern.Core` and `Kern.Verify` for both templates (with `KernVerifyPackage` registered in `Bootstrap/AppOptions.cs`), `Kern.Inertia` and `Kern.Generators` for `inertia`, plus any selected preset packages.
 - `Program.cs` wired to `KernApp.RunAsync(args, AppOptions.Create())`, `Routes/WebRoutes.cs`, and `Routes/ApiRoutes.cs` (plus `Models/HomeProps.cs`, `KernInertiaPackage` registration, `Resources/views/app.html` with `{{title}}`/`{{head}}`/`{{body}}` placeholders, `@microsoft/signalr`, and `Resources/js/lib/useKernLive.ts` for `inertia`).
 - All version-matched `docs/kern/*.md` guides embedded directly into the generated app under `docs/kern/` so developers and coding agents have accurate offline documentation matching the scaffolded packages.
 
@@ -103,7 +109,7 @@ Prints a diagnostic table containing:
 kern verify [--feature <NAME>] [--category <NAME>] [--app-only] [--no-browser] [--json] [--list]
 ```
 
-Runs solution build, formatting, frontend checks (when `package.json` is present), built-in framework verifiers, the fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks. Use `--app-only` to skip outer build/frontend steps, `--no-browser` to skip Playwright UI checks, `--list` to enumerate registered verifiers, and `--json` for machine-readable output. See [Verification Framework](verification.md) for full details.
+Runs solution build, formatting, frontend checks (when `package.json` is present), built-in framework verifiers, the fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks. If the target app does not yet have `Kern.Verify` installed, `kern verify` automatically installs `Kern.Verify`, registers `KernVerifyPackage` in `Bootstrap/AppOptions.cs`, rebuilds, and runs verification. Use `--static-only` to run only build/format/frontend checks, `--app-only` to skip outer build/frontend steps, `--no-browser` to skip Playwright UI checks, `--list` to enumerate registered verifiers, and `--json` for machine-readable output. See [Verification Framework](verification.md) for full details.
 
 ## App Command Passthrough
 

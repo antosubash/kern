@@ -15,6 +15,7 @@ public sealed partial class CliScaffoldTests
     [
         "MySsrApp.slnx",
         "MySsrApp.csproj",
+        "Properties/launchSettings.json",
         "Program.cs",
         "Bootstrap/AppOptions.cs",
         "Routes/ApiRoutes.cs",
@@ -37,6 +38,7 @@ public sealed partial class CliScaffoldTests
     [
         "MyInertiaApp.slnx",
         "MyInertiaApp.csproj",
+        "Properties/launchSettings.json",
         "Program.cs",
         "Bootstrap/AppOptions.cs",
         "Routes/ApiRoutes.cs",
@@ -91,8 +93,13 @@ public sealed partial class CliScaffoldTests
             await AssertCommonScaffoldContractsAsync(
                 tempDir,
                 "MySsrApp",
-                ["Kern.Core"],
+                ["Kern.Core", "Kern.Verify"],
                 TestContext.Current.CancellationToken);
+
+            string ssrAppOptions = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("KernVerifyPackage", ssrAppOptions, StringComparison.Ordinal);
         }
         finally
         {
@@ -126,13 +133,25 @@ public sealed partial class CliScaffoldTests
             await AssertCommonScaffoldContractsAsync(
                 tempDir,
                 "MyInertiaApp",
-                ["Kern.Core", "Kern.Inertia", "Kern.Generators"],
+                ["Kern.Core", "Kern.Inertia", "Kern.Verify", "Kern.Generators"],
                 TestContext.Current.CancellationToken);
+
+            string inertiaCsproj = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "MyInertiaApp.csproj"),
+                TestContext.Current.CancellationToken);
+            XDocument inertiaCsprojDoc = XDocument.Parse(inertiaCsproj);
+            XElement generatorsRef = Assert.Single(
+                inertiaCsprojDoc.Descendants("PackageReference"),
+                static e => string.Equals(e.Attribute("Include")?.Value, "Kern.Generators", StringComparison.Ordinal));
+            Assert.Equal("all", generatorsRef.Attribute("PrivateAssets")?.Value);
+            Assert.Null(generatorsRef.Attribute("OutputItemType"));
+            Assert.Null(generatorsRef.Attribute("ReferenceOutputAssembly"));
 
             string appOptions = await File.ReadAllTextAsync(
                 Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
                 TestContext.Current.CancellationToken);
             Assert.Contains("KernInertiaPackage", appOptions, StringComparison.Ordinal);
+            Assert.Contains("KernVerifyPackage", appOptions, StringComparison.Ordinal);
 
             string appHtml = await File.ReadAllTextAsync(
                 Path.Combine(tempDir, "Resources/views/app.html"),
@@ -465,6 +484,13 @@ public sealed partial class CliScaffoldTests
             Assert.DoesNotContain("+", version, StringComparison.Ordinal);
             Assert.Matches(CleanSemVerRegex(), version);
         }
+
+        string launchSettings = await File.ReadAllTextAsync(
+            Path.Combine(projectDir, "Properties/launchSettings.json"),
+            cancellationToken);
+        using JsonDocument launchDoc = JsonDocument.Parse(launchSettings);
+        JsonElement httpProfile = launchDoc.RootElement.GetProperty("profiles").GetProperty("http");
+        Assert.Equal("Development", httpProfile.GetProperty("environmentVariables").GetProperty("ASPNETCORE_ENVIRONMENT").GetString());
     }
 
     [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?$")]

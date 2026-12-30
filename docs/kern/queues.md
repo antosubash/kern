@@ -280,3 +280,26 @@ Per `RULES.md`:
   2. multiple concurrent workers (verifying `FOR UPDATE SKIP LOCKED` claims execute each job once without collisions),
   3. killed workers (verifying expired leases are reaped and stale workers are fenced by `lease_token`), and
   4. a database restart (verifying `KernQueueWorker` recovers from transient `NpgsqlException` / `TimeoutException` disconnects without crashing or losing committed work).
+
+### Soak Suite & Nightly CI
+
+`tests/Kern.Tests/QueueSoakTests.cs`, `tests/Kern.Tests/SchedulerMailSoakTests.cs`, and `tests/Kern.Tests/RedisSoakTests.cs` (sharing `tests/Kern.Tests/SoakTestHarness.cs`, `[Trait("Category", "Soak")]`) cover Rule 24 end-to-end across queues, multi-node cron scheduling, queued `SendMailJob` retries, and optional Redis drivers:
+
+- **Fast PR CI defaults:** `KERN_SOAK_JOB_COUNT=500` and `KERN_SOAK_WORKERS=4` keep regular PR runs quick while exercising every invariant (using `pg_terminate_backend` against the isolated test database so shared Postgres containers are never restarted).
+- **Full soak runs (100k jobs + real DB restart):** Run `scripts/run-soak.sh` locally or trigger the nightly `.github/workflows/soak.yml` workflow (`cron: '0 3 * * *'` and `workflow_dispatch`):
+
+```bash
+# Default: 100,000 jobs across 8 workers against isolated kern-pg-soak (5433) and kern-redis-soak (6380)
+bash scripts/run-soak.sh
+
+# Override scale
+KERN_SOAK_JOB_COUNT=50000 KERN_SOAK_WORKERS=6 bash scripts/run-soak.sh
+```
+
+| Environment Variable | Default (PR CI) | Default (`run-soak.sh`) | Purpose |
+| --- | --- | --- | --- |
+| `KERN_SOAK_JOB_COUNT` | `500` | `100000` | Total jobs drained in the concurrent backlog soak test. |
+| `KERN_SOAK_WORKERS` | `4` | `8` | Number of concurrent `KernQueueWorker` instances. |
+| `KERN_SOAK_PG_CONTAINER` | _(unset)_ | `kern-pg-soak` | When set, restarts the named dedicated PostgreSQL container mid-drain via `docker restart`. |
+| `KERN_TEST_REDIS_URL` | _(optional)_ | `127.0.0.1:6380` | Enables `RedisSoakTests` (rate limiting, Pub/Sub fanout, cache, and auth session revocation). |
+

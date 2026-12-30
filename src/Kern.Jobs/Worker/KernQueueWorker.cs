@@ -113,7 +113,7 @@ public sealed class KernQueueWorker
 
         try
         {
-            await ClaimLoopAsync(targetQueue, effectiveBatchSize, channel.Writer, cancellationToken);
+            await ClaimLoopAsync(targetQueue, effectiveBatchSize, channelCapacity, channel.Reader, channel.Writer, cancellationToken);
         }
         finally
         {
@@ -152,6 +152,8 @@ public sealed class KernQueueWorker
     private async Task ClaimLoopAsync(
         string queue,
         int batchSize,
+        int channelCapacity,
+        ChannelReader<ReservedJob> reader,
         ChannelWriter<ReservedJob> writer,
         CancellationToken cancellationToken)
     {
@@ -170,9 +172,22 @@ public sealed class KernQueueWorker
                     lastReapTimestamp = _timeProvider.GetTimestamp();
                 }
 
+                // Wait for channel capacity before reserving so leases do not sit idle without heartbeats.
+                int availableSlots = channelCapacity - reader.Count;
+                if (availableSlots <= 0)
+                {
+                    if (!await writer.WaitToWriteAsync(cancellationToken))
+                    {
+                        break;
+                    }
+
+                    availableSlots = channelCapacity - reader.Count;
+                }
+
+                int claimSize = Math.Clamp(availableSlots, 1, batchSize);
                 IReadOnlyList<ReservedJob> claimed = await _driver.ReserveBatchAsync(
                     queue,
-                    batchSize,
+                    claimSize,
                     _options.Lease,
                     _options.WorkerId,
                     cancellationToken);

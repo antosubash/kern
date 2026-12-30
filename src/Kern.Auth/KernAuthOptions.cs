@@ -25,6 +25,10 @@ public sealed class KernAuthOptions
 
     public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromDays(14);
 
+    public TimeSpan EmailVerificationTokenLifetime { get; set; } = TimeSpan.FromHours(24);
+
+    public TimeSpan PasswordResetTokenLifetime { get; set; } = TimeSpan.FromHours(1);
+
     public bool SlidingExpiration { get; set; } = true;
 
     public bool RequireHttpsCookie { get; set; }

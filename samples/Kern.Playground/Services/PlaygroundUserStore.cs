@@ -8,6 +8,7 @@ public sealed class PlaygroundUserStore : IPlaygroundUserStore
     public const string DemoEmail = "demo@kern.dev";
 
     private readonly PasswordHasher<PlaygroundUserRecord> _passwordHasher = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<string, PlaygroundUserRecord> _usersByEmail;
     private readonly Dictionary<string, PlaygroundUserRecord> _usersById;
 
@@ -46,10 +47,14 @@ public sealed class PlaygroundUserStore : IPlaygroundUserStore
             return Task.FromResult<PlaygroundUserRecord?>(null);
         }
 
+        PlaygroundUserRecord? user;
         string normalizedEmail = NormalizeEmail(email);
-        if (!_usersByEmail.TryGetValue(normalizedEmail, out PlaygroundUserRecord? user))
+        lock (_gate)
         {
-            return Task.FromResult<PlaygroundUserRecord?>(null);
+            if (!_usersByEmail.TryGetValue(normalizedEmail, out user))
+            {
+                return Task.FromResult<PlaygroundUserRecord?>(null);
+            }
         }
 
         PasswordVerificationResult verification = _passwordHasher.VerifyHashedPassword(
@@ -73,8 +78,89 @@ public sealed class PlaygroundUserStore : IPlaygroundUserStore
             return Task.FromResult<PlaygroundUserRecord?>(null);
         }
 
-        _usersById.TryGetValue(userId, out PlaygroundUserRecord? user);
-        return Task.FromResult(user);
+        lock (_gate)
+        {
+            _usersById.TryGetValue(userId, out PlaygroundUserRecord? user);
+            return Task.FromResult(user);
+        }
+    }
+
+    public Task<PlaygroundUserRecord?> FindByEmailAsync(
+        string email,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return Task.FromResult<PlaygroundUserRecord?>(null);
+        }
+
+        string normalizedEmail = NormalizeEmail(email);
+        lock (_gate)
+        {
+            _usersByEmail.TryGetValue(normalizedEmail, out PlaygroundUserRecord? user);
+            return Task.FromResult(user);
+        }
+    }
+
+    public Task<bool> MarkEmailVerifiedAsync(
+        string userId,
+        DateTimeOffset verifiedAt,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Task.FromResult(false);
+        }
+
+        lock (_gate)
+        {
+            if (!_usersById.TryGetValue(userId, out PlaygroundUserRecord? existing))
+            {
+                return Task.FromResult(false);
+            }
+
+            PlaygroundUserRecord updated = existing with
+            {
+                EmailVerifiedAt = existing.EmailVerifiedAt ?? verifiedAt.ToUniversalTime(),
+            };
+
+            _usersById[updated.Id] = updated;
+            _usersByEmail[NormalizeEmail(updated.Email)] = updated;
+            return Task.FromResult(true);
+        }
+    }
+
+    public Task<bool> UpdatePasswordAsync(
+        string userId,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(newPassword);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Task.FromResult(false);
+        }
+
+        lock (_gate)
+        {
+            if (!_usersById.TryGetValue(userId, out PlaygroundUserRecord? existing))
+            {
+                return Task.FromResult(false);
+            }
+
+            string newHash = _passwordHasher.HashPassword(existing, newPassword);
+            PlaygroundUserRecord updated = existing with { PasswordHash = newHash };
+
+            _usersById[updated.Id] = updated;
+            _usersByEmail[NormalizeEmail(updated.Email)] = updated;
+            return Task.FromResult(true);
+        }
     }
 
     private PlaygroundUserRecord CreateSeededUser(string id, string email, string name, string password)

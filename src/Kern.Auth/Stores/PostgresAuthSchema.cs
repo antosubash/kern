@@ -72,6 +72,33 @@ internal static class PostgresAuthSchema
         WHERE expires_at IS NOT NULL;
         """;
 
+    private const string _createAuthTokensTableSql = """
+        CREATE TABLE IF NOT EXISTS kern_auth_tokens (
+            id uuid PRIMARY KEY,
+            token_hash text NOT NULL UNIQUE,
+            user_id text NOT NULL,
+            purpose text NOT NULL CHECK (purpose IN ('email_verify', 'password_reset')),
+            created_at timestamptz NOT NULL,
+            expires_at timestamptz NOT NULL,
+            consumed_at timestamptz NULL
+        ) WITH (
+            fillfactor = 80,
+            autovacuum_vacuum_scale_factor = 0.01,
+            autovacuum_analyze_scale_factor = 0.01
+        );
+        """;
+
+    private const string _createAuthTokensUserPurposeActiveIndexSql = """
+        CREATE INDEX IF NOT EXISTS ix_kern_auth_tokens_user_purpose_active
+        ON kern_auth_tokens (user_id, purpose, created_at DESC)
+        WHERE consumed_at IS NULL;
+        """;
+
+    private const string _createAuthTokensExpiresIndexSql = """
+        CREATE INDEX IF NOT EXISTS ix_kern_auth_tokens_expires
+        ON kern_auth_tokens (expires_at);
+        """;
+
     private const string _schemaExistsSql = """
         SELECT
             to_regclass('kern_auth_sessions') IS NOT NULL
@@ -80,7 +107,10 @@ internal static class PostgresAuthSchema
             AND to_regclass('kern_data_protection_keys') IS NOT NULL
             AND to_regclass('kern_api_tokens') IS NOT NULL
             AND to_regclass('ix_kern_api_tokens_user_active') IS NOT NULL
-            AND to_regclass('ix_kern_api_tokens_expires') IS NOT NULL;
+            AND to_regclass('ix_kern_api_tokens_expires') IS NOT NULL
+            AND to_regclass('kern_auth_tokens') IS NOT NULL
+            AND to_regclass('ix_kern_auth_tokens_user_purpose_active') IS NOT NULL
+            AND to_regclass('ix_kern_auth_tokens_expires') IS NOT NULL;
         """;
 
     public static async Task EnsureAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken)
@@ -112,6 +142,9 @@ internal static class PostgresAuthSchema
         await ExecuteAsync(_createApiTokensTableSql, connection, transaction, cancellationToken);
         await ExecuteAsync(_createApiTokensUserActiveIndexSql, connection, transaction, cancellationToken);
         await ExecuteAsync(_createApiTokensExpiresIndexSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createAuthTokensTableSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createAuthTokensUserPurposeActiveIndexSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createAuthTokensExpiresIndexSql, connection, transaction, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
     }
@@ -145,6 +178,9 @@ internal static class PostgresAuthSchema
         Execute(_createApiTokensTableSql, connection, transaction);
         Execute(_createApiTokensUserActiveIndexSql, connection, transaction);
         Execute(_createApiTokensExpiresIndexSql, connection, transaction);
+        Execute(_createAuthTokensTableSql, connection, transaction);
+        Execute(_createAuthTokensUserPurposeActiveIndexSql, connection, transaction);
+        Execute(_createAuthTokensExpiresIndexSql, connection, transaction);
 
         transaction.Commit();
     }

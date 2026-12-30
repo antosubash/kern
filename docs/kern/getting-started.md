@@ -46,7 +46,7 @@ Options for `kern new`:
 - `-o|--output <DIR>` — target directory (defaults to `./<name>`).
 - `--force` — allow writing into a non-empty directory.
 
-Every scaffolded app includes a `.slnx` solution file, `Properties/launchSettings.json` configured for `Development`, package references matching the `kern` CLI version (`Kern.Core`, plus `Kern.Inertia` and `Kern.Generators` for Inertia), and all version-matched `docs/kern/*.md` guides copied into the project.
+Every scaffolded app includes a `.slnx` solution file, `Properties/launchSettings.json` configured for `Development`, package references matching the `kern` CLI version (`Kern.Core` and `Kern.Verify`, plus `Kern.Inertia` and `Kern.Generators` for Inertia) with `KernVerifyPackage` registered by default, and all version-matched `docs/kern/*.md` guides copied into the project.
 
 ## Directory Structure
 

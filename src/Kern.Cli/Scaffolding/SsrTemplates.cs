@@ -64,6 +64,7 @@ internal static class SsrTemplates
 
           <ItemGroup>
             <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+            <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
           </ItemGroup>
 
         </Project>
@@ -80,6 +81,7 @@ internal static class SsrTemplates
     private static string AppOptionsCs(string appName, string rootNamespace) =>
         $$"""
         using Kern.Core;
+        using Kern.Verify;
         using {{rootNamespace}}.Routes;
 
         namespace {{rootNamespace}}.Bootstrap;
@@ -98,6 +100,10 @@ internal static class SsrTemplates
                     HealthPath = "/up",
                     EnableRazorComponents = true,
                     EnableStaticAssets = true,
+                    Packages =
+                    {
+                        new KernVerifyPackage(),
+                    },
                     Routes =
                     {
                         Web = WebRoutes.Map,
@@ -358,6 +364,7 @@ internal static class SsrTemplates
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
         - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
+        - `kern verify` — run build, format, and framework verification checks.
         - `kern dev` — start the development server with hot reload (`dotnet watch`).
         - `kern info` — display Kern, .NET SDK, and project diagnostics.
         """;

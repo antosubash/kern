@@ -93,8 +93,13 @@ public sealed partial class CliScaffoldTests
             await AssertCommonScaffoldContractsAsync(
                 tempDir,
                 "MySsrApp",
-                ["Kern.Core"],
+                ["Kern.Core", "Kern.Verify"],
                 TestContext.Current.CancellationToken);
+
+            string ssrAppOptions = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("KernVerifyPackage", ssrAppOptions, StringComparison.Ordinal);
         }
         finally
         {
@@ -128,7 +133,7 @@ public sealed partial class CliScaffoldTests
             await AssertCommonScaffoldContractsAsync(
                 tempDir,
                 "MyInertiaApp",
-                ["Kern.Core", "Kern.Inertia", "Kern.Generators"],
+                ["Kern.Core", "Kern.Inertia", "Kern.Verify", "Kern.Generators"],
                 TestContext.Current.CancellationToken);
 
             string inertiaCsproj = await File.ReadAllTextAsync(
@@ -146,6 +151,7 @@ public sealed partial class CliScaffoldTests
                 Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
                 TestContext.Current.CancellationToken);
             Assert.Contains("KernInertiaPackage", appOptions, StringComparison.Ordinal);
+            Assert.Contains("KernVerifyPackage", appOptions, StringComparison.Ordinal);
 
             string appHtml = await File.ReadAllTextAsync(
                 Path.Combine(tempDir, "Resources/views/app.html"),

@@ -67,6 +67,8 @@ options.AddKernAuthCommands();
 
 **Middleware ordering matters:** `app.UseKernAuth()` must run **before** `app.UseKernInertia()` and `app.MapKernRealtime()` so authenticated `HttpContext.User` claims (including `kern:sid`) are populated before Inertia renders props or SignalR authorizes and tracks hub connections.
 
+When using compile-time packages (`options.Packages`), add `new KernAuthPackage(...)` **before** `KernInertiaPackage` and `KernRealtimePackage`. It registers `AddKernAuth`, runs `UseKernAuth()`, and installs `auth:sessions`, `auth:revoke`, and `auth:prune`.
+
 When `PostgresConnectionString` is set, `AddKernAuth` registers `PostgresAuthSessionStore` and `PostgresDataProtectionKeyRepository`. When it is `null`, it registers `InMemoryAuthSessionStore` and `InMemoryDataProtectionKeyRepository` for tests and zero-config local development.
 
 ## Configuration (`KernAuthOptions`)

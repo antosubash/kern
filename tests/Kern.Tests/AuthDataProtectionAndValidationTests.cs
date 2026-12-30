@@ -465,6 +465,34 @@ public sealed class AuthDataProtectionAndValidationTests
         }
     }
 
+    [Fact]
+    public async Task KernAuthPackage_WiresServicesMiddlewareAndCommands()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using TestConsole console = CreateConsole();
+        KernOptions options = new()
+        {
+            AppName = "Kern Auth Package Test",
+            HealthPath = "/up",
+            EnableStaticAssets = false,
+            Console = console,
+        };
+        options.Packages.Add(new KernAuthPackage(static auth =>
+        {
+            auth.ApplicationName = "PackageTestApp";
+            auth.CookieName = "__pkg_session";
+        }));
+
+        IReadOnlyList<IKernCommand> commands = KernApp.GetAllCommands(options);
+        Assert.Contains(commands, static c => string.Equals(c.Name, "auth:sessions", StringComparison.Ordinal));
+        Assert.Contains(commands, static c => string.Equals(c.Name, "auth:revoke", StringComparison.Ordinal));
+        Assert.Contains(commands, static c => string.Equals(c.Name, "auth:prune", StringComparison.Ordinal));
+
+        int exitCode = await KernApp.RunAsync(_pruneArgs, options, ct);
+        Assert.Equal(0, exitCode);
+        Assert.Contains("No expired or revoked auth sessions to prune.", console.Output, StringComparison.Ordinal);
+    }
+
     private static KernOptions CreateCommandOptions(
         TimeProvider timeProvider,
         TestConsole console,

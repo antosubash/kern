@@ -52,49 +52,66 @@ internal static class PostgresQueueSchema
     private const string _createFailedJobsIndexSql =
         "CREATE INDEX IF NOT EXISTS ix_kern_failed_jobs_failed_at ON kern_failed_jobs (failed_at DESC);";
 
+    private const string _schemaExistsSql = """
+        SELECT
+            to_regclass('kern_jobs') IS NOT NULL
+            AND to_regclass('ix_kern_jobs_claim') IS NOT NULL
+            AND to_regclass('ix_kern_jobs_reap') IS NOT NULL
+            AND to_regclass('ux_kern_jobs_dedup') IS NOT NULL
+            AND to_regclass('kern_failed_jobs') IS NOT NULL
+            AND to_regclass('ix_kern_failed_jobs_failed_at') IS NOT NULL;
+        """;
+
     public static async Task EnsureAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
 
         await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(cancellationToken);
+
+        // Avoid DDL ShareLock deadlocks with concurrent DML once schema objects already exist.
+        if (await SchemaExistsAsync(connection, transaction: null, cancellationToken))
+        {
+            return;
+        }
+
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         // Guard DDL with a transaction-scoped advisory lock so concurrent nodes cannot race.
-        await using (NpgsqlCommand command = new(_advisoryLockSql, connection, transaction))
+        await ExecuteAsync(_advisoryLockSql, connection, transaction, cancellationToken);
+        if (await SchemaExistsAsync(connection, transaction, cancellationToken))
         {
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return;
         }
 
-        await using (NpgsqlCommand command = new(_createJobsTableSql, connection, transaction))
-        {
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (NpgsqlCommand command = new(_createClaimIndexSql, connection, transaction))
-        {
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (NpgsqlCommand command = new(_createReapIndexSql, connection, transaction))
-        {
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (NpgsqlCommand command = new(_createDedupIndexSql, connection, transaction))
-        {
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (NpgsqlCommand command = new(_createFailedJobsTableSql, connection, transaction))
-        {
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        await using (NpgsqlCommand command = new(_createFailedJobsIndexSql, connection, transaction))
-        {
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
+        await ExecuteAsync(_createJobsTableSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createClaimIndexSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createReapIndexSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createDedupIndexSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createFailedJobsTableSql, connection, transaction, cancellationToken);
+        await ExecuteAsync(_createFailedJobsIndexSql, connection, transaction, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task<bool> SchemaExistsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(_schemaExistsSql, connection, transaction);
+        return await command.ExecuteScalarAsync(cancellationToken) is true;
+    }
+
+    private static async Task ExecuteAsync(
+        string sql,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+#pragma warning disable CA2100 // Every caller passes a compile-time const DDL literal with zero user input.
+        await using NpgsqlCommand command = new(sql, connection, transaction);
+#pragma warning restore CA2100
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }

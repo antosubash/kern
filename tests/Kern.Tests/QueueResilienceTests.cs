@@ -317,6 +317,65 @@ public sealed class QueueResilienceTests
         Assert.Equal(0, finalSizes.Failed);
     }
 
+    [Fact]
+    public async Task ConcurrentEnsureSchema_WhileProcessingQueue_DoesNotDeadlock()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        const int iterations = 50;
+
+        await using KernPostgresTestDatabase database = await KernPostgresTestDatabase.CreateAsync(
+            GetAdminConnectionString(),
+            cancellationToken: cancellationToken);
+
+        await using PostgresQueueDriver queueDriver = new(database.ConnectionString, TimeProvider.System);
+        await queueDriver.EnsureSchemaAsync(cancellationToken);
+
+        Task schemaLoop = Task.Run(async () =>
+        {
+            for (int i = 0; i < iterations; i++)
+            {
+                await using PostgresQueueDriver freshDriver = new(database.ConnectionString, TimeProvider.System);
+                await freshDriver.EnsureSchemaAsync(cancellationToken);
+            }
+        }, cancellationToken);
+
+        Task dmlLoop = Task.Run(async () =>
+        {
+            for (int i = 0; i < iterations; i++)
+            {
+                QueueEnqueueResult pushed = await queueDriver.PushAsync(
+                    new QueueEnqueueItem(
+                        _defaultQueue,
+                        _recordingJobName,
+                        $$"""{"sequenceId":{{i}}}""",
+                        MaxAttempts: 3,
+                        Delay: TimeSpan.Zero,
+                        DeduplicationKey: null),
+                    cancellationToken);
+
+                Assert.True(pushed.Enqueued);
+
+                IReadOnlyList<ReservedJob> reserved = await queueDriver.ReserveBatchAsync(
+                    _defaultQueue,
+                    batchSize: 1,
+                    TimeSpan.FromSeconds(10),
+                    workerId: "schema-race-worker",
+                    cancellationToken);
+
+                ReservedJob job = Assert.Single(reserved);
+                Assert.True(await queueDriver.AckAsync(job.Id, job.LeaseToken, cancellationToken));
+            }
+        }, cancellationToken);
+
+        await Task.WhenAll(schemaLoop, dmlLoop);
+
+        QueueSizes sizes = await queueDriver.GetSizesAsync(_defaultQueue, cancellationToken);
+        Assert.Equal(0, sizes.Pending);
+        Assert.Equal(0, sizes.Delayed);
+        Assert.Equal(0, sizes.Reserved);
+        Assert.Equal(0, sizes.Failed);
+    }
+
     private static ServiceProvider CreateWorkerProvider(
         string connectionString,
         string workerId,

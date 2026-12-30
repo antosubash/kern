@@ -1,0 +1,1 @@
+- Added lock-free `to_regclass(...)` existence checks in `PostgresQueueSchema.EnsureAsync` (before and inside the advisory-locked DDL transaction) and a per-instance `_schemaEnsured` cache in `PostgresQueueDriver` to prevent DDL `ShareLock` deadlocks under multi-node concurrency.

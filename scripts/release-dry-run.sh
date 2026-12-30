@@ -107,7 +107,15 @@ assert_next_version() {
   fi
 }
 
-assert_next_version "0.0.1" --current none
+current_prefix="0.0.1"
+if [[ -f "Directory.Build.props" ]]; then
+  parsed_prefix="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+  if [[ -n "$parsed_prefix" ]]; then
+    current_prefix="$parsed_prefix"
+  fi
+fi
+
+assert_next_version "$current_prefix" --current none
 assert_next_version "0.0.2" --current 0.0.1
 assert_next_version "0.0.10" --current 0.0.9 --bump patch
 assert_next_version "0.1.0" --current 0.0.9 --bump minor
@@ -117,7 +125,7 @@ if bash scripts/next-version.sh --bump bogus > /dev/null 2>&1; then
   printf 'ERROR: next-version.sh --bump bogus unexpectedly succeeded.\n' >&2
   exit 1
 fi
-printf '    OK: next-version.sh defaults to patch (initial 0.0.1) and rejects invalid bump.\n'
+printf '    OK: next-version.sh defaults to patch (initial %s) and rejects invalid bump.\n' "$current_prefix"
 
 printf '==> [2/5] Packing all %d Kern.* packages (%s)...\n' "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION"
 pack_log="$WORK_DIR/dotnet-pack.log"

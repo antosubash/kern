@@ -81,6 +81,7 @@ npm run build
 - [TypeScript Props Generator](docs/kern/generators.md) — `[KernProps]`, type-mapping table, `KERN001` strict error diagnostic, and `KernGeneratedTypeScriptProps`.
 - [Packages & Extensibility](docs/kern/packages.md) — `IKernPackage`, `KernPackageRegistrar`, `Builder<T>()` cross-package extensibility, first-party subsystem packages, vendor assets, and package testing.
 - [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, command passthrough, strict parsing, and `Spectre.Console` design.
+- [Upgrading](docs/kern/upgrading.md) — Zero-downtime multi-node upgrade guide covering PostgreSQL backups, Data Protection key preservation, additive migrations, idempotent subsystem schemas, worker draining, rolling web deploys, and post-upgrade verification.
 
 ### Contributor References
 

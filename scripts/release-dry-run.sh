@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+CONFIGURATION="${CONFIGURATION:-Release}"
+WORK_DIR="$(mktemp -d)"
+NUPKG_DIR="$WORK_DIR/nupkgs"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+mkdir -p "$NUPKG_DIR"
+
+EXPECTED_PACKAGES=(
+  Kern.Core
+  Kern.Data
+  Kern.Generators
+  Kern.Inertia
+  Kern.Jobs
+  Kern.Realtime
+  Kern.AI
+  Kern.Auth
+  Kern.Observability
+  Kern.Cache
+  Kern.RateLimiting
+  Kern.Cli
+)
+
+printf '==> [1/5] Validating changelog assembly (--dry-run)...\n'
+bash scripts/assemble-changelog.sh --dry-run > /dev/null
+printf '    OK: changelog fragments assembled cleanly.\n'
+
+printf '==> [2/5] Packing all %d Kern.* packages (%s)...\n' "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION"
+dotnet pack Kern.slnx -c "$CONFIGURATION" --no-restore -o "$NUPKG_DIR" -warnaserror
+
+generators_pkg=""
+for pkg in "${EXPECTED_PACKAGES[@]}"; do
+  mapfile -t matches < <(find "$NUPKG_DIR" -maxdepth 1 -type f -name "${pkg}.[0-9]*.nupkg" | LC_ALL=C sort)
+  if (( ${#matches[@]} != 1 )); then
+    printf 'ERROR: Expected exactly 1 package for %s, found %d.\n' "$pkg" "${#matches[@]}" >&2
+    ls -la "$NUPKG_DIR" >&2 || true
+    exit 1
+  fi
+  if [[ "$pkg" == "Kern.Generators" ]]; then
+    generators_pkg="${matches[0]}"
+  fi
+done
+
+python3 - "$generators_pkg" <<'PY'
+import sys
+import zipfile
+
+pkg_path = sys.argv[1]
+required_entry = "analyzers/dotnet/cs/Kern.Generators.dll"
+
+with zipfile.ZipFile(pkg_path, "r") as zf:
+    names = set(zf.namelist())
+
+if required_entry not in names:
+    sys.stderr.write(f"ERROR: {pkg_path} is missing required analyzer entry: {required_entry}\n")
+    sys.exit(1)
+
+print(f"    OK: {pkg_path} contains {required_entry}")
+PY
+
+printf '    OK: verified %d .nupkg files.\n' "${#EXPECTED_PACKAGES[@]}"
+
+printf '==> [3/5] Scaffolding starter templates into temp directory...\n'
+declare -a SMOKE_APPS=(
+  "SmokeSsrApp:ssr"
+  "SmokeInertiaApp:inertia"
+)
+
+for entry in "${SMOKE_APPS[@]}"; do
+  app_name="${entry%%:*}"
+  template="${entry##*:}"
+  app_dir="$WORK_DIR/$app_name"
+  dotnet run --project src/Kern.Cli --no-build -c "$CONFIGURATION" -- \
+    new "$app_name" --template "$template" -o "$app_dir" > /dev/null
+  printf '    OK: scaffolded %s (%s).\n' "$app_name" "$template"
+done
+
+printf '==> [4/5] Writing isolated NuGet.Config pointing at local pack feed...\n'
+cat > "$WORK_DIR/NuGet.Config" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-kern" value="$NUPKG_DIR" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+EOF
+printf '    OK: wrote %s/NuGet.Config.\n' "$WORK_DIR"
+
+printf '==> [5/5] Restoring, building, and smoke-testing scaffolded apps...\n'
+for entry in "${SMOKE_APPS[@]}"; do
+  app_name="${entry%%:*}"
+  template="${entry##*:}"
+  app_dir="$WORK_DIR/$app_name"
+
+  printf '    -> %s (%s): restore\n' "$app_name" "$template"
+  dotnet restore "$app_dir/$app_name.slnx" --configfile "$WORK_DIR/NuGet.Config"
+
+  printf '    -> %s (%s): build (-warnaserror)\n' "$app_name" "$template"
+  dotnet build "$app_dir/$app_name.slnx" --no-restore -warnaserror
+
+  printf '    -> %s (%s): list\n' "$app_name" "$template"
+  list_output="$(dotnet run --project "$app_dir/$app_name.csproj" --no-build -- list)"
+  for expected in route:list serve; do
+    if ! printf '%s\n' "$list_output" | grep -Fq "$expected"; then
+      printf 'ERROR: %s list output did not contain "%s".\n' "$app_name" "$expected" >&2
+      printf '%s\n' "$list_output" >&2
+      exit 1
+    fi
+  done
+
+  printf '    -> %s (%s): route:list\n' "$app_name" "$template"
+  route_output="$(dotnet run --project "$app_dir/$app_name.csproj" --no-build -- route:list)"
+  if ! printf '%s\n' "$route_output" | grep -Eq '(^|[[:space:]])/([[:space:]]|$)'; then
+    printf 'ERROR: %s route:list output did not contain route "/".\n' "$app_name" >&2
+    printf '%s\n' "$route_output" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$route_output" | grep -Fq "/api/ping"; then
+    printf 'ERROR: %s route:list output did not contain route "/api/ping".\n' "$app_name" >&2
+    printf '%s\n' "$route_output" >&2
+    exit 1
+  fi
+
+  printf '    OK: %s passed restore, build, list, and route:list.\n' "$app_name"
+done
+
+printf '\nRelease dry-run passed: changelog OK, %d packages packed and verified, %d starter templates built and smoke-tested.\n' \
+  "${#EXPECTED_PACKAGES[@]}" "${#SMOKE_APPS[@]}"

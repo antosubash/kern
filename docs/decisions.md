@@ -147,6 +147,14 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Packing `Kern.Generators` under `lib/`:* Roslyn incremental source generators must live under `analyzers/dotnet/cs/` so consuming projects load them at compile time rather than as runtime assemblies.
   - *Hand-editing a single shared `CHANGELOG.md` on feature branches:* Causes avoidable merge conflicts and violates Rule 34.
 
+### 19. Phase 8: Release dry-run CI, packed-feed scaffold smoke tests, and upgrade compatibility (Rules 22 & 37–41)
+- **Decision:** Keep release preparation runnable on every change without publishing (Rules 37 & 39) by pairing a dry-run packing and changelog-assembly CI workflow with packed-feed `kern new` scaffold smoke tests (verifying the generated projects and guides work end-to-end against locally packed `Kern.*` packages rather than source project references, per Rules 22 & 41). Document zero-downtime multi-node upgrade steps in `docs/kern/upgrading.md` without referencing any coming version number (Rules 38 & 40), and enforce data-preserving upgrade compatibility across EF Core migrations and every PostgreSQL subsystem store (`Kern.Jobs`, `Kern.Jobs.Workflows`, `Kern.Auth`, `Kern.Cache`, `Kern.RateLimiting`) via `UpgradeCompatibilityTests`.
+- **Rejected ideas:**
+  - *Auto-publishing packages or tags on merge:* Violates Rule 37; publishing requires explicit maintainer approval.
+  - *Testing `kern new` scaffolds only against in-repo `ProjectReference` links:* Misses missing pack assets, analyzer layout errors (`analyzers/dotnet/cs/`), and version-resolution bugs that consumers hit when installing from a NuGet feed (Rule 41).
+  - *Hardcoding upcoming version numbers in docs or upgrade guides:* Goes stale before release and violates Rule 38.
+  - *Dropping or recreating subsystem tables during upgrades:* Breaks rolling deploys, invalidates active auth cookies (`kern_data_protection_keys`), and risks losing queued jobs, workflow state, sessions, or rate-limit counters (Rules 9 & 40).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

@@ -99,8 +99,8 @@ jobs:
       - name: Run test suite
         run: dotnet test --solution Kern.slnx --no-build
 
-      - name: Pack Kern.Cli (dry-run, no publish)
-        run: dotnet pack src/Kern.Cli/Kern.Cli.csproj -c Debug --no-build -o ./artifacts
+      - name: Release dry-run (changelog, pack all packages, scaffold smoke apps)
+        run: bash scripts/release-dry-run.sh
 
   all-checks:
     name: All checks

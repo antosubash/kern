@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
     <EmbeddedResource Include="Templates\app.html" />
   </ItemGroup>
 

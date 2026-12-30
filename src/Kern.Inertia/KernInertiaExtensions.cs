@@ -26,9 +26,18 @@ public static class KernInertiaExtensions
 
     private static void ValidateRealtimeHubPath(string? hubPath)
     {
+        string? error = ValidateRealtimeHubPathError(hubPath);
+        if (error is not null)
+        {
+            throw new ArgumentException(error, nameof(hubPath));
+        }
+    }
+
+    internal static string? ValidateRealtimeHubPathError(string? hubPath)
+    {
         if (hubPath is null)
         {
-            throw new ArgumentException("RealtimeHubPath must not be null.", nameof(hubPath));
+            return "RealtimeHubPath must not be null.";
         }
 
         if (!hubPath.StartsWith('/', StringComparison.Ordinal) ||
@@ -37,10 +46,10 @@ public static class KernInertiaExtensions
             hubPath.Contains('?', StringComparison.Ordinal) ||
             hubPath.Contains('#', StringComparison.Ordinal))
         {
-            throw new ArgumentException(
-                "RealtimeHubPath must start with '/', be 2..128 characters, and contain no whitespace, '?', or '#'.",
-                nameof(hubPath));
+            return "RealtimeHubPath must start with '/', be 2..128 characters, and contain no whitespace, '?', or '#'.";
         }
+
+        return null;
     }
 
     public static IApplicationBuilder UseKernInertia(this IApplicationBuilder app)

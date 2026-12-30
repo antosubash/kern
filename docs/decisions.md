@@ -97,6 +97,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom LLM client or custom MCP client:* Duplicates `Microsoft.Extensions.AI` and `ModelContextProtocol.Core` (Rules 5 & 8).
   - *Auto-executing remote MCP tools without approval:* Safe default sets `RequireApproval = true` so remote MCP tools wrap in `ApprovalRequiredAIFunction` unless explicitly added to `AutoApprovedTools`.
 
+### 13. Explicit compile-time package extensibility (`IKernPackage` & `KernPackageRegistrar`)
+- **Decision:** Model framework extensibility on Laravel Go's `laravel.Package` + `laravel.Registrar` + `Builder[T]` pattern. Keep `IKernPackage`, `KernPackageRegistrar`, `KernPackagePipeline`, and `/vendor/<namespace>/` asset serving (on ASP.NET Core's `CompositeFileProvider` + `StaticFileMiddleware` with `wwwroot/vendor/<namespace>/` overrides) inside `Kern.Core` with zero references to subsystem assemblies (Rule 5). Wrap first-party subsystems (`KernPostgresPackage<TContext>`, `KernJobsPackage`, `KernRealtimePackage`, `KernInertiaPackage`) as `IKernPackage` implementations and expose order-independent `KernPackageRegistrar` extension methods backed by `app.Builder<T>()` (`app.Jobs(...)`, `app.Realtime(...)`, `app.ShareInertiaProps(...)`).
+- **Rejected ideas:**
+  - *Runtime assembly/reflection plugin scanning (`Assembly.GetTypes()` / `AssemblyLoadContext`):* Violates explicit single-file wiring (Rule 10), complicates AOT/trimming and multi-node determinism, and hides startup failures until runtime.
+  - *Coupling `Kern.Core` to `Kern.Jobs` / `Kern.Realtime` / `Kern.Data`:* Violates Rule 5 ("Own only the core"); `app.Builder<T>()` + C# extension methods achieve the same unified registrar DX with zero core-to-subsystem dependencies.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

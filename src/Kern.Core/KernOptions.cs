@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console;
 
@@ -14,6 +15,12 @@ public sealed class KernOptions
     public bool EnableRazorComponents { get; set; } = true;
 
     public bool EnableStaticAssets { get; set; } = true;
+
+    public IConfiguration? Configuration { get; set; }
+
+    public IList<IKernPackage> Packages { get; } = [];
+
+    public Action<KernPackageRegistrar>? Register { get; set; }
 
     public Action<WebApplicationBuilder>? ConfigureBuilder { get; set; }
 
@@ -35,6 +42,8 @@ public sealed class KernRouteOptions
     public Action<IEndpointRouteBuilder>? Web { get; set; }
 
     public Action<IEndpointRouteBuilder>? Api { get; set; }
+
+    public Action<IEndpointRouteBuilder>? Bare { get; set; }
 
     public string ApiPrefix { get; set; } = "/api";
 }

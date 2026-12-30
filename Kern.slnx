@@ -5,6 +5,7 @@
   <Folder Name="/src/">
     <Project Path="src/Kern.AI/Kern.AI.csproj" />
     <Project Path="src/Kern.Auth/Kern.Auth.csproj" />
+    <Project Path="src/Kern.Cache/Kern.Cache.csproj" />
     <Project Path="src/Kern.Cli/Kern.Cli.csproj" />
     <Project Path="src/Kern.Core/Kern.Core.csproj" />
     <Project Path="src/Kern.Data/Kern.Data.csproj" />

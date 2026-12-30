@@ -7,6 +7,7 @@ using Kern.Cache;
 using Kern.Core;
 using Kern.Core.UI;
 using Kern.Data;
+using Kern.Data.Idempotency;
 using Kern.Data.Locks;
 using Kern.Data.Outbox;
 using Kern.Inertia;
@@ -102,6 +103,14 @@ public static class AppOptions
             if (usePostgres)
             {
                 locks.PostgresConnectionString = databaseUrl;
+            }
+        }));
+
+        options.Packages.Add(new KernIdempotencyPackage(idempotency =>
+        {
+            if (usePostgres)
+            {
+                idempotency.PostgresConnectionString = databaseUrl;
             }
         }));
 

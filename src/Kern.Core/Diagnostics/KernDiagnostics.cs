@@ -21,6 +21,7 @@ public static class KernDiagnostics
     public const string StorageName = "Kern.Storage";
     public const string LocksName = "Kern.Locks";
     public const string OutboxName = "Kern.Outbox";
+    public const string IdempotencyName = "Kern.Idempotency";
 
     public const string Version = "1.0.0";
 
@@ -37,6 +38,7 @@ public static class KernDiagnostics
         StorageName,
         LocksName,
         OutboxName,
+        IdempotencyName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -52,6 +54,7 @@ public static class KernDiagnostics
         StorageName,
         LocksName,
         OutboxName,
+        IdempotencyName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -76,6 +79,8 @@ public static class KernDiagnostics
 
     public static ActivitySource OutboxSource { get; } = new(OutboxName, Version);
 
+    public static ActivitySource IdempotencySource { get; } = new(IdempotencyName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -97,6 +102,8 @@ public static class KernDiagnostics
     public static Meter LocksMeter { get; } = new(LocksName, Version);
 
     public static Meter OutboxMeter { get; } = new(OutboxName, Version);
+
+    public static Meter IdempotencyMeter { get; } = new(IdempotencyName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -182,6 +189,11 @@ public static class KernDiagnostics
         "kern.outbox.messages.relayed",
         unit: "{message}",
         description: "Number of transactional outbox messages relayed to subsystem handlers.");
+
+    public static Counter<long> IdempotencyRequests { get; } = IdempotencyMeter.CreateCounter<long>(
+        "kern.idempotency.requests",
+        unit: "{request}",
+        description: "Number of HTTP requests processed by the Kern idempotency filter.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

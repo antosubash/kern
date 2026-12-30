@@ -99,6 +99,17 @@ public static class KernRedisExtensions
             services.TryAddSingleton<Kern.Core.Locks.IKernLock, Kern.Core.Locks.KernLockManager>();
         }
 
+        if (options.UseIdempotency)
+        {
+            services.Replace(ServiceDescriptor.Singleton<Kern.Core.Idempotency.IIdempotencyStore>(sp =>
+                new RedisIdempotencyStore(
+                    sp.GetRequiredService<IConnectionMultiplexer>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.KeyPrefix,
+                    useClientClock: options.UseClientClock,
+                    ownsConnection: false)));
+        }
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()

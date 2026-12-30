@@ -6,7 +6,9 @@ using Kern.Auth;
 using Kern.Auth.Stores;
 using Kern.Cache;
 using Kern.Cache.Stores;
+using Kern.Core.Idempotency;
 using Kern.Core.Locks;
+using Kern.Data.Idempotency;
 using Kern.Data.Locks;
 using Kern.Data.Outbox;
 using Kern.Data.Testing;
@@ -270,6 +272,37 @@ public sealed class UpgradeCompatibilityTests
             outboxMessageId = enqueuedOutbox.Id.Value;
         }
 
+        string idempotencyScopeHash = KernIdempotencyValidation.ComputeScopeHash("upgrade-idem-1", _sessionUserId, "POST", "/api/tasks");
+        string idempotencyRequestHash = KernIdempotencyValidation.ComputeRequestHash("POST", "/api/tasks", "", "application/json", [1, 2]);
+        await using (PostgresIdempotencyStore idempotencyStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await idempotencyStore.EnsureSchemaAsync(cancellationToken);
+            Guid ownerToken = Guid.NewGuid();
+            IdempotencyClaimResult claim = await idempotencyStore.TryClaimAsync(
+                idempotencyScopeHash,
+                idempotencyRequestHash,
+                ownerToken,
+                TimeSpan.FromMinutes(2),
+                cancellationToken);
+            Assert.Equal(IdempotencyClaimState.Claimed, claim.State);
+
+            bool completed = await idempotencyStore.CompleteAsync(
+                idempotencyScopeHash,
+                ownerToken,
+                idempotencyRequestHash,
+                new IdempotencyRecord(
+                    201,
+                    "application/json",
+                    new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) { ["Location"] = ["/api/tasks/99"] },
+                    """{"id":99}"""u8.ToArray()),
+                TimeSpan.FromHours(1),
+                cancellationToken);
+            Assert.True(completed);
+        }
+
         // Phase 2: simulate upgraded nodes re-running migrations/schema init on the same database.
         await using (PlaygroundDbContext upgradedDbContext = CreateDbContext(database.ConnectionString))
         {
@@ -497,6 +530,26 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal("upgrade-outbox-1", persistedOutbox.DedupKey);
             using JsonDocument outboxDoc = JsonDocument.Parse(persistedOutbox.PayloadJson);
             Assert.Equal("before-upgrade", outboxDoc.RootElement.GetProperty("step").GetString());
+        }
+
+        await using (PostgresIdempotencyStore upgradedIdempotencyStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedIdempotencyStore.EnsureSchemaAsync(cancellationToken);
+            IdempotencyClaimResult replayed = await upgradedIdempotencyStore.TryClaimAsync(
+                idempotencyScopeHash,
+                idempotencyRequestHash,
+                Guid.NewGuid(),
+                TimeSpan.FromMinutes(2),
+                cancellationToken);
+
+            Assert.Equal(IdempotencyClaimState.Completed, replayed.State);
+            Assert.NotNull(replayed.Response);
+            Assert.Equal(201, replayed.Response.StatusCode);
+            Assert.Equal(["/api/tasks/99"], replayed.Response.Headers["Location"]);
+            Assert.Equal("""{"id":99}""", System.Text.Encoding.UTF8.GetString(replayed.Response.Body));
         }
     }
 

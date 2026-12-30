@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\samples\Kern.Playground\Kern.Playground.csproj" />
+    <ProjectReference Include="..\..\src\Kern.AI\Kern.AI.csproj" />
     <ProjectReference Include="..\..\src\Kern.Cli\Kern.Cli.csproj" />
     <ProjectReference Include="..\..\src\Kern.Core\Kern.Core.csproj" />
     <ProjectReference Include="..\..\src\Kern.Data\Kern.Data.csproj" />

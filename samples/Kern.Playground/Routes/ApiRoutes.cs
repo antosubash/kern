@@ -420,5 +420,155 @@ public static class ApiRoutes
             })
             .RequireAuthorization()
             .WithName("api.auth.sessions.revokeAll");
+
+        routes.MapGet(
+            "/auth/tokens",
+            static async (
+                HttpContext httpContext,
+                IKernApiTokenManager tokenManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                IReadOnlyList<ApiTokenSummary> tokens = await tokenManager.ListActiveTokensAsync(
+                    currentUser.Id,
+                    limit: 50,
+                    cancellationToken);
+
+                return Results.Ok(new
+                {
+                    tokens = tokens.Select(static token => new
+                    {
+                        tokenId = token.TokenId.ToString("D", CultureInfo.InvariantCulture),
+                        name = token.Name,
+                        scopes = token.Scopes,
+                        createdAt = token.CreatedAt,
+                        lastUsedAt = token.LastUsedAt,
+                        expiresAt = token.ExpiresAt,
+                    }),
+                });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tokens:read"))
+            .WithName("api.auth.tokens.index");
+
+        routes.MapPost(
+            "/auth/tokens",
+            static async (
+                CreateApiTokenRequest request,
+                HttpContext httpContext,
+                IKernApiTokenManager tokenManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                if (string.IsNullOrWhiteSpace(request.Name))
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["name"] = ["Token name must not be blank."],
+                    });
+                }
+
+                IReadOnlyList<string> scopes = request.Scopes is { Count: > 0 }
+                    ? request.Scopes
+                    : ["tasks:read"];
+
+                TimeSpan? lifetime = request.ExpiresInDays is int days
+                    ? TimeSpan.FromDays(days)
+                    : null;
+
+                IssuedApiToken issued;
+                try
+                {
+                    issued = await tokenManager.CreateTokenAsync(
+                        currentUser.Id,
+                        request.Name,
+                        scopes,
+                        lifetime,
+                        cancellationToken);
+                }
+                catch (ArgumentException ex)
+                {
+                    return TypedResults.ValidationProblem(new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["scopes"] = [ex.Message],
+                    });
+                }
+
+                string tokenId = issued.Token.TokenId.ToString("D", CultureInfo.InvariantCulture);
+                return Results.Created(
+                    $"/api/auth/tokens/{tokenId}",
+                    new
+                    {
+                        token = new
+                        {
+                            tokenId,
+                            name = issued.Token.Name,
+                            scopes = issued.Token.Scopes,
+                            createdAt = issued.Token.CreatedAt,
+                            expiresAt = issued.Token.ExpiresAt,
+                        },
+                        plaintextToken = issued.PlaintextToken,
+                    });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tokens:write"))
+            .WithName("api.auth.tokens.store");
+
+        routes.MapDelete(
+            "/auth/tokens/{tokenId:guid}",
+            static async (
+                Guid tokenId,
+                HttpContext httpContext,
+                IKernApiTokenManager tokenManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                IReadOnlyList<ApiTokenSummary> ownedTokens = await tokenManager.ListActiveTokensAsync(
+                    currentUser.Id,
+                    limit: 100,
+                    cancellationToken);
+
+                if (!ownedTokens.Any(token => token.TokenId == tokenId))
+                {
+                    return Results.NotFound();
+                }
+
+                _ = await tokenManager.RevokeTokenAsync(tokenId, cancellationToken);
+                return Results.Ok(new
+                {
+                    revoked = true,
+                    tokenId = tokenId.ToString("D", CultureInfo.InvariantCulture),
+                });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tokens:write"))
+            .WithName("api.auth.tokens.destroy");
+
+        routes.MapGet(
+            "/tokens/verify",
+            static (HttpContext httpContext) =>
+            {
+                string? userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+                string? tokenId = httpContext.User.FindFirstValue(KernAuthDefaults.ApiTokenIdClaimType);
+                string[] scopes = [.. httpContext.User
+                    .FindAll(KernAuthDefaults.ApiTokenScopeClaimType)
+                    .Select(static claim => claim.Value)];
+
+                return Results.Ok(new { userId, tokenId, scopes });
+            })
+            .RequireAuthorization(static policy => policy.RequireScope("tasks:read"))
+            .WithName("api.tokens.verify");
     }
 }

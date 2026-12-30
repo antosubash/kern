@@ -42,6 +42,8 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Spectre.Console.Cli` | `0.58.0` | MIT | Strictly parsed CLI commands with DI and `IAnsiConsole` injection (`Kern.Cli`) |
 | `Spectre.Console.Testing` | `0.58.0` | MIT | In-memory `TestConsole` for deterministic CLI tests (`Kern.Tests`) |
 | `Microsoft.CodeAnalysis.BannedApiAnalyzers` | `5.6.0` | MIT | Enforces `BannedSymbols.txt` (async-only, `TimeProvider`, `IHttpClientFactory`) |
+| `Microsoft.AspNetCore.Authentication.OpenIdConnect` | `11.0.1` | MIT | Official ASP.NET Core OpenID Connect authentication handler for external OIDC sign-in (`Kern.Auth`) |
+| `Microsoft.Bcl.Cryptography` | `11.0.1` | MIT | Pins the transitive cryptography dependency of `OpenIdConnect` to 11.0.1 to remediate GHSA-jhxf-6qff-p2jg (`Kern.Auth`) |
 | `Microsoft.AspNetCore.Mvc.Testing` | `11.0.1` | MIT | `WebApplicationFactory` integration testing (`Kern.Tests`) |
 | `Microsoft.Extensions.TimeProvider.Testing` | `11.1.0` | MIT | `FakeTimeProvider` for deterministic time-based tests (`Kern.Tests`) |
 | `Microsoft.NET.Test.Sdk` | `18.13.0` | MIT | Test host runner (`Kern.Tests`) |
@@ -179,6 +181,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom template engine or `FluentEmail` wrapper:* Duplicates ASP.NET Core's built-in Blazor SSR `HtmlRenderer` and wraps transport APIs unnecessarily (Rules 5 & 8).
   - *Synchronous HTTP-request-blocking sends by default:* Blocks web threads on SMTP/API latency and loses mail on transient failures; default `SendAsync` / `SendTemplateAsync` dispatches via `Kern.Jobs`, with `SendNowAsync` available for explicit direct sends and `mail:test`.
   - *Logging recipient addresses, subjects, bodies, reset links, or SMTP/API credentials:* Violates Rule 14 PII and secret hygiene across logs, telemetry, error messages, and CLI output.
+
+### 23. External OAuth/OIDC Login & Multi-Node Personal Access / API Tokens (Rules 5, 6, 8, 9, 13 & 14)
+- **Decision:** Expand `Kern.Auth` using ASP.NET Core's built-in `Microsoft.AspNetCore.Authentication.OAuth` (`Microsoft.AspNetCore.App`) and official `Microsoft.AspNetCore.Authentication.OpenIdConnect` `11.0.1` (MIT license, released with .NET 11) with full startup validation (`KernAuthValidator`), open-redirect sanitization (`KernRedirectValidator`), and fresh `"kern:sid"` stamping in `OnTicketReceived` to prevent session fixation. For multi-node Personal Access / API Tokens, store only `SHA-256(token)` hashes in `kern_api_tokens` behind `IApiTokenStore` (`PostgresApiTokenStore` with a read-only `SELECT` fast-path and 60-second throttled `last_used_at` `UPDATE`s against authoritative DB `now()` + `InMemoryApiTokenStore` fake), expose `IKernApiTokenManager`, authenticate `Authorization: Bearer` headers through `KernApiTokenAuthenticationHandler` routed via ASP.NET Core's `AddPolicyScheme` (`Kern.Smart`), enforce scopes via `RequireScope` / `RequireApiTokenScope`, redact tokens from all logs/traces/responses, and ship `auth:tokens` and `auth:token-revoke` CLI commands.
+- **Rejected packages & ideas:**
+  - *Custom OAuth/OIDC protocol handler:* Reinvents ASP.NET Core's battle-tested `OAuthHandler` and `OpenIdConnectHandler` (Rules 5 & 8).
+  - *Stateless self-contained JWTs for Personal Access Tokens:* Cannot be immediately revoked across all nodes without a shared revocation store and risk leaking claims in bearer payloads; opaque high-entropy `kern_pat_` tokens stored as SHA-256 hashes in PostgreSQL provide immediate cross-node revocation and `last_used_at` tracking (Rules 9, 13 & 14).
+  - *Storing plaintext API tokens or echoing tokens in errors/telemetry:* Violates Rule 14; plaintext tokens are returned once at creation time and never persisted or logged.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

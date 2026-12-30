@@ -22,6 +22,19 @@ public sealed class LoginRequest
 #pragma warning restore CA1056
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class CreateApiTokenRequest
+{
+    [Required(ErrorMessage = "Token name is required.")]
+    [StringLength(128, MinimumLength = 1)]
+    public string Name { get; set; } = string.Empty;
+
+    public IReadOnlyList<string>? Scopes { get; set; }
+
+    [Range(1, 365, ErrorMessage = "ExpiresInDays must be between 1 and 365.")]
+    public int? ExpiresInDays { get; set; }
+}
+
 [KernProps]
 public sealed record AuthUserSummary(string Id, string Email, string Name);
 

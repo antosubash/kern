@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <PackageDescription>Multi-node cookie authentication, PostgreSQL ticket and Data Protection key stores, session management, and cross-node SignalR revocation for Kern.</PackageDescription>
+    <PackageDescription>Multi-node cookie authentication, external OAuth/OIDC login, revocable API tokens, PostgreSQL ticket and Data Protection key stores, session management, and cross-node SignalR revocation for Kern.</PackageDescription>
   </PropertyGroup>
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
     <ProjectReference Include="..\Kern.Data\Kern.Data.csproj" />
     <ProjectReference Include="..\Kern.Realtime\Kern.Realtime.csproj" />

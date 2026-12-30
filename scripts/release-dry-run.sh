@@ -31,7 +31,68 @@ EXPECTED_PACKAGES=(
   Kern.Cli
 )
 
-printf '==> [1/5] Validating changelog assembly (--dry-run) and version bump rules...\n'
+printf '==> [1/5] Validating package list sync, changelog assembly (--dry-run), and version bump rules...\n'
+python3 - "${EXPECTED_PACKAGES[@]}" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+expected = sys.argv[1:]
+expected_set = sorted(expected)
+if len(expected_set) != len(set(expected_set)):
+    sys.stderr.write("ERROR: EXPECTED_PACKAGES contains duplicate entries.\n")
+    sys.exit(1)
+
+discovered = []
+for csproj in sorted(Path("src").glob("*/*.csproj")):
+    tree = ET.parse(csproj)
+    root = tree.getroot()
+    is_packable = True
+    package_id = csproj.stem
+    for elem in root.iter():
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag == "IsPackable" and elem.text and elem.text.strip().lower() == "false":
+            is_packable = False
+        elif tag == "PackageId" and elem.text and elem.text.strip():
+            package_id = elem.text.strip()
+    if is_packable:
+        discovered.append(package_id)
+
+discovered_set = sorted(discovered)
+if discovered_set != expected_set:
+    missing = sorted(set(discovered_set) - set(expected_set))
+    extra = sorted(set(expected_set) - set(discovered_set))
+    sys.stderr.write("ERROR: EXPECTED_PACKAGES in scripts/release-dry-run.sh is out of sync with packable src/*/*.csproj projects.\n")
+    if missing:
+        sys.stderr.write(f"  Missing from EXPECTED_PACKAGES: {', '.join(missing)}\n")
+    if extra:
+        sys.stderr.write(f"  Extra in EXPECTED_PACKAGES: {', '.join(extra)}\n")
+    sys.exit(1)
+
+expected_count = len(expected_set)
+workflow_path = Path(".github/workflows/release.yml")
+workflow_text = workflow_path.read_text(encoding="utf-8")
+checks = [
+    ("step title", r"Pack all (\d+) Kern\.\* packages"),
+    ("count assertion", r'\[\[\s*"\$count"\s*!=\s*"(\d+)"\s*\]\]'),
+    ("error message", r"Expected (\d+) Kern\.\*"),
+]
+for label, pattern in checks:
+    matches = re.findall(pattern, workflow_text)
+    if not matches:
+        sys.stderr.write(f"ERROR: Could not find package count {label} in {workflow_path}.\n")
+        sys.exit(1)
+    for match in matches:
+        if int(match) != expected_count:
+            sys.stderr.write(
+                f"ERROR: {workflow_path} {label} specifies {match} packages, expected {expected_count} to match EXPECTED_PACKAGES and src/*/*.csproj.\n"
+            )
+            sys.exit(1)
+
+print(f"    OK: {expected_count} packable src/*/*.csproj projects match EXPECTED_PACKAGES and {workflow_path}.")
+PY
+
 bash scripts/assemble-changelog.sh --dry-run > /dev/null
 printf '    OK: changelog fragments assembled cleanly.\n'
 

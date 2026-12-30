@@ -101,7 +101,7 @@ A bug fix needs none of this.
 - Keep each pull request small and about one thing. Agree on a written plan before a feature that needs several.
 - Branch from `main`. Write titles as plain statements, such as "Add Inertia v3 protocol middleware".
 - Say what changed, why, and what you checked (and explain any broken rule from `RULES.md`).
-- Add a changelog entry file in `changelog.d/` for user-facing changes.
+- Add a changelog entry file in `changelog.d/` for user-facing changes using a descriptive subject name (e.g., `kern-mail.md`), not a numeric prefix, so parallel PRs never collide (Rule 34).
 - Review the full diff against its base using [REVIEW.md](REVIEW.md). Fix every Important finding and every other case of the same bug, then review what changed (at most three rounds).
 - Post a short review summary: rounds, what was fixed, what was left. Never describe an unfixed security hole in public; tell the maintainer privately.
 - Merge only when the review is clean, all checks pass, and the maintainer approves.

@@ -53,10 +53,24 @@ if (( ${#fragments[@]} == 0 )); then
   exit 1
 fi
 
+declare -A seen_prefixes=()
 for file in "${fragments[@]}"; do
   if [[ -z "$(tr -d '[:space:]' < "$file")" ]]; then
     printf 'ERROR: Changelog fragment is empty: %s\n' "$file" >&2
     exit 1
+  fi
+
+  name="$(basename "$file")"
+  if [[ "$name" =~ ^([0-9]+)- ]]; then
+    prefix="${BASH_REMATCH[1]}"
+    canonical_prefix="${prefix#"${prefix%%[!0]*}"}"
+    canonical_prefix="${canonical_prefix:-0}"
+    if [[ -n "${seen_prefixes[$canonical_prefix]+x}" ]]; then
+      printf 'ERROR: Duplicate numeric changelog prefix "%s": %s and %s.\n' "$prefix" "${seen_prefixes[$canonical_prefix]}" "$file" >&2
+      printf '       Use descriptive subject names (without numeric prefixes) for new changelog.d/ fragments.\n' >&2
+      exit 1
+    fi
+    seen_prefixes["$canonical_prefix"]="$file"
   fi
 done
 

@@ -8,6 +8,14 @@
     <AnalysisLevel>latest-all</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Authors>Kern Contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/antosubash/kern</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/antosubash/kern.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>kern;dotnet;aspnet-core;monolith;inertia;blazor-ssr;postgresql;ai;multi-node</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

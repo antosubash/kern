@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using Kern.AI;
+using Kern.AI.Stores;
+using Kern.AI.Testing;
 using Kern.Core;
 using Kern.Data;
 using Kern.Inertia;
@@ -10,6 +13,7 @@ using Kern.Playground.Packages;
 using Kern.Realtime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Tests;
@@ -152,5 +156,71 @@ public sealed class SubsystemPackageTests
         Assert.Contains(exception.Errors, static e => e.Contains("Jobs configuration callback must not be null", StringComparison.Ordinal));
         Assert.Contains(exception.Errors, static e => e.Contains("Realtime configuration callback must not be null", StringComparison.Ordinal));
         Assert.Contains(exception.Errors, static e => e.Contains("ShareInertiaProps callback must not be null", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task KernAIPackage_ValidatesOptionsWiresServicesAndRegistersCommands()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.Throws<ArgumentNullException>(() => new KernAIPackage(null!));
+
+        KernOptions invalidOptions = new()
+        {
+            EnableStaticAssets = false,
+            ConfigureBuilder = static builder => builder.WebHost.UseTestServer(),
+        };
+        invalidOptions.Packages.Add(new KernAIPackage(static ai =>
+        {
+            ai.DefaultApprovalTimeout = TimeSpan.Zero;
+            ai.RegisterAgent(
+                string.Empty,
+                static sp => sp.GetRequiredService<IChatClient>().AsAIAgent(
+                    instructions: "Invalid agent.",
+                    name: "invalid",
+                    services: sp));
+        }));
+
+        KernStartupException startupException = Assert.Throws<KernStartupException>(
+            () => KernApp.Build([], invalidOptions));
+
+        Assert.Contains(startupException.Errors, static e => e.Contains("DefaultApprovalTimeout", StringComparison.Ordinal));
+        Assert.Contains(startupException.Errors, static e => e.Contains("Agents[0].Name", StringComparison.Ordinal));
+
+        KernOptions options = new()
+        {
+            EnableStaticAssets = false,
+            ConfigureBuilder = static builder => builder.WebHost.UseTestServer(),
+        };
+        options.Packages.Add(new KernAIPackage(static ai =>
+        {
+            ai.ChatClientFactory = static _ => new ScriptedChatClient();
+            ai.RegisterAgent(
+                "assistant",
+                static sp => sp.GetRequiredService<IChatClient>().AsAIAgent(
+                    instructions: "Test assistant.",
+                    name: "assistant",
+                    services: sp));
+        }));
+
+        IReadOnlyList<IKernCommand> commands = KernApp.GetAllCommands(options);
+        Assert.Contains(commands, static c => c.Name == "ai:agents");
+        Assert.Contains(commands, static c => c.Name == "ai:tools");
+        Assert.Contains(commands, static c => c.Name == "ai:sessions");
+
+        await using WebApplication app = KernApp.Build([], options);
+        await app.StartAsync(cancellationToken);
+
+        IKernAgentRegistry agentRegistry = app.Services.GetRequiredService<IKernAgentRegistry>();
+        Assert.Contains("assistant", agentRegistry.RegisteredAgents);
+
+        IAgentSessionStore sessionStore = app.Services.GetRequiredService<IAgentSessionStore>();
+        Assert.IsType<InMemoryAgentSessionStore>(sessionStore);
+
+        await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+        IChatClient chatClient = scope.ServiceProvider.GetRequiredService<IChatClient>();
+        Assert.IsType<ScriptedChatClient>(chatClient);
+
+        await app.StopAsync(cancellationToken);
     }
 }

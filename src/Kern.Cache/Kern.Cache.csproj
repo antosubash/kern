@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <PackageDescription>Multi-node HybridCache backed by a PostgreSQL L2 IDistributedCache store, in-memory fake, and cache CLI commands for Kern.</PackageDescription>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />

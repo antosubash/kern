@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <PackageDescription>Multi-node SignalR realtime hub with fail-closed channel authorization, PostgreSQL LISTEN/NOTIFY backplane, and connection revocation for Kern.</PackageDescription>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />

@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <PackageDescription>First-party AI agent integration built on Microsoft.Extensions.AI, Microsoft.Agents.AI, MCP tools, built-in framework tools, and durable PostgreSQL sessions for Kern.</PackageDescription>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Agents.AI" />

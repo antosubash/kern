@@ -9,6 +9,7 @@ obj/
 *.snupkg
 TestResults/
 coverage/
+artifacts/
 
 # Node / Vite
 node_modules/

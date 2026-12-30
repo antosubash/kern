@@ -1,3 +1,4 @@
+using Kern.Playground.Handlers.Assistant;
 using Kern.Playground.Handlers.Home;
 using Kern.Playground.Handlers.Ssr;
 using Kern.Playground.Handlers.Tasks;
@@ -15,6 +16,7 @@ public static class WebRoutes
         routes.MapGet("/", HomeHandler.Show).WithName("home");
         routes.MapGet("/tasks", TasksHandler.Index).WithName("tasks.index");
         routes.MapPost("/tasks", TasksHandler.Store).WithName("tasks.store");
+        routes.MapGet("/assistant", AssistantHandler.Show).WithName("assistant.show");
         routes.MapGet("/ssr", SsrHandler.Show).WithName("ssr.home");
     }
 }

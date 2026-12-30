@@ -1,0 +1,2 @@
+- Add `Kern.Playground` Task Assistant Inertia React page (`GET /assistant`, `Assistant.tsx`) with SignalR streaming (`agent.delta` / `agent.approval_required` on `workflows:{runId}`), workflow status polling fallback, single- and multi-request tool approval controls, and Home navigation link.
+- Add `Kern.AI` to the `README.md` repository layout and documentation index, and document the `Kern.Playground` Task Assistant reference example in `docs/kern/ai.md`.

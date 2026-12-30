@@ -30,6 +30,7 @@ public sealed partial class CliScaffoldTests
         "docs/kern/observability.md",
         "docs/kern/cache.md",
         "docs/kern/rate-limiting.md",
+        "docs/kern/verification.md",
     ];
 
     private static readonly string[] _expectedInertiaFiles =
@@ -59,6 +60,7 @@ public sealed partial class CliScaffoldTests
         "docs/kern/observability.md",
         "docs/kern/cache.md",
         "docs/kern/rate-limiting.md",
+        "docs/kern/verification.md",
     ];
 
     [Fact]

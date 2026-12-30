@@ -28,7 +28,8 @@
 | `src/Kern.RateLimiting/` | Multi-node rate limiting (`KernRateLimitingPackage`, `KernRateLimitingOptions`, `KernRateLimitingValidator`, `KernRateLimitPartition`, `IRateLimitStore`, `PostgresRateLimitStore`, `InMemoryRateLimitStore`, `DistributedFixedWindowRateLimiter`) over ASP.NET Core `RateLimiter`, plus CLI commands (`ratelimit:list`, `ratelimit:reset`, `ratelimit:prune`). |
 | `src/Kern.Inertia/` | Inertia v3 protocol (`Inertia`, `InertiaProp`, `InertiaProps`, `KernInertiaMiddleware`, `KernInertiaOptions`, `KernInertiaExtensions`, `KernPropsAttribute`) and Vite integration (`KernVite`, `KernViteOptions`). |
 | `src/Kern.Generators/` | Roslyn `IIncrementalGenerator` (`netstandard2.0`) emitting strict TypeScript interfaces and `KERN001` diagnostics from `[KernProps]` types. |
-| `src/Kern.Cli/` | The `kern` `dotnet tool` (`kern new`, `kern dev`, `kern info`, and passthrough runner) powered by `Spectre.Console.Cli`. |
+| `src/Kern.Verify/` | Deterministic verification framework (`KernVerifyPackage`, `IKernVerifier`, built-in framework verifiers, fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks) plus `verify`. |
+| `src/Kern.Cli/` | The `kern` `dotnet tool` (`kern new`, `kern dev`, `kern info`, `kern verify`, and passthrough runner) powered by `Spectre.Console.Cli`. |
 | `samples/Kern.Playground/` | Reference monolith exercising Kern conventions and frontend tooling. |
 | `tests/Kern.Tests/` | Unit, protocol, CLI, and integration tests. |
 | `docs/kern/` | Framework guides matched to the implemented APIs. |
@@ -80,7 +81,8 @@ npm run build
 - [Inertia v3 & Vite](docs/kern/inertia.md) — Middleware, `Inertia.Render`, composable `InertiaProp`, dotted-key shared prop merging, protocol details, and `KernVite`.
 - [TypeScript Props Generator](docs/kern/generators.md) — `[KernProps]`, type-mapping table, `KERN001` strict error diagnostic, and `KernGeneratedTypeScriptProps`.
 - [Packages & Extensibility](docs/kern/packages.md) — `IKernPackage`, `KernPackageRegistrar`, `Builder<T>()` cross-package extensibility, first-party subsystem packages, vendor assets, and package testing.
-- [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, command passthrough, strict parsing, and `Spectre.Console` design.
+- [Verification Framework](docs/kern/verification.md) — `KernVerifyPackage`, built-in framework verifiers, fail-closed auth & role matrix, declarative `*.verify.json` specs, headless Playwright UI verification, and `kern verify`.
+- [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, `kern verify`, command passthrough, strict parsing, and `Spectre.Console` design.
 - [Upgrading](docs/kern/upgrading.md) — Zero-downtime multi-node upgrade guide covering PostgreSQL backups, Data Protection key preservation, additive migrations, idempotent subsystem schemas, worker draining, rolling web deploys, and post-upgrade verification.
 
 ### Contributor References

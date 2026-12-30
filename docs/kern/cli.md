@@ -15,6 +15,7 @@ dotnet run --project src/Kern.Cli -- <command> [options]
 | `kern new <name>` | Scaffold a new Kern `.NET 11` application (`ssr` or `inertia`). |
 | `kern dev` | Run `dotnet watch run` (and `npm run dev` concurrently when `package.json` is present). |
 | `kern info` | Display Kern, .NET runtime/SDK, OS, project, frontend, and `psql` diagnostics. |
+| `kern verify` | Run build, format, frontend, framework, auth matrix, spec, and browser verification checks. |
 | `kern help` / `--help` / `-h` | Show help output (`help` maps to `--help`). |
 | `kern --version` / `-v` | Show the CLI informational/assembly version. |
 
@@ -63,9 +64,17 @@ Prints a diagnostic table containing:
 - `PostgreSQL CLI` (checks whether `psql` is available on `PATH`)
 - `Timestamp` (UTC from `TimeProvider`)
 
+### `kern verify`
+
+```bash
+kern verify [--feature <NAME>] [--category <NAME>] [--app-only] [--no-browser] [--json] [--list]
+```
+
+Runs solution build, formatting, frontend checks (when `package.json` is present), built-in framework verifiers, the fail-closed endpoint auth & role matrix, declarative `*.verify.json` specs, and headless Playwright UI checks. Use `--app-only` to skip outer build/frontend steps, `--no-browser` to skip Playwright UI checks, `--list` to enumerate registered verifiers, and `--json` for machine-readable output. See [Verification Framework](verification.md) for full details.
+
 ## App Command Passthrough
 
-Any first argument not in the built-in command set (`new`, `dev`, `info`, `-h`, `--help`, `-v`, `--version`, `help`) is handled by `PassthroughRunner`:
+Any first argument not in the built-in command set (`new`, `dev`, `info`, `verify`, `-h`, `--help`, `-v`, `--version`, `help`) is handled by `PassthroughRunner`:
 
 ```bash
 kern list

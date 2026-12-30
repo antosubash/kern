@@ -1,0 +1,106 @@
+using System.Text.Json;
+using Kern.Core.Idempotency;
+using Kern.Core.Locks;
+using Kern.Data.Idempotency;
+using Kern.Data.Locks;
+using Kern.Data.Outbox;
+using Kern.Jobs.Batches;
+
+namespace Kern.Tests;
+
+public sealed partial class UpgradeCompatibilityTests
+{
+    private static async Task VerifyUpgradedStoresAsync(
+        string connectionString,
+        TimeProvider timeProvider,
+        string lockName,
+        long outboxMessageId,
+        string idempotencyScopeHash,
+        string idempotencyRequestHash,
+        Guid batchId,
+        long? jobId,
+        CancellationToken cancellationToken)
+    {
+        await using (PostgresLockStore upgradedLockStore = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedLockStore.EnsureSchemaAsync(cancellationToken);
+            IReadOnlyList<LockSummary> activeLocks = await upgradedLockStore.ListActiveAsync(10, cancellationToken);
+            LockSummary persistedLock = Assert.Single(activeLocks);
+            Assert.Equal(KernLockValidation.ComputeNameHash(lockName), persistedLock.NameHash);
+            Assert.Equal(1, persistedLock.FencingToken);
+
+            Assert.True(await upgradedLockStore.ForceReleaseAsync(lockName, cancellationToken));
+            LockAcquireResult reacquired = await upgradedLockStore.TryAcquireAsync(
+                lockName,
+                Guid.NewGuid(),
+                TimeSpan.FromMinutes(5),
+                cancellationToken);
+            Assert.True(reacquired.Acquired);
+            Assert.Equal(2, reacquired.FencingToken);
+        }
+
+        await using (PostgresOutboxStore upgradedOutboxStore = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedOutboxStore.EnsureSchemaAsync(cancellationToken);
+            IReadOnlyList<OutboxClaimedMessage> claimed = await upgradedOutboxStore.ClaimBatchAsync(
+                batchSize: 10,
+                leaseDuration: TimeSpan.FromMinutes(1),
+                workerId: "upgraded-outbox-worker",
+                cancellationToken);
+
+            OutboxClaimedMessage persistedOutbox = Assert.Single(claimed);
+            Assert.Equal(outboxMessageId, persistedOutbox.Id);
+            Assert.Equal("job", persistedOutbox.Kind);
+            Assert.Equal("upgrade-outbox-1", persistedOutbox.DedupKey);
+            using JsonDocument outboxDoc = JsonDocument.Parse(persistedOutbox.PayloadJson);
+            Assert.Equal("before-upgrade", outboxDoc.RootElement.GetProperty("step").GetString());
+        }
+
+        await using (PostgresIdempotencyStore upgradedIdempotencyStore = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedIdempotencyStore.EnsureSchemaAsync(cancellationToken);
+            IdempotencyClaimResult replayed = await upgradedIdempotencyStore.TryClaimAsync(
+                idempotencyScopeHash,
+                idempotencyRequestHash,
+                Guid.NewGuid(),
+                TimeSpan.FromMinutes(2),
+                cancellationToken);
+
+            Assert.Equal(IdempotencyClaimState.Completed, replayed.State);
+            Assert.NotNull(replayed.Response);
+            Assert.Equal(201, replayed.Response.StatusCode);
+            Assert.Equal(["/api/tasks/99"], replayed.Response.Headers["Location"]);
+            Assert.Equal("""{"id":99}""", System.Text.Encoding.UTF8.GetString(replayed.Response.Body));
+        }
+
+        await using (PostgresJobBatchStore upgradedBatchStore = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedBatchStore.EnsureSchemaAsync(cancellationToken);
+            JobBatchRecord? persistedBatch = await upgradedBatchStore.GetBatchAsync(batchId, cancellationToken);
+            Assert.NotNull(persistedBatch);
+            Assert.Equal("upgrade-batch", persistedBatch.Name);
+            Assert.Equal(JobBatchMode.Chain, persistedBatch.Mode);
+            Assert.Equal(JobBatchStatus.Running, persistedBatch.Status);
+            Assert.Equal(2, persistedBatch.TotalJobs);
+            Assert.NotNull(persistedBatch.ThenCallback);
+
+            IReadOnlyList<JobBatchItemRecord> persistedItems = await upgradedBatchStore.GetItemsAsync(batchId, cancellationToken);
+            Assert.Equal(2, persistedItems.Count);
+            Assert.Equal(JobBatchItemStatus.Dispatched, persistedItems[0].Status);
+            Assert.Equal(jobId, persistedItems[0].QueueJobId);
+            Assert.Equal(JobBatchItemStatus.Pending, persistedItems[1].Status);
+        }
+    }
+}

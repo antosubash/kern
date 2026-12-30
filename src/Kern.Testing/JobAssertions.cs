@@ -188,6 +188,12 @@ internal sealed class RecordingQueueDriver(IQueueDriver inner, FakeJobState stat
         return enqueued;
     }
 
+    public Task<long?> FindByDeduplicationKeyAsync(
+        string queue,
+        string deduplicationKey,
+        CancellationToken cancellationToken) =>
+        inner.FindByDeduplicationKeyAsync(queue, deduplicationKey, cancellationToken);
+
     public Task<IReadOnlyList<ReservedJob>> ReserveBatchAsync(
         string queue,
         int batchSize,
@@ -205,8 +211,13 @@ internal sealed class RecordingQueueDriver(IQueueDriver inner, FakeJobState stat
     public Task<bool> AckAsync(long jobId, Guid leaseToken, CancellationToken cancellationToken) =>
         inner.AckAsync(jobId, leaseToken, cancellationToken);
 
-    public Task<bool> ReleaseAsync(long jobId, Guid leaseToken, TimeSpan delay, CancellationToken cancellationToken) =>
-        inner.ReleaseAsync(jobId, leaseToken, delay, cancellationToken);
+    public Task<bool> ReleaseAsync(
+        long jobId,
+        Guid leaseToken,
+        TimeSpan delay,
+        CancellationToken cancellationToken,
+        bool preserveAttempt = false) =>
+        inner.ReleaseAsync(jobId, leaseToken, delay, cancellationToken, preserveAttempt);
 
     public Task<bool> FailAsync(
         long jobId,
@@ -224,6 +235,9 @@ internal sealed class RecordingQueueDriver(IQueueDriver inner, FakeJobState stat
 
     public Task<int> RetryFailedAsync(long? failedJobId, CancellationToken cancellationToken) =>
         inner.RetryFailedAsync(failedJobId, cancellationToken);
+
+    public Task<int> ForgetFailedAsync(long? failedJobId, CancellationToken cancellationToken) =>
+        inner.ForgetFailedAsync(failedJobId, cancellationToken);
 
     public Task<long> ClearAsync(string queue, CancellationToken cancellationToken) =>
         inner.ClearAsync(queue, cancellationToken);

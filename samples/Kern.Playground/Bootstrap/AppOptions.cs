@@ -124,7 +124,13 @@ public static class AppOptions
             }
 
             jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
-            jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(name: "playground.summarize-tasks");
+            jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(
+                name: "playground.summarize-tasks",
+                configure: static job =>
+                {
+                    job.UniqueBy<SummarizeTasksJob>(static payload => payload.Reason, KernUniqueBehavior.Merge);
+                    job.WithoutOverlapping = true;
+                });
             jobs.Schedule<SummarizeTasksJob>(
                 name: "playground.hourly-task-summary",
                 cronExpression: "0 * * * *",

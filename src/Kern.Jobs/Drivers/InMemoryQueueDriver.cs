@@ -5,7 +5,7 @@ public sealed class InMemoryQueueDriver : IQueueDriver
     private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<long, Entry> _entries = [];
-    private readonly HashSet<(string Queue, string Key)> _dedupKeys = [];
+    private readonly Dictionary<(string Queue, string Key), long> _dedupKeys = [];
     private readonly Dictionary<long, FailedEntry> _failed = [];
     private long _nextId;
     private long _nextFailedId;
@@ -54,6 +54,23 @@ public sealed class InMemoryQueueDriver : IQueueDriver
             }
 
             return Task.FromResult(enqueued);
+        }
+    }
+
+    public Task<long?> FindByDeduplicationKeyAsync(
+        string queue,
+        string deduplicationKey,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(queue);
+        KernJobsValidator.ValidateKey(deduplicationKey, nameof(deduplicationKey));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_gate)
+        {
+            return _dedupKeys.TryGetValue((queue, deduplicationKey), out long jobId)
+                ? Task.FromResult<long?>(jobId)
+                : Task.FromResult<long?>(null);
         }
     }
 
@@ -168,7 +185,12 @@ public sealed class InMemoryQueueDriver : IQueueDriver
         }
     }
 
-    public Task<bool> ReleaseAsync(long jobId, Guid leaseToken, TimeSpan delay, CancellationToken cancellationToken)
+    public Task<bool> ReleaseAsync(
+        long jobId,
+        Guid leaseToken,
+        TimeSpan delay,
+        CancellationToken cancellationToken,
+        bool preserveAttempt = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero);
         cancellationToken.ThrowIfCancellationRequested();
@@ -184,6 +206,11 @@ public sealed class InMemoryQueueDriver : IQueueDriver
             entry.ReservedUntil = null;
             entry.ReservedBy = null;
             entry.AvailableAt = _timeProvider.GetUtcNow() + delay;
+            if (preserveAttempt && entry.Attempts > 0)
+            {
+                entry.Attempts--;
+            }
+
             return Task.FromResult(true);
         }
     }
@@ -321,6 +348,28 @@ public sealed class InMemoryQueueDriver : IQueueDriver
         }
     }
 
+    public Task<int> ForgetFailedAsync(long? failedJobId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (failedJobId is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(failedJobId), "Failed job ID must be greater than zero.");
+        }
+
+        lock (_gate)
+        {
+            if (failedJobId is { } id)
+            {
+                return Task.FromResult(_failed.Remove(id) ? 1 : 0);
+            }
+
+            int count = _failed.Count;
+            _failed.Clear();
+            return Task.FromResult(count);
+        }
+    }
+
     public Task<long> ClearAsync(string queue, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queue);
@@ -350,12 +399,26 @@ public sealed class InMemoryQueueDriver : IQueueDriver
 
     private QueueEnqueueResult PushCore(QueueEnqueueItem item, DateTimeOffset now)
     {
-        if (item.DeduplicationKey is not null && !_dedupKeys.Add((item.Queue, item.DeduplicationKey)))
+        ArgumentException.ThrowIfNullOrWhiteSpace(item.Queue);
+        ArgumentException.ThrowIfNullOrWhiteSpace(item.JobType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(item.PayloadJson);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(item.MaxAttempts, 0);
+
+        if (item.DeduplicationKey is not null)
         {
-            return new QueueEnqueueResult(false, null);
+            KernJobsValidator.ValidateKey(item.DeduplicationKey, nameof(item.DeduplicationKey));
+            if (_dedupKeys.ContainsKey((item.Queue, item.DeduplicationKey)))
+            {
+                return new QueueEnqueueResult(false, null);
+            }
         }
 
         long id = ++_nextId;
+        if (item.DeduplicationKey is not null)
+        {
+            _dedupKeys.Add((item.Queue, item.DeduplicationKey), id);
+        }
+
         Entry entry = new(
             id,
             item.Queue,

@@ -51,6 +51,8 @@ public sealed class KernJobsPackage : IKernPackage
             new QueueStatusCommand(),
             new QueueFailedCommand(),
             new QueueRetryCommand(),
+            new QueueForgetCommand(),
+            new QueueBatchCommand(),
             new WorkflowListCommand(),
             new WorkflowStatusCommand(),
             new WorkflowCancelCommand(),

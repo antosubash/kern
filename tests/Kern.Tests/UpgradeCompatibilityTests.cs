@@ -13,6 +13,7 @@ using Kern.Data.Locks;
 using Kern.Data.Outbox;
 using Kern.Data.Testing;
 using Kern.Jobs;
+using Kern.Jobs.Batches;
 using Kern.Jobs.Drivers;
 using Kern.Jobs.Scheduling;
 using Kern.Jobs.Workflows;
@@ -25,7 +26,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Kern.Tests;
 
-public sealed class UpgradeCompatibilityTests
+public sealed partial class UpgradeCompatibilityTests
 {
     private const string _defaultPostgresConnectionString =
         "Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern";
@@ -107,6 +108,30 @@ public sealed class UpgradeCompatibilityTests
             Assert.True(enqueued.Enqueued);
             Assert.NotNull(enqueued.JobId);
             jobId = enqueued.JobId;
+        }
+
+        Guid batchId = Guid.CreateVersion7();
+        await using (PostgresJobBatchStore batchStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await batchStore.EnsureSchemaAsync(cancellationToken);
+            _ = await batchStore.CreateBatchAsync(
+                new CreateBatchRequest(
+                    batchId,
+                    "upgrade-batch",
+                    JobBatchMode.Chain,
+                    AllowFailures: false,
+                    [
+                        new JobBatchItemSpec(_queueName, _jobType, _jobPayload, MaxAttempts: 3),
+                        new JobBatchItemSpec(_queueName, _jobType, _jobPayload, MaxAttempts: 3),
+                    ],
+                    ThenCallback: new JobBatchCallbackSpec(_queueName, _jobType, _jobPayload, MaxAttempts: 3),
+                    CatchCallback: null,
+                    FinallyCallback: null),
+                cancellationToken);
+            Assert.True(await batchStore.MarkItemDispatchedAsync(batchId, 0, jobId.Value, cancellationToken));
         }
 
         await using (PostgresWorkflowStore workflowStore = new(
@@ -491,66 +516,16 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(2, secondHit.CurrentCount);
         }
 
-        await using (PostgresLockStore upgradedLockStore = new(
+        await VerifyUpgradedStoresAsync(
             database.ConnectionString,
             timeProvider,
-            useClientClock: true))
-        {
-            await upgradedLockStore.EnsureSchemaAsync(cancellationToken);
-            IReadOnlyList<LockSummary> activeLocks = await upgradedLockStore.ListActiveAsync(10, cancellationToken);
-            LockSummary persistedLock = Assert.Single(activeLocks);
-            Assert.Equal(KernLockValidation.ComputeNameHash(_lockName), persistedLock.NameHash);
-            Assert.Equal(1, persistedLock.FencingToken);
-
-            Assert.True(await upgradedLockStore.ForceReleaseAsync(_lockName, cancellationToken));
-            LockAcquireResult reacquired = await upgradedLockStore.TryAcquireAsync(
-                _lockName,
-                Guid.NewGuid(),
-                TimeSpan.FromMinutes(5),
-                cancellationToken);
-            Assert.True(reacquired.Acquired);
-            Assert.Equal(2, reacquired.FencingToken);
-        }
-
-        await using (PostgresOutboxStore upgradedOutboxStore = new(
-            database.ConnectionString,
-            timeProvider,
-            useClientClock: true))
-        {
-            await upgradedOutboxStore.EnsureSchemaAsync(cancellationToken);
-            IReadOnlyList<OutboxClaimedMessage> claimed = await upgradedOutboxStore.ClaimBatchAsync(
-                batchSize: 10,
-                leaseDuration: TimeSpan.FromMinutes(1),
-                workerId: "upgraded-outbox-worker",
-                cancellationToken);
-
-            OutboxClaimedMessage persistedOutbox = Assert.Single(claimed);
-            Assert.Equal(outboxMessageId, persistedOutbox.Id);
-            Assert.Equal("job", persistedOutbox.Kind);
-            Assert.Equal("upgrade-outbox-1", persistedOutbox.DedupKey);
-            using JsonDocument outboxDoc = JsonDocument.Parse(persistedOutbox.PayloadJson);
-            Assert.Equal("before-upgrade", outboxDoc.RootElement.GetProperty("step").GetString());
-        }
-
-        await using (PostgresIdempotencyStore upgradedIdempotencyStore = new(
-            database.ConnectionString,
-            timeProvider,
-            useClientClock: true))
-        {
-            await upgradedIdempotencyStore.EnsureSchemaAsync(cancellationToken);
-            IdempotencyClaimResult replayed = await upgradedIdempotencyStore.TryClaimAsync(
-                idempotencyScopeHash,
-                idempotencyRequestHash,
-                Guid.NewGuid(),
-                TimeSpan.FromMinutes(2),
-                cancellationToken);
-
-            Assert.Equal(IdempotencyClaimState.Completed, replayed.State);
-            Assert.NotNull(replayed.Response);
-            Assert.Equal(201, replayed.Response.StatusCode);
-            Assert.Equal(["/api/tasks/99"], replayed.Response.Headers["Location"]);
-            Assert.Equal("""{"id":99}""", System.Text.Encoding.UTF8.GetString(replayed.Response.Body));
-        }
+            _lockName,
+            outboxMessageId,
+            idempotencyScopeHash,
+            idempotencyRequestHash,
+            batchId,
+            jobId,
+            cancellationToken);
     }
 
     private static PlaygroundDbContext CreateDbContext(string connectionString)

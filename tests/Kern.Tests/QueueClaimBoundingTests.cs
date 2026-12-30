@@ -105,11 +105,13 @@ public sealed class QueueClaimBoundingTests
         public Task EnsureSchemaAsync(CancellationToken cancellationToken) => inner.EnsureSchemaAsync(cancellationToken);
         public Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken) => inner.PushAsync(item, cancellationToken);
         public Task<int> PushBulkAsync(IReadOnlyList<QueueEnqueueItem> items, CancellationToken cancellationToken) => inner.PushBulkAsync(items, cancellationToken);
+        public Task<long?> FindByDeduplicationKeyAsync(string queue, string deduplicationKey, CancellationToken cancellationToken) => inner.FindByDeduplicationKeyAsync(queue, deduplicationKey, cancellationToken);
         public Task<int> ReapExpiredLeasesAsync(CancellationToken cancellationToken) => inner.ReapExpiredLeasesAsync(cancellationToken);
         public Task<bool> RenewLeaseAsync(long jobId, Guid leaseToken, TimeSpan lease, CancellationToken cancellationToken) => inner.RenewLeaseAsync(jobId, leaseToken, lease, cancellationToken);
         public Task<QueueSizes> GetSizesAsync(string queue, CancellationToken cancellationToken) => inner.GetSizesAsync(queue, cancellationToken);
         public Task<IReadOnlyList<FailedJobRecord>> GetFailedAsync(int limit, CancellationToken cancellationToken) => inner.GetFailedAsync(limit, cancellationToken);
         public Task<int> RetryFailedAsync(long? failedJobId, CancellationToken cancellationToken) => inner.RetryFailedAsync(failedJobId, cancellationToken);
+        public Task<int> ForgetFailedAsync(long? failedJobId, CancellationToken cancellationToken) => inner.ForgetFailedAsync(failedJobId, cancellationToken);
         public Task<long> ClearAsync(string queue, CancellationToken cancellationToken) => inner.ClearAsync(queue, cancellationToken);
 
         public async Task<IReadOnlyList<ReservedJob>> ReserveBatchAsync(
@@ -140,9 +142,14 @@ public sealed class QueueClaimBoundingTests
             return acked;
         }
 
-        public async Task<bool> ReleaseAsync(long jobId, Guid leaseToken, TimeSpan delay, CancellationToken cancellationToken)
+        public async Task<bool> ReleaseAsync(
+            long jobId,
+            Guid leaseToken,
+            TimeSpan delay,
+            CancellationToken cancellationToken,
+            bool preserveAttempt = false)
         {
-            bool released = await inner.ReleaseAsync(jobId, leaseToken, delay, cancellationToken);
+            bool released = await inner.ReleaseAsync(jobId, leaseToken, delay, cancellationToken, preserveAttempt);
             if (released)
             {
                 Interlocked.Decrement(ref _reserved);

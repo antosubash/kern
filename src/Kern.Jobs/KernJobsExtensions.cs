@@ -1,4 +1,5 @@
 using Kern.Core;
+using Kern.Jobs.Batches;
 using Kern.Jobs.Commands;
 using Kern.Jobs.Drivers;
 using Kern.Jobs.Scheduling;
@@ -34,6 +35,15 @@ public static class KernJobsExtensions
                     Queue = options.DefaultQueue,
                     MaxAttempts = 3,
                 }),
+            new KernJobRegistration(
+                BatchEnvelopeJob.JobName,
+                typeof(BatchEnvelopeJob),
+                typeof(BatchEnvelopeJobHandler),
+                new KernJobOptions
+                {
+                    Queue = options.DefaultQueue,
+                    MaxAttempts = 3,
+                }),
         ];
 
         KernJobRegistry registry = new(options, internalJobs);
@@ -45,6 +55,7 @@ public static class KernJobsExtensions
         services.AddSingleton(registry);
         services.AddSingleton(workflowRegistry);
         services.AddSingleton(scheduleRegistry);
+        services.AddScoped<KernJobExecutionContext>();
 
         foreach (KernJobRegistration registration in options.Jobs)
         {
@@ -53,6 +64,7 @@ public static class KernJobsExtensions
         }
 
         services.TryAddScoped<IKernJobHandler<WorkflowAdvanceJob>, WorkflowAdvanceJobHandler>();
+        services.TryAddScoped<IKernJobHandler<BatchEnvelopeJob>, BatchEnvelopeJobHandler>();
 
         foreach (KernWorkflowRegistration registration in options.Workflows)
         {
@@ -64,6 +76,12 @@ public static class KernJobsExtensions
         {
             services.AddSingleton<IQueueDriver>(serviceProvider =>
                 new PostgresQueueDriver(
+                    options.PostgresConnectionString,
+                    serviceProvider.GetRequiredService<TimeProvider>(),
+                    options.UseClientClock));
+
+            services.AddSingleton<IJobBatchStore>(serviceProvider =>
+                new PostgresJobBatchStore(
                     options.PostgresConnectionString,
                     serviceProvider.GetRequiredService<TimeProvider>(),
                     options.UseClientClock));
@@ -83,11 +101,13 @@ public static class KernJobsExtensions
         else
         {
             services.AddSingleton<IQueueDriver, InMemoryQueueDriver>();
+            services.AddSingleton<IJobBatchStore, InMemoryJobBatchStore>();
             services.AddSingleton<IWorkflowStore, InMemoryWorkflowStore>();
             services.AddSingleton<IScheduleStore, InMemoryScheduleStore>();
         }
 
         services.AddSingleton<IKernQueue, KernQueue>();
+        services.AddSingleton<IKernJobBatches, KernJobBatches>();
         services.AddSingleton<IKernWorkflowEngine, KernWorkflowEngine>();
         services.AddSingleton<IKernScheduler, KernScheduler>();
         services.AddSingleton<KernQueueWorker>();
@@ -114,6 +134,8 @@ public static class KernJobsExtensions
         options.Commands.Add(new QueueStatusCommand());
         options.Commands.Add(new QueueFailedCommand());
         options.Commands.Add(new QueueRetryCommand());
+        options.Commands.Add(new QueueForgetCommand());
+        options.Commands.Add(new QueueBatchCommand());
 
         return options;
     }

@@ -25,6 +25,7 @@ public static class ApiRoutes
         AuthAccountRoutes.Map(routes);
         StorageRoutes.Map(routes);
         TaskRoutes.Map(routes);
+        TaskBatchRoutes.Map(routes);
 
         routes.MapGet(
             "/me",

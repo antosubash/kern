@@ -44,7 +44,7 @@ public sealed class QueueFailedCommand : IKernCommand
 
         foreach (FailedJobRecord record in failed)
         {
-            string formattedError = $"{record.ExceptionType}: {record.ExceptionMessage}";
+            string formattedError = $"{record.ExceptionType}: {KernJobRedactor.RedactMessage(record.ExceptionMessage)}";
             table.AddRow(
                 record.Id.ToString(CultureInfo.InvariantCulture),
                 Markup.Escape(record.Queue),

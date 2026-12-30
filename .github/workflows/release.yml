@@ -1,6 +1,26 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Release bump type (defaults to patch; first release uses 0.0.1)"
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: "Optional explicit SemVer override (e.g. 0.2.0); leave blank to auto-bump"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Verify and pack without publishing to NuGet or creating a GitHub Release"
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
@@ -34,21 +54,54 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Validate tag matches Directory.Build.props VersionPrefix
+      - name: Resolve release version
+        id: version
         shell: bash
+        env:
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          prop_version="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
-          if [[ -z "$prop_version" ]]; then
-            echo "ERROR: Could not read <VersionPrefix> from Directory.Build.props." >&2
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            release_version="${GITHUB_REF_NAME#v}"
+            bash scripts/next-version.sh --version "$release_version" > /dev/null
+          else
+            if [[ -n "$INPUT_VERSION" ]]; then
+              release_version="$(bash scripts/next-version.sh --version "$INPUT_VERSION")"
+            else
+              release_version="$(bash scripts/next-version.sh --bump "${INPUT_BUMP:-patch}")"
+            fi
+            if git rev-parse -q --verify "refs/tags/v${release_version}" > /dev/null; then
+              echo "ERROR: Tag 'v${release_version}' already exists." >&2
+              exit 1
+            fi
           fi
-          if [[ "$tag_version" != "$prop_version" ]]; then
-            echo "ERROR: Tag version '$tag_version' does not match Directory.Build.props VersionPrefix '$prop_version'." >&2
-            exit 1
-          fi
-          echo "OK: tag '$GITHUB_REF_NAME' matches VersionPrefix '$prop_version'."
+
+          python3 - "$release_version" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          version = sys.argv[1]
+          path = Path("Directory.Build.props")
+          content = path.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r"<VersionPrefix>[^<]*</VersionPrefix>",
+              f"<VersionPrefix>{version}</VersionPrefix>",
+              content,
+              count=1,
+          )
+          if count != 1:
+              sys.stderr.write("ERROR: Could not update <VersionPrefix> in Directory.Build.props.\n")
+              sys.exit(1)
+          path.write_text(updated, encoding="utf-8")
+          PY
+
+          echo "version=$release_version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$release_version" >> "$GITHUB_OUTPUT"
+          echo "OK: resolved release version '$release_version' (tag 'v$release_version')."
 
       - name: Check 600-line file cap
         run: bash scripts/check-file-lines.sh
@@ -85,29 +138,33 @@ jobs:
       - name: Run test suite
         run: dotnet test --solution Kern.slnx --no-build
 
-      - name: Release dry-run (changelog, pack all packages, scaffold smoke apps)
+      - name: Release dry-run (changelog, version rules, pack all packages, scaffold smoke apps)
         run: bash scripts/release-dry-run.sh
 
       - name: Pack all 13 Kern.* packages
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p ./artifacts/nupkgs
           dotnet pack Kern.slnx -c Release --no-restore -o ./artifacts/nupkgs -warnaserror
-          count="$(find ./artifacts/nupkgs -maxdepth 1 -type f -name 'Kern.*.nupkg' | wc -l | tr -d '[:space:]')"
+          count="$(find ./artifacts/nupkgs -maxdepth 1 -type f -name "Kern.*.${RELEASE_VERSION}.nupkg" | wc -l | tr -d '[:space:]')"
           if [[ "$count" != "13" ]]; then
-            echo "ERROR: Expected 13 Kern.*.nupkg files, found $count." >&2
+            echo "ERROR: Expected 13 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
             ls -la ./artifacts/nupkgs >&2
             exit 1
           fi
-          echo "OK: packed $count packages."
+          echo "OK: packed $count packages for version $RELEASE_VERSION."
 
       - name: Assemble release notes
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          tag_version="${GITHUB_REF_NAME#v}"
-          bash scripts/assemble-changelog.sh --version "$tag_version" > ./artifacts/release-notes.md
+          bash scripts/assemble-changelog.sh --version "$RELEASE_VERSION" > ./artifacts/release-notes.md
 
       - name: Push packages to NuGet.org
+        if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
         shell: bash
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
@@ -122,10 +179,13 @@ jobs:
             --skip-duplicate
 
       - name: Create GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" ./artifacts/nupkgs/*.nupkg \
-            --title "Kern $GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" ./artifacts/nupkgs/*.nupkg \
+            --target "$GITHUB_SHA" \
+            --title "Kern $RELEASE_TAG" \
             --notes-file ./artifacts/release-notes.md

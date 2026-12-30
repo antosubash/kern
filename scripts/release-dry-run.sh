@@ -27,9 +27,32 @@ EXPECTED_PACKAGES=(
   Kern.Cli
 )
 
-printf '==> [1/5] Validating changelog assembly (--dry-run)...\n'
+printf '==> [1/5] Validating changelog assembly (--dry-run) and version bump rules...\n'
 bash scripts/assemble-changelog.sh --dry-run > /dev/null
 printf '    OK: changelog fragments assembled cleanly.\n'
+
+assert_next_version() {
+  local expected="$1"
+  shift
+  local actual
+  actual="$(bash scripts/next-version.sh "$@")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'ERROR: next-version.sh %s returned "%s", expected "%s".\n' "$*" "$actual" "$expected" >&2
+    exit 1
+  fi
+}
+
+assert_next_version "0.0.1" --current none
+assert_next_version "0.0.2" --current 0.0.1
+assert_next_version "0.0.10" --current 0.0.9 --bump patch
+assert_next_version "0.1.0" --current 0.0.9 --bump minor
+assert_next_version "1.0.0" --current 0.0.9 --bump major
+
+if bash scripts/next-version.sh --bump bogus > /dev/null 2>&1; then
+  printf 'ERROR: next-version.sh --bump bogus unexpectedly succeeded.\n' >&2
+  exit 1
+fi
+printf '    OK: next-version.sh defaults to patch (initial 0.0.1) and rejects invalid bump.\n'
 
 printf '==> [2/5] Packing all %d Kern.* packages (%s)...\n' "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION"
 pack_log="$WORK_DIR/dotnet-pack.log"

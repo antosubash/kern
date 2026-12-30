@@ -4,6 +4,8 @@ using Kern.AI;
 using Kern.Auth;
 using Kern.Jobs;
 using Kern.Jobs.Workflows;
+using Kern.Mail;
+using Kern.Playground.Components.Mail;
 using Kern.Playground.Handlers.Auth;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
@@ -69,12 +71,27 @@ public static class ApiRoutes
                 ITaskRepository repository,
                 HybridCache cache,
                 IKernQueue queue,
+                IKernMailer mailer,
                 IKernBroadcaster broadcaster,
                 CancellationToken cancellationToken) =>
             {
                 TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
                 _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
+                string safeTitle = task.Title.Replace('\r', ' ').Replace('\n', ' ');
+                _ = await mailer.SendTemplateAsync<TaskCreatedEmail>(
+                    new KernMailTemplateMessage
+                    {
+                        To = [new KernMailAddress("tasks@kern.playground.local", "Playground Team")],
+                        Subject = $"New task created: {safeTitle}",
+                    },
+                    new Dictionary<string, object?>
+                    {
+                        ["TaskId"] = task.Id,
+                        ["TaskTitle"] = task.Title,
+                        ["Notes"] = task.Notes,
+                    },
+                    cancellationToken: cancellationToken);
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })

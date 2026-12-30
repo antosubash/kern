@@ -7,6 +7,7 @@ using Kern.Core;
 using Kern.Data;
 using Kern.Inertia;
 using Kern.Jobs;
+using Kern.Mail;
 using Kern.Observability;
 using Kern.Playground.Commands;
 using Kern.Playground.Data;
@@ -87,8 +88,19 @@ public static class AppOptions
             }
 
             jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
+            jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(name: "playground.summarize-tasks");
+            jobs.Schedule<SummarizeTasksJob>(
+                name: "playground.hourly-task-summary",
+                cronExpression: "0 * * * *",
+                factory: static _ => new SummarizeTasksJob("scheduled"),
+                timeZone: "UTC");
             jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
+        }));
+
+        options.Packages.Add(new KernMailPackage(static mail =>
+        {
+            mail.DefaultFrom = new KernMailAddress("noreply@kern.playground.local", "Kern Playground");
         }));
 
         // Register auth before rate limiting, realtime, and Inertia so HttpContext.User is populated before policies, hub auth, and shared props run.

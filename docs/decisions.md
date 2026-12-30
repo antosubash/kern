@@ -50,6 +50,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `xunit.v3` | `4.0.4` | Apache-2.0 | Unit and integration test framework (`Kern.Tests`) |
 | `xunit.runner.visualstudio` | `4.0.2` | Apache-2.0 | Test runner integration (`Kern.Tests`) |
 | `coverlet.collector` | `10.1.1` | MIT | Code coverage collector (`Kern.Tests`) |
+| `Cronos` | `0.13.0` | MIT | Standard 5-field cron expression parsing and DST-aware IANA timezone next-occurrence calculation (`Kern.Jobs`) |
 | `Microsoft.EntityFrameworkCore` | `11.0.1` | MIT | ORM and migrations foundation (`Kern.Data`) |
 | `Microsoft.EntityFrameworkCore.Design` | `11.0.1` | MIT | EF Core migration scaffolding tooling (`Kern.Playground`) |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.0.0` | PostgreSQL / MIT | PostgreSQL provider for EF Core 11 (`Kern.Data`) |
@@ -67,6 +68,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `OpenTelemetry.Instrumentation.AspNetCore` | `1.22.0` | Apache-2.0 | ASP.NET Core HTTP server tracing and metrics (`Kern.Observability`) |
 | `OpenTelemetry.Instrumentation.Http` | `1.22.0` | Apache-2.0 | Outbound `HttpClient` tracing and metrics (`Kern.Observability`) |
 | `OpenTelemetry.Instrumentation.Runtime` | `1.22.0` | Apache-2.0 | .NET runtime GC, thread pool, and memory metrics (`Kern.Observability`) |
+| `MailKit` | `5.2.1` | MIT | Production async SMTP client and RFC 5322 MIME parsing/formatting (`Kern.Mail`) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -165,7 +167,22 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Hard-coding cookie/session internals inside `Kern.Verify`:* Couples verification to one auth provider; calling `SignInAsync` through `IAuthenticationService` tests the real auth stack and remains provider-agnostic (Rules 5 & 8).
   - *Opt-in per-route auth checks without complete route coverage:* Leaves newly added endpoints silently unprotected; `RequireCompleteCoverage = true` by default fails loudly on any unclassified route (Rule 11).
 
-### 21. External OAuth/OIDC Login & Multi-Node Personal Access / API Tokens (Rules 5, 6, 8, 9, 13 & 14)
+### 21. Cluster-Wide Recurring Cron Scheduler in `Kern.Jobs` (Rules 5, 6, 9, 13 & 14)
+- **Decision:** Add a declarative, multi-node safe recurring cron scheduler inside `src/Kern.Jobs/Scheduling/` (`KernJobsOptions.Schedule<TJob>(...)`, `IKernScheduler`, `KernScheduler`, `KernSchedulerHostedService`, `IScheduleStore`, `PostgresScheduleStore`, and `InMemoryScheduleStore`). Use `Cronos` `0.13.0` (MIT license, released April 2026, zero external dependencies) for 5-field cron parsing and DST-aware IANA time zone calculations (Rule 5 & Rule 6). Persist schedule watermarks in `kern_schedules` with a lock-free `to_regclass` DDL fast-path + transaction-scoped advisory lock (`739182651`), authoritative PostgreSQL `now()` clock, atomic `FOR UPDATE SKIP LOCKED` due-slot claims, and deterministic per-slot queue deduplication keys (`kern:schedule:<name>:<unixSeconds>`) so every cron slot enqueues at most once across any number of web/worker nodes. Ship `schedule:list` and `schedule:run <name>` CLI commands, aggregate startup validation in `KernJobsValidator`, and emit redacted `KernDiagnostics.JobsSource` / `kern.schedules.triggered` telemetry (no job payloads or secrets).
+- **Rejected ideas:**
+  - *Writing a custom cron + DST timezone parser:* Reinvents a subtle date/DST problem already solved cleanly by `Cronos` (Rule 5).
+  - *Running cron timers in-process without shared watermarks:* Causes duplicate job execution on every node in a multi-node cluster (violates Rule 9).
+  - *Enqueuing backlogged missed slots after downtime:* Risks thundering-herd job storms on recovery; advancing `next_run_at` to the next future occurrence after authoritative `now()` keeps recovery predictable.
+
+### 22. Transactional Email (`Kern.Mail`) on `Kern.Jobs`, Blazor SSR `HtmlRenderer`, and `MailKit` (Rules 5, 6, 8, 14 & 19)
+- **Decision:** Build `src/Kern.Mail` (`KernMailPackage`, `IKernMailer`, `IMailTransport`, `SendMailJob`, `RazorMailTemplateRenderer`, `SmtpMailTransport`, `HttpApiMailTransport`, `InMemoryMailTransport`, `KernMailValidator`, and `mail:info` / `mail:test` commands) directly on `Kern.Jobs` (default queued dispatch for multi-node reliability and retries), ASP.NET Core's built-in Blazor SSR `HtmlRenderer` (with automatic plain-text fallback), `IHttpClientFactory` (Resend/Postmark/Generic HTTP APIs), and `MailKit` `5.2.1` (MIT license, .NET Foundation, 320M+ downloads, actively released). Enforce strict RFC 5322 address parsing, CRLF header-injection rejection, reserved-header protection, and Rule 14 redaction across logs, traces (`KernDiagnostics.MailSource`), metrics (`KernDiagnostics.MailMeter`), validation errors, and CLI output.
+- **Rejected packages & ideas:**
+  - *`System.Net.Mail.SmtpClient`:* Officially marked obsolete/not recommended by Microsoft for new development in favor of `MailKit`.
+  - *Custom template engine or `FluentEmail` wrapper:* Duplicates ASP.NET Core's built-in Blazor SSR `HtmlRenderer` and wraps transport APIs unnecessarily (Rules 5 & 8).
+  - *Synchronous HTTP-request-blocking sends by default:* Blocks web threads on SMTP/API latency and loses mail on transient failures; default `SendAsync` / `SendTemplateAsync` dispatches via `Kern.Jobs`, with `SendNowAsync` available for explicit direct sends and `mail:test`.
+  - *Logging recipient addresses, subjects, bodies, reset links, or SMTP/API credentials:* Violates Rule 14 PII and secret hygiene across logs, telemetry, error messages, and CLI output.
+
+### 23. External OAuth/OIDC Login & Multi-Node Personal Access / API Tokens (Rules 5, 6, 8, 9, 13 & 14)
 - **Decision:** Expand `Kern.Auth` using ASP.NET Core's built-in `Microsoft.AspNetCore.Authentication.OAuth` (`Microsoft.AspNetCore.App`) and official `Microsoft.AspNetCore.Authentication.OpenIdConnect` `11.0.1` (MIT license, released with .NET 11) with full startup validation (`KernAuthValidator`), open-redirect sanitization (`KernRedirectValidator`), and fresh `"kern:sid"` stamping in `OnTicketReceived` to prevent session fixation. For multi-node Personal Access / API Tokens, store only `SHA-256(token)` hashes in `kern_api_tokens` behind `IApiTokenStore` (`PostgresApiTokenStore` with a read-only `SELECT` fast-path and 60-second throttled `last_used_at` `UPDATE`s against authoritative DB `now()` + `InMemoryApiTokenStore` fake), expose `IKernApiTokenManager`, authenticate `Authorization: Bearer` headers through `KernApiTokenAuthenticationHandler` routed via ASP.NET Core's `AddPolicyScheme` (`Kern.Smart`), enforce scopes via `RequireScope` / `RequireApiTokenScope`, redact tokens from all logs/traces/responses, and ship `auth:tokens` and `auth:token-revoke` CLI commands.
 - **Rejected packages & ideas:**
   - *Custom OAuth/OIDC protocol handler:* Reinvents ASP.NET Core's battle-tested `OAuthHandler` and `OpenIdConnectHandler` (Rules 5 & 8).

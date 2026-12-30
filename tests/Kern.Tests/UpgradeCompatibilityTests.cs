@@ -7,6 +7,7 @@ using Kern.Cache.Stores;
 using Kern.Data.Testing;
 using Kern.Jobs;
 using Kern.Jobs.Drivers;
+using Kern.Jobs.Scheduling;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Data;
 using Kern.RateLimiting;
@@ -27,6 +28,7 @@ public sealed class UpgradeCompatibilityTests
     private const string _jobPayload = "{\"step\":\"before-upgrade\"}";
     private const string _workflowName = "upgrade-workflow";
     private const string _workflowInput = "{\"orderId\":42}";
+    private const string _scheduleName = "upgrade-schedule";
     private const string _dataProtectionKeyName = "key-upgrade-probe";
     private const string _sessionKeyHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string _sessionUserId = "user-upgrade-probe";
@@ -108,6 +110,19 @@ public sealed class UpgradeCompatibilityTests
 
             Assert.True(started.Created);
             Assert.Equal(workflowRunId, started.RunId);
+        }
+
+        ScheduleDefinition scheduleDefinition = new(_scheduleName, "0 * * * *", "UTC", _jobType, _queueName);
+        await using (PostgresScheduleStore scheduleStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await scheduleStore.EnsureSchemaAsync(cancellationToken);
+            await scheduleStore.SyncSchedulesAsync(
+                [scheduleDefinition],
+                static (_, now) => now.AddHours(1),
+                cancellationToken);
         }
 
         using (PostgresDataProtectionKeyRepository keyRepository = new(database.ConnectionString, timeProvider))
@@ -234,6 +249,21 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(_workflowName, details.Run.WorkflowName);
             Assert.Equal(_queueName, details.Run.Queue);
             Assert.Equal(WorkflowStatus.Pending, details.Run.Status);
+        }
+
+        await using (PostgresScheduleStore upgradedScheduleStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedScheduleStore.EnsureSchemaAsync(cancellationToken);
+            ScheduleState? persistedSchedule = await upgradedScheduleStore.GetAsync(_scheduleName, cancellationToken);
+
+            Assert.NotNull(persistedSchedule);
+            Assert.Equal(_scheduleName, persistedSchedule.Name);
+            Assert.Equal("0 * * * *", persistedSchedule.CronExpression);
+            Assert.Equal("UTC", persistedSchedule.TimeZone);
+            Assert.Equal(_fixedNow.AddHours(1), persistedSchedule.NextRunAt);
         }
 
         using (PostgresDataProtectionKeyRepository upgradedKeyRepository = new(database.ConnectionString, timeProvider))

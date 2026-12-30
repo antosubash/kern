@@ -41,6 +41,7 @@ public sealed class VerifyCommand : IKernCommand
             Category = parsed.Category,
             BaseUrl = parsed.BaseUrl,
             SkipBrowser = parsed.SkipBrowser,
+            RequireBrowser = parsed.RequireBrowser,
         };
 
         try
@@ -95,6 +96,7 @@ public sealed class VerifyCommand : IKernCommand
         bool json = false;
         bool list = false;
         bool noBrowser = false;
+        bool requireBrowser = false;
         bool help = false;
 
         for (int index = 0; index < args.Count; index++)
@@ -117,6 +119,10 @@ public sealed class VerifyCommand : IKernCommand
 
                 case "--no-browser":
                     noBrowser = true;
+                    break;
+
+                case "--require-browser":
+                    requireBrowser = true;
                     break;
 
                 case "--feature":
@@ -166,7 +172,7 @@ public sealed class VerifyCommand : IKernCommand
             }
         }
 
-        parsed = new ParsedVerifyArgs(features, category, baseUrl, json, list, noBrowser, help);
+        parsed = new ParsedVerifyArgs(features, category, baseUrl, json, list, noBrowser, requireBrowser, help);
         error = null;
         return true;
     }
@@ -178,8 +184,9 @@ public sealed class VerifyCommand : IKernCommand
         console.MarkupLine("[bold]Options:[/]");
         console.MarkupLine("  [green]--feature, -f <name>[/]     Filter checks by feature (repeatable)");
         console.MarkupLine("  [green]--category, -c <name>[/]    Filter checks by category (Framework, AuthMatrix, Feature, Http, Browser, Spec)");
-        console.MarkupLine("  [green]--url <baseUrl>[/]          Run HTTP checks against an already-running server");
+        console.MarkupLine("  [green]--url <baseUrl>[/]          Run HTTP/browser checks against an already-running server");
         console.MarkupLine("  [green]--no-browser[/]             Skip browser UI checks");
+        console.MarkupLine("  [green]--require-browser[/]        Fail instead of skipping if Playwright Chromium is unavailable");
         console.MarkupLine("  [green]--json[/]                   Emit structured JSON report (schemaVersion: 1)");
         console.MarkupLine("  [green]--list[/]                   List registered verifiers without executing them");
         console.MarkupLine("  [green]-h, --help[/]               Show this help message");
@@ -204,5 +211,6 @@ public sealed class VerifyCommand : IKernCommand
         bool JsonOutput,
         bool ListOnly,
         bool SkipBrowser,
+        bool RequireBrowser,
         bool ShowHelp);
 }

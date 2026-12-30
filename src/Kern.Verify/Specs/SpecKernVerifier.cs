@@ -37,10 +37,27 @@ public sealed class SpecKernVerifier : IKernVerifier
 
         AuthMatrixSessionMinter minter = new(context.VerifyOptions.AuthMatrix);
         List<string> failures = [];
+        List<string> skippedReasons = [];
 
         for (int index = 0; index < _spec.Document.Steps.Count; index++)
         {
             VerifySpecStep step = _spec.Document.Steps[index];
+            if (step.Type.Equals("browser", StringComparison.OrdinalIgnoreCase))
+            {
+                (string? browserError, string? skipReason) =
+                    await ExecuteBrowserStepAsync(context, minter, step, index, cancellationToken);
+                if (browserError is not null)
+                {
+                    failures.Add(browserError);
+                }
+                else if (skipReason is not null)
+                {
+                    skippedReasons.Add(skipReason);
+                }
+
+                continue;
+            }
+
             string? stepError = step.Type.ToUpperInvariant() switch
             {
                 "HTTP" => await ExecuteHttpStepAsync(context, minter, step, isInertia: false, index, cancellationToken),
@@ -55,9 +72,96 @@ public sealed class SpecKernVerifier : IKernVerifier
             }
         }
 
-        return failures.Count == 0
-            ? VerifyOutcome.Pass($"All {_spec.Document.Steps.Count} declarative spec step(s) passed.")
-            : VerifyOutcome.Fail(string.Join(" | ", failures));
+        if (failures.Count > 0)
+        {
+            return VerifyOutcome.Fail(string.Join(" | ", failures));
+        }
+
+        if (skippedReasons.Count == _spec.Document.Steps.Count)
+        {
+            return VerifyOutcome.Skip(skippedReasons[0]);
+        }
+
+        return VerifyOutcome.Pass($"All {_spec.Document.Steps.Count} declarative spec step(s) passed.");
+    }
+
+    private static async Task<(string? Error, string? SkipReason)> ExecuteBrowserStepAsync(
+        KernVerifyContext context,
+        AuthMatrixSessionMinter minter,
+        VerifySpecStep step,
+        int stepIndex,
+        CancellationToken cancellationToken)
+    {
+        if (context.RunOptions.SkipBrowser)
+        {
+            return (null, "Browser step skipped because --no-browser was specified.");
+        }
+
+        string? cookieHeader = null;
+        if (!string.IsNullOrWhiteSpace(step.Persona))
+        {
+            VerifyPersona? persona = ResolvePersona(context.VerifyOptions.AuthMatrix, step.Persona);
+            if (persona is null)
+            {
+                return ($"Step[{stepIndex}] (browser {step.Path}): Unknown persona '{step.Persona}'.", null);
+            }
+
+            if (!persona.IsAnonymous)
+            {
+                using HttpRequestMessage probe = new(HttpMethod.Get, step.Path!);
+                await minter.ApplyAuthenticationAsync(context.Services, persona, probe, cancellationToken);
+                if (probe.Headers.TryGetValues("Cookie", out IEnumerable<string>? cookies))
+                {
+                    cookieHeader = string.Join("; ", cookies);
+                }
+            }
+        }
+
+        IReadOnlyList<Browser.BrowserViewportPreset> viewports = step.Viewports is { Count: > 0 }
+            ? step.Viewports
+            : [Browser.BrowserViewportPreset.Desktop];
+
+        IReadOnlyList<Browser.BrowserColorScheme> colorSchemes = step.ColorSchemes is { Count: > 0 }
+            ? step.ColorSchemes
+            : [Browser.BrowserColorScheme.Light];
+
+        List<string> stepFailures = [];
+        foreach (Browser.BrowserViewportPreset viewport in viewports)
+        {
+            foreach (Browser.BrowserColorScheme scheme in colorSchemes)
+            {
+                Browser.BrowserCheckResult result = await context.CheckBrowserPageAsync(
+                    new Browser.BrowserCheckRequest
+                    {
+                        Path = step.Path!,
+                        Viewport = viewport,
+                        ColorScheme = scheme,
+                        ExpectText = step.ExpectText,
+                        ExpectSelector = step.ExpectSelector,
+                        ExpectNoConsoleErrors = step.ExpectNoConsoleErrors ?? true,
+                        ExpectNoHorizontalOverflow = step.ExpectNoHorizontalOverflow ?? true,
+                        ExpectNoFailedRequests = step.ExpectNoFailedRequests ?? true,
+                        CookieHeader = cookieHeader,
+                    },
+                    cancellationToken);
+
+                if (result.BrowserUnavailable)
+                {
+                    return context.RunOptions.RequireBrowser
+                        ? ($"Step[{stepIndex}] (browser {step.Path}): {result.Summary}", null)
+                        : (null, result.Summary);
+                }
+
+                if (!result.Passed)
+                {
+                    stepFailures.Add($"Step[{stepIndex}] (browser {step.Path} {viewport}/{scheme}): {result.Summary}");
+                }
+            }
+        }
+
+        return stepFailures.Count == 0
+            ? (null, null)
+            : (string.Join(" | ", stepFailures), null);
     }
 
     private static async Task<string?> ExecuteHttpStepAsync(

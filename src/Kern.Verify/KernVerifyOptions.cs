@@ -12,6 +12,12 @@ public sealed class KernVerifyOptions
 
     public IList<string> SpecFiles { get; } = [];
 
+    /// <summary>
+    /// Optional factory overriding the default <see cref="Browser.PlaywrightBrowserVerifier"/>
+    /// (for example, to inject <see cref="Browser.FakeBrowserVerifier"/> in unit tests).
+    /// </summary>
+    public Func<IServiceProvider, Browser.IBrowserVerifier>? BrowserVerifierFactory { get; set; }
+
     public KernVerifyOptions AddVerifier(IKernVerifier verifier)
     {
         ArgumentNullException.ThrowIfNull(verifier);

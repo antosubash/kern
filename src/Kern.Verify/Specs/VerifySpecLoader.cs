@@ -9,7 +9,7 @@ public static class VerifySpecLoader
     public const string FilePattern = "*.verify.json";
 
     private static readonly FrozenSet<string> _supportedStepTypes = FrozenSet.ToFrozenSet(
-        ["http", "inertia", "cli"],
+        ["http", "inertia", "cli", "browser"],
         StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions _serializerOptions = new()
@@ -187,6 +187,13 @@ public static class VerifySpecLoader
                 if (string.IsNullOrWhiteSpace(step.Command))
                 {
                     errors.Add($"Spec '{filePath}' step[{index}] of type 'cli' requires 'command'.");
+                }
+            }
+            else if (step.Type.Equals("browser", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrWhiteSpace(step.Path) || !step.Path.StartsWith('/', StringComparison.Ordinal))
+                {
+                    errors.Add($"Spec '{filePath}' step[{index}] of type 'browser' requires 'path' starting with '/'.");
                 }
             }
         }

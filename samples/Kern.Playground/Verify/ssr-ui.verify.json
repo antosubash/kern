@@ -1,0 +1,17 @@
+{
+  "feature": "ssr",
+  "name": "ssr:ui-responsive-spec",
+  "description": "Verifies Blazor SSR /ssr renders cleanly across phone and desktop viewports in light and dark themes",
+  "steps": [
+    {
+      "type": "browser",
+      "path": "/ssr",
+      "viewports": ["Phone", "Desktop"],
+      "colorSchemes": ["Light", "Dark"],
+      "expectText": "Kern",
+      "expectNoConsoleErrors": true,
+      "expectNoHorizontalOverflow": true,
+      "expectNoFailedRequests": true
+    }
+  ]
+}

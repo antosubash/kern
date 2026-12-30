@@ -54,6 +54,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Microsoft.CodeAnalysis.CSharp` | `5.12.0` | MIT | Roslyn incremental source generator API matching .NET SDK `11.0.101` compiler `5.12.0.0` (`Kern.Generators`, `Kern.Tests`) |
 | `Microsoft.AspNetCore.SignalR.Client` | `11.0.1` | MIT | End-to-end SignalR hub client testing (`Kern.Tests` only) |
 | `Microsoft.AspNetCore.TestHost` | `11.0.1` | MIT | Zero-port in-process HTTP verification host (`Kern.Verify`) |
+| `Microsoft.Playwright` | `1.66.1` | MIT | Headless Chromium UI verification across viewports and themes (`Kern.Verify`) |
 | `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
 | `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
 | `Microsoft.Extensions.Caching.Hybrid` | `11.1.0` | MIT | L1 + L2 `HybridCache` with stampede protection, serialization, and tag invalidation (`Kern.Cache`) |

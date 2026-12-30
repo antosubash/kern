@@ -115,4 +115,6 @@ public sealed record VerifyRunOptions
     public Uri? BaseUrl { get; init; }
 
     public bool SkipBrowser { get; init; }
+
+    public bool RequireBrowser { get; init; }
 }

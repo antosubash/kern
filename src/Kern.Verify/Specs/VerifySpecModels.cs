@@ -50,6 +50,20 @@ public sealed class VerifySpecStep
     public int? ExpectExitCode { get; init; }
 
     public string? ExpectOutputContains { get; init; }
+
+    public IReadOnlyList<Browser.BrowserViewportPreset>? Viewports { get; init; }
+
+    public IReadOnlyList<Browser.BrowserColorScheme>? ColorSchemes { get; init; }
+
+    public string? ExpectText { get; init; }
+
+    public string? ExpectSelector { get; init; }
+
+    public bool? ExpectNoConsoleErrors { get; init; }
+
+    public bool? ExpectNoHorizontalOverflow { get; init; }
+
+    public bool? ExpectNoFailedRequests { get; init; }
 }
 
 public sealed record LoadedVerifySpec(string SourcePath, VerifySpecDocument Document);

@@ -12,7 +12,21 @@ namespace Kern.Cli;
 public static class KernCliApp
 {
     private static readonly FrozenSet<string> _builtInCommands = FrozenSet.ToFrozenSet(
-        ["new", "dev", "info", "verify", "-h", "--help", "-v", "--version", "help"],
+        [
+            "new",
+            "dev",
+            "info",
+            "verify",
+            "make:handler",
+            "make:job",
+            "make:workflow",
+            "make:package",
+            "-h",
+            "--help",
+            "-v",
+            "--version",
+            "help",
+        ],
         StringComparer.Ordinal);
 
     /// <summary>
@@ -62,7 +76,24 @@ public static class KernCliApp
             config.AddCommand<NewCommand>("new")
                 .WithDescription("Scaffold a new Kern .NET 11 application")
                 .WithExample("new", "my-app", "--template", "ssr")
-                .WithExample("new", "my-app", "--template", "inertia");
+                .WithExample("new", "my-app", "--template", "inertia", "--with-postgres", "--with-auth");
+
+            config.AddCommand<MakeHandlerCommand>("make:handler")
+                .WithDescription("Generate a resource handler and verification check")
+                .WithExample("make:handler", "Orders")
+                .WithExample("make:handler", "Orders", "--force");
+
+            config.AddCommand<MakeJobCommand>("make:job")
+                .WithDescription("Generate a typed IKernJob record and handler")
+                .WithExample("make:job", "SendWelcome");
+
+            config.AddCommand<MakeWorkflowCommand>("make:workflow")
+                .WithDescription("Generate a typed IKernWorkflow record and handler")
+                .WithExample("make:workflow", "OrderApproval");
+
+            config.AddCommand<MakePackageCommand>("make:package")
+                .WithDescription("Generate an IKernPackage with options and startup validator")
+                .WithExample("make:package", "Billing");
 
             config.AddCommand<DevCommand>("dev")
                 .WithDescription("Run the development server (and Vite when present)")

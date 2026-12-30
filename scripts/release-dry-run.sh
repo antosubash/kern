@@ -107,19 +107,38 @@ PY
 
 printf '    OK: verified %d .nupkg files.\n' "${#EXPECTED_PACKAGES[@]}"
 
-printf '==> [3/5] Scaffolding starter templates into temp directory...\n'
+printf '==> [3/5] Scaffolding starter templates and presets into temp directory...\n'
 declare -a SMOKE_APPS=(
-  "SmokeSsrApp:ssr"
-  "SmokeInertiaApp:inertia"
+  "SmokeSsrApp:ssr:"
+  "SmokeInertiaApp:inertia:"
+  "SmokePresetSsrApp:ssr:--with-postgres --with-auth --with-jobs --with-realtime --with-ai"
+  "SmokePresetInertiaApp:inertia:--with-postgres --with-auth --with-jobs --with-realtime --with-ai"
 )
 
 for entry in "${SMOKE_APPS[@]}"; do
-  app_name="${entry%%:*}"
-  template="${entry##*:}"
+  IFS=':' read -r app_name template preset_flags <<< "$entry"
   app_dir="$WORK_DIR/$app_name"
+  flag_args=()
+  if [[ -n "$preset_flags" ]]; then
+    read -r -a flag_args <<< "$preset_flags"
+  fi
   dotnet run --project src/Kern.Cli --no-build -c "$CONFIGURATION" -- \
-    new "$app_name" --template "$template" -o "$app_dir" > /dev/null
-  printf '    OK: scaffolded %s (%s).\n' "$app_name" "$template"
+    new "$app_name" --template "$template" "${flag_args[@]}" -o "$app_dir" > /dev/null
+  printf '    OK: scaffolded %s (%s%s).\n' "$app_name" "$template" "${preset_flags:+ $preset_flags}"
+done
+
+preset_ssr_dir="$WORK_DIR/SmokePresetSsrApp"
+for make_cmd in \
+  "make:handler:Orders" \
+  "make:job:SendWelcome" \
+  "make:workflow:OrderApproval" \
+  "make:package:Billing"; do
+  # Split on last colon since subcommand itself contains ':'.
+  kind="${make_cmd%:*}"
+  name="${make_cmd##*:}"
+  dotnet run --project src/Kern.Cli --no-build -c "$CONFIGURATION" -- \
+    "$kind" "$name" -o "$preset_ssr_dir" > /dev/null
+  printf '    OK: ran %s %s in SmokePresetSsrApp.\n' "$kind" "$name"
 done
 
 printf '==> [4/5] Writing isolated NuGet.Config pointing at local pack feed...\n'
@@ -137,8 +156,7 @@ printf '    OK: wrote %s/NuGet.Config.\n' "$WORK_DIR"
 
 printf '==> [5/5] Restoring, building, and smoke-testing scaffolded apps...\n'
 for entry in "${SMOKE_APPS[@]}"; do
-  app_name="${entry%%:*}"
-  template="${entry##*:}"
+  IFS=':' read -r app_name template preset_flags <<< "$entry"
   app_dir="$WORK_DIR/$app_name"
 
   printf '    -> %s (%s): restore\n' "$app_name" "$template"
@@ -149,7 +167,11 @@ for entry in "${SMOKE_APPS[@]}"; do
 
   printf '    -> %s (%s): list\n' "$app_name" "$template"
   list_output="$(dotnet run --project "$app_dir/$app_name.csproj" --no-build -- list)"
-  for expected in route:list serve; do
+  expected_cmds=(route:list serve)
+  if [[ -n "$preset_flags" ]]; then
+    expected_cmds+=(queue:status auth:sessions ai:agents)
+  fi
+  for expected in "${expected_cmds[@]}"; do
     if ! printf '%s\n' "$list_output" | grep -Fq "$expected"; then
       printf 'ERROR: %s list output did not contain "%s".\n' "$app_name" "$expected" >&2
       printf '%s\n' "$list_output" >&2
@@ -169,9 +191,14 @@ for entry in "${SMOKE_APPS[@]}"; do
     printf '%s\n' "$route_output" >&2
     exit 1
   fi
+  if [[ -n "$preset_flags" ]] && ! printf '%s\n' "$route_output" | grep -Fq "/api/auth/me"; then
+    printf 'ERROR: %s route:list output did not contain route "/api/auth/me".\n' "$app_name" >&2
+    printf '%s\n' "$route_output" >&2
+    exit 1
+  fi
 
   printf '    OK: %s passed restore, build, list, and route:list.\n' "$app_name"
 done
 
-printf '\nRelease dry-run passed: changelog OK, %d packages packed and verified, %d starter templates built and smoke-tested.\n' \
+printf '\nRelease dry-run passed: changelog OK, %d packages packed and verified, %d starter/preset apps built and smoke-tested.\n' \
   "${#EXPECTED_PACKAGES[@]}" "${#SMOKE_APPS[@]}"

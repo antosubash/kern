@@ -34,6 +34,36 @@ public sealed class NewCommandSettings : CommandSettings
     /// </summary>
     [CommandOption("--force")]
     public bool Force { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Data</c> and generate a starter <c>AppDbContext</c>.
+    /// </summary>
+    [CommandOption("--with-postgres")]
+    public bool WithPostgres { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Auth</c> and generate a starter authenticated <c>/api/auth/me</c> handler.
+    /// </summary>
+    [CommandOption("--with-auth")]
+    public bool WithAuth { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Jobs</c> and generate a starter <c>WelcomeJob</c>.
+    /// </summary>
+    [CommandOption("--with-jobs")]
+    public bool WithJobs { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Realtime</c> with public and authenticated channel registrations.
+    /// </summary>
+    [CommandOption("--with-realtime")]
+    public bool WithRealtime { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.AI</c> with a zero-key <c>StarterChatClient</c>.
+    /// </summary>
+    [CommandOption("--with-ai")]
+    public bool WithAI { get; init; }
 }
 
 /// <summary>
@@ -67,8 +97,14 @@ public sealed partial class NewCommand : AsyncCommand<NewCommandSettings>
     {
         string template = ResolveTemplate(settings.Template);
         string targetDirectory = ResolveTargetDirectory(settings);
+        ScaffoldFeatures features = new(
+            Postgres: settings.WithPostgres,
+            Auth: settings.WithAuth,
+            Jobs: settings.WithJobs,
+            Realtime: settings.WithRealtime,
+            AI: settings.WithAI);
 
-        ScaffoldRequest request = new(settings.Name, template, targetDirectory, settings.Force);
+        ScaffoldRequest request = new(settings.Name, template, targetDirectory, settings.Force, features);
         IReadOnlyList<string> errors = ProjectScaffolder.Validate(request);
         if (errors.Count > 0)
         {

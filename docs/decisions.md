@@ -94,6 +94,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | Package | Version | License | Purpose |
 | --- | --- | --- | --- |
 | `@inertiajs/react` | `3.12.0` | MIT | Inertia v3 React adapter |
+| `@microsoft/signalr` | `11.0.0` | MIT | SignalR client for `.Live(...)` Inertia prop invalidation |
 | `react` / `react-dom` | `19.3.1` | MIT | UI runtime for Inertia pages |
 | `@types/react` / `@types/react-dom` | `19.3.4` / `19.3.0` | MIT | React type definitions |
 | `vite` | `8.4.6` | MIT | Asset bundler and HMR dev server |

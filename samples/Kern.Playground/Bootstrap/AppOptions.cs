@@ -8,6 +8,7 @@ using Kern.Playground.Jobs;
 using Kern.Playground.Routes;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
+using Kern.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Playground.Bootstrap;
@@ -51,6 +52,17 @@ public static class AppOptions
                     jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
                 });
 
+                services.AddKernRealtime(realtime =>
+                {
+                    if (!string.IsNullOrWhiteSpace(databaseUrl))
+                    {
+                        realtime.PostgresConnectionString = databaseUrl;
+                    }
+
+                    realtime.AddPublicChannel("tasks");
+                    realtime.AddPublicChannel("workflows:{runId}");
+                });
+
                 services.AddKernInertia(static inertia =>
                 {
                     inertia.DefaultTitle = "Kern Playground";
@@ -71,6 +83,7 @@ public static class AppOptions
             ConfigureMiddleware = static app =>
             {
                 app.UseKernInertia();
+                app.MapKernRealtime();
             },
         };
 

@@ -1,5 +1,6 @@
 import { Deferred, Head, Link, router, usePage } from "@inertiajs/react";
 import { type FormEvent, useState } from "react";
+import { type KernLiveStatus, useKernLive } from "../lib/useKernLive";
 import type { TasksPageProps as GeneratedTasksPageProps } from "../types/kern.generated";
 
 interface TasksPageProps extends Omit<GeneratedTasksPageProps, "stats" | "tips" | "summary"> {
@@ -98,9 +99,35 @@ function formatUtcTimestamp(iso: string): string {
   return parsed.toISOString().slice(0, 16).replace("T", " ");
 }
 
+const LIVE_STATUS_DISPLAY: Record<
+  Exclude<KernLiveStatus, "idle">,
+  { readonly label: string; readonly dotClass: string; readonly badgeClass: string }
+> = {
+  connected: {
+    label: "Live",
+    dotClass: "bg-emerald-600 dark:bg-emerald-400",
+    badgeClass:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-200",
+  },
+  reconnecting: {
+    label: "Reconnecting…",
+    dotClass: "bg-amber-600 dark:bg-amber-400",
+    badgeClass:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200",
+  },
+  connecting: {
+    label: "Connecting…",
+    dotClass: "bg-slate-500 dark:bg-slate-400",
+    badgeClass:
+      "border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200",
+  },
+};
+
 export default function Tasks() {
   const { props } = usePage<TasksPageProps>();
   const { appName, taskCount, tasks, stats, tips, summary } = props;
+  const liveStatus = useKernLive();
+  const liveBadge = liveStatus === "idle" ? null : LIVE_STATUS_DISPLAY[liveStatus];
 
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -237,12 +264,27 @@ export default function Tasks() {
               Always · Deferred · Optional · Lazy Props
             </p>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h1
-                id="tasks-title"
-                className="text-2xl font-bold leading-tight text-slate-900 dark:text-slate-100 md:text-3xl"
-              >
-                Tasks
-              </h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1
+                  id="tasks-title"
+                  className="text-2xl font-bold leading-tight text-slate-900 dark:text-slate-100 md:text-3xl"
+                >
+                  Tasks
+                </h1>
+                {liveBadge ? (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${liveBadge.badgeClass}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-2 w-2 rounded-full ${liveBadge.dotClass}`}
+                    />
+                    {liveBadge.label}
+                  </span>
+                ) : null}
+              </div>
               <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
                 {summary ?? `${taskCount} total tasks`}
               </p>

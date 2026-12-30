@@ -4,6 +4,7 @@ using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
+using Kern.Realtime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -30,10 +31,12 @@ public static class ApiRoutes
                 CreateTaskRequest request,
                 ITaskRepository repository,
                 IKernQueue queue,
+                IKernBroadcaster broadcaster,
                 CancellationToken cancellationToken) =>
             {
                 TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
                 _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
+                await broadcaster.InvalidateAsync("tasks", cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .WithName("api.tasks.store");

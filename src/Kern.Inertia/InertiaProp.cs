@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 
 namespace Kern.Inertia;
@@ -18,9 +19,15 @@ public enum InertiaPropMerge
     DeepMerge,
 }
 
-public sealed class InertiaProp
+public sealed partial class InertiaProp
 {
+    private const int _maxLiveChannelLength = 128;
+
     private string[] _matchOnKeys = [];
+    private string[] _liveChannels = [];
+
+    [GeneratedRegex(@"\A[a-z][a-z0-9:._-]{0,127}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LiveChannelPattern();
 
     internal InertiaProp(
         InertiaPropLoad load,
@@ -53,6 +60,8 @@ public sealed class InertiaProp
     public InertiaPropMerge MergeMode { get; private set; }
 
     public IReadOnlyList<string> MatchOnKeys => _matchOnKeys;
+
+    public IReadOnlyList<string> LiveChannels => _liveChannels;
 
     public bool IsOnce { get; private set; }
 
@@ -102,6 +111,41 @@ public sealed class InertiaProp
         }
 
         _matchOnKeys = validated;
+        return this;
+    }
+
+    public InertiaProp Live(params string[] channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+
+        if (channels.Length == 0)
+        {
+            throw new ArgumentException("At least one live channel must be specified.", nameof(channels));
+        }
+
+        List<string> merged = [.. _liveChannels];
+        HashSet<string> seen = new(_liveChannels, StringComparer.Ordinal);
+
+        foreach (string channel in channels)
+        {
+            if (string.IsNullOrEmpty(channel) ||
+                channel.Length > _maxLiveChannelLength ||
+                channel.EndsWith(':', StringComparison.Ordinal) ||
+                channel.Contains("::", StringComparison.Ordinal) ||
+                !LiveChannelPattern().IsMatch(channel))
+            {
+                throw new ArgumentException(
+                    $"Invalid live channel name '{channel}'.",
+                    nameof(channels));
+            }
+
+            if (seen.Add(channel))
+            {
+                merged.Add(channel);
+            }
+        }
+
+        _liveChannels = [.. merged];
         return this;
     }
 

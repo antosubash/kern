@@ -107,6 +107,18 @@ public static class Inertia
     public static InertiaProp Once(object? value, string? key = null, TimeSpan? ttl = null) =>
         new InertiaProp(InertiaPropLoad.Eager, (_, _) => Task.FromResult(value)).Once(key, ttl);
 
+    public static InertiaProp Live(string channel, object? value) =>
+        new InertiaProp(InertiaPropLoad.Eager, (_, _) => Task.FromResult(value)).Live(channel);
+
+    public static InertiaProp Live(string channel, Func<HttpContext, CancellationToken, Task<object?>> factory) =>
+        new InertiaProp(InertiaPropLoad.Eager, factory).Live(channel);
+
+    public static InertiaProp Live(string channel, Func<object?> factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return new InertiaProp(InertiaPropLoad.Eager, (_, _) => Task.FromResult(factory())).Live(channel);
+    }
+
     public static void ValidationErrors(
         HttpContext context,
         IDictionary<string, string[]> errors,

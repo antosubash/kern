@@ -1,5 +1,6 @@
 using Kern.Jobs.Workflows;
 using Kern.Playground.Services;
+using Kern.Realtime;
 using Microsoft.Extensions.Logging;
 
 namespace Kern.Playground.Workflows;
@@ -8,19 +9,23 @@ public sealed partial class TaskApprovalWorkflowHandler : IKernWorkflowHandler<T
 {
     private readonly ITaskRepository _repository;
     private readonly ITaskAuditLog _auditLog;
+    private readonly IKernBroadcaster _broadcaster;
     private readonly ILogger<TaskApprovalWorkflowHandler> _logger;
 
     public TaskApprovalWorkflowHandler(
         ITaskRepository repository,
         ITaskAuditLog auditLog,
+        IKernBroadcaster broadcaster,
         ILogger<TaskApprovalWorkflowHandler> logger)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(auditLog);
+        ArgumentNullException.ThrowIfNull(broadcaster);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _auditLog = auditLog;
+        _broadcaster = broadcaster;
         _logger = logger;
     }
 
@@ -64,6 +69,7 @@ public sealed partial class TaskApprovalWorkflowHandler : IKernWorkflowHandler<T
                     : $"Rejected task {submission.TaskId}";
 
                 await _auditLog.RecordAsync(submission.TaskId, summary, ct);
+                await _broadcaster.InvalidateAsync("tasks", ct);
             },
             cancellationToken);
 

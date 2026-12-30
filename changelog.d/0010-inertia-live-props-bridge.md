@@ -1,0 +1,4 @@
+- Added `.Live(params string[] channels)` on `InertiaProp`, `Inertia.Live(...)` helpers, `KernInertiaOptions.RealtimeHubPath`, and `_kernLive` page metadata emission in `Kern.Inertia` (preserving live channels across deferred and partial reloads).
+- Wired `Kern.Realtime` (`AddKernRealtime`, `MapKernRealtime`), `.Live("tasks")` props, `IKernBroadcaster.InvalidateAsync("tasks")` broadcasts (from task creation and `TaskApprovalWorkflowHandler`), `@microsoft/signalr` `11.0.0`, and the `useKernLive` hook into `samples/Kern.Playground/`.
+- Added `InertiaLivePropsTests` covering validation, protocol metadata, and end-to-end Playground SignalR broadcasts from both HTTP routes and workflow workers.
+- Updated `docs/kern/realtime.md`, `docs/kern/inertia.md`, `docs/decisions.md`, and `README.md`.

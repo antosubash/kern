@@ -1,0 +1,106 @@
+# Kern — Agent Instructions
+
+**Kern** is an opinionated, batteries-included C# / .NET 11 monolith framework modeled on **Laravel Go** (`laravel/go-framework`). It wraps ASP.NET Core Minimal APIs, EF Core (PostgreSQL), Blazor SSR (minimal JS & CSS), Inertia.js, SignalR, and `Microsoft.Extensions.AI` with explicit single-file wiring, zero-boilerplate defaults, and compile-time safety.
+
+Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/decisions.md) before proposing or making changes.
+
+## Project layout
+
+- `src/Kern.Core/` — Application host (`KernApp`, `KernOptions`), explicit single-file wiring, startup validation, routing inspection, Blazor SSR support (`RazorComponentResult` + minimal CSS/JS conventions), typed input/validation, and built-in console command dispatch.
+- `src/Kern.Inertia/` — Inertia v3 protocol (`IResult`, composable `InertiaProp`, middleware) and Vite dev/manifest integration.
+- `src/Kern.Cli/` — The `kern` global `dotnet tool` (`kern new [--ssr|--inertia]`, `kern dev`, `kern info`, and passthrough to app commands like `kern route:list`).
+- `samples/Kern.Playground/` — Living reference monolith using Laravel Go's directory conventions (`Bootstrap/AppOptions.cs`, `Routes/`, `Handlers/`, `Resources/views/`, `Resources/js/pages/`). Every feature is finished only when `Kern.Playground` uses it.
+- `tests/Kern.Tests/` — Unit, protocol, CLI, and `WebApplicationFactory` integration tests, plus plain-request benchmarks against raw ASP.NET Core Minimal APIs.
+- `docs/decisions.md` — Architecture decisions, package approvals, and rejected ideas.
+- `changelog.d/` — One file per changelog entry, joined at release.
+
+## Rules that must hold
+
+See [RULES.md](RULES.md) for the full numbered rulebook. In particular:
+
+**Core, wiring and scope**
+
+- Own only the core: app, wiring, scope and routing. For everything else, look in order: .NET / ASP.NET Core standard library, a package already installed, a new package, own code.
+- Use a package's own API. Do not wrap it only to rename it.
+- Keep no global or static mutable state. Every request, job and test gets its own scope.
+- Keep all application wiring in one file (`Bootstrap/AppOptions.cs`). Collect and report every startup problem at once before the first request.
+- Refuse or warn about anything that isn't understood: settings, options, input fields and names. Never ignore it silently.
+- Add a setting only when two real uses need different values, and give it a safe default.
+
+**Data and security**
+
+- PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`) is the single database until the maintainer decides to add a second.
+- Put guarantees in the layer that can enforce them (e.g., database constraints, strict JSON deserializers, compiler types).
+- When a change handles a secret or private field, check every way out: responses, logs, traces, error pages, queues, live connections and admin screens.
+- Never log a password, session, token or key. No secrets or personal data in the repository, tests or samples.
+
+**Code**
+
+- Target `net11.0` (C# 15) with `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`, `EnableNETAnalyzers=true`, `AnalysisLevel=latest-all`, `EnforceCodeStyleInBuild=true`, `TreatWarningsAsErrors=true`, and `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`BannedSymbols.txt`).
+- Format C# with `dotnet format` (`.editorconfig`); lint/format JS & TypeScript with `@biomejs/biome` (`npm run check` with `--error-on-warnings`) and strict TypeScript 7 (`npm run types:check`).
+- Hard cap of **600 lines per non-generated source file** (`.cs`, `.razor`, `.ts`, `.tsx`, `.js`, `.jsx`, `.css`), enforced by `Directory.Build.targets` and `scripts/check-file-lines.sh`.
+- Use `async`/`await` end-to-end and propagate `CancellationToken` through every I/O boundary.
+- Never use `Task.Result`, `Task.Wait()`, `.GetAwaiter().GetResult()`, `async void`, direct `new HttpClient()`, or `DateTime.Now`/`DateTime.UtcNow` in framework code (inject `TimeProvider`).
+- Prefer explicit registration and C# Source Generators over runtime reflection scanning (`Assembly.GetTypes()`).
+- Follow C# naming conventions. Name files and tests after their subject, never after a phase, round or ticket. Comments say *why*, not *what*.
+
+**Dependencies**
+
+- Always use the latest stable versions via Central Package Management (`Directory.Packages.props`) and `samples/Kern.Playground/package.json`.
+- Add a package only if it is widely used, released in the last 12 months, and has a compatible license. Record the reason in `docs/decisions.md`.
+
+## Starting a feature
+
+A bug fix needs none of this.
+
+- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it and all checks pass.
+- Read `docs/decisions.md` and the current plan before designing changes.
+- Ask the user only what changes the goal or scope, cannot be undone, costs money, needs a new account or real data, or trades away security or privacy. Ask it all at once with your recommendation.
+- Decide internal names, file layout, tests and small wording yourself.
+
+## Tests
+
+- Write the failing test first when fixing a bug; every bug fix must include a test that fails without it.
+- Test bad input as well as good input: blank, wrong type, unknown fields, too long, too large.
+- Every subsystem has a fake for tests; all drivers pass one shared set of tests.
+- Give each test process its own database so tests can run in parallel.
+- Measure plain-request speed against raw ASP.NET Core Minimal APIs from the first week; profile before optimizing.
+- Never skip or weaken a test to make it pass.
+
+### Commands
+
+| Run | In | To |
+| --- | --- | --- |
+| `dotnet restore` | root | restore NuGet packages |
+| `dotnet build --no-restore -warnaserror` | root | compile and check types/analyzers |
+| `dotnet format --verify-no-changes` | root | verify code formatting |
+| `dotnet test --no-build` | root | run all unit and integration tests |
+| `dotnet run --project samples/Kern.Playground` | root | run the playground web server |
+| `dotnet run --project samples/Kern.Playground -- route:list` | root | list registered playground routes |
+| `npm ci` | `samples/Kern.Playground` | install frontend packages |
+| `npm run types:check` and `npm run build` | `samples/Kern.Playground` | typecheck and build Vite assets |
+
+## Pull requests, review and ship
+
+- Keep each pull request small and about one thing. Agree on a written plan before a feature that needs several.
+- Branch from `main`. Write titles as plain statements, such as "Add Inertia v3 protocol middleware".
+- Say what changed, why, and what you checked (and explain any broken rule from `RULES.md`).
+- Add a changelog entry file in `changelog.d/` for user-facing changes.
+- Review the full diff against its base using [REVIEW.md](REVIEW.md). Fix every Important finding and every other case of the same bug, then review what changed (at most three rounds).
+- Post a short review summary: rounds, what was fixed, what was left. Never describe an unfixed security hole in public; tell the maintainer privately.
+- Merge only when the review is clean, all checks pass, and the maintainer approves.
+- Never publish a release without the maintainer's explicit go-ahead.
+
+## Working alongside others
+
+- Write shared interfaces and standards before splitting parallel work.
+- Give each agent its own files; name one owner for every shared file.
+- Do not push to a branch or modify a pull request or claim that is not yours.
+
+## Choosing a model
+
+| Model | Use it for |
+| --- | --- |
+| Small | Searches, lookups, mechanical edits |
+| Medium (default) | Ordinary features, fixes, tests, documentation, reviews |
+| Strongest | Architecture, security, concurrency, stored data and migrations, and problems the medium model could not solve |

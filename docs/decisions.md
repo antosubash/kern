@@ -1,0 +1,67 @@
+# Architecture & Package Decisions
+
+Record every architectural decision, approved package (Rule 6), and rejected idea (Rule 36) here with the reason. Read this file before proposing a change.
+
+## Architectural Decisions
+
+### 1. Model Kern on Laravel Go (`laravel/go-framework`), idiomatic to .NET 11
+- **Decision:** Mirror Laravel Go's explicit single-file wiring (`Bootstrap/AppOptions.cs`), single-binary Web+CLI runner (`KernApp.RunAsync`), resource-oriented handlers (`Handlers/`), Inertia v3 composable `InertiaProp` API, Vite integration, and version-matched agent documentation (`AGENTS.md`, `docs/kern/`).
+- **Reason:** Keeps the framework readable, predictable for humans and coding agents, and free of hidden magic or runtime reflection scanning.
+
+### 2. Own only the core; reuse .NET 11 / ASP.NET Core built-ins (Rules 5 & 8)
+- **Decision:** Build directly on ASP.NET Core Minimal APIs (`WebApplication`, `IResult`, `EndpointDataSource`), `AddHealthChecks()`/`MapHealthChecks("/up")`, source-generated `AddValidation()` + `JsonUnmappedMemberHandling.Disallow`, `AddRazorComponents()`, `MapStaticAssets()`, and `RazorComponentResult<TComponent>`.
+- **Rejected ideas:**
+  - *Custom validation engine (`KernValidationErrors` / `KernResults.Fail`):* Replaced by ASP.NET Core's built-in `AddValidation()` and `ValidationProblemDetails`.
+  - *Custom `/up` health handler:* Replaced by `MapHealthChecks("/up")`.
+  - *`KernResults.Page<T>()` rename-wrapper:* Handlers return `new RazorComponentResult<TComponent>(...)` directly.
+  - *`Sometimes<T>` in initial core:* Deferred until a real PATCH handler in `samples/Kern.Playground` needs it (Rules 2 & 3).
+
+### 3. Single database: PostgreSQL (Rule 4)
+- **Decision:** PostgreSQL via EF Core 11 and `Npgsql.EntityFrameworkCore.PostgreSQL` (added in the data phase) is the sole supported database until the maintainer decides to add a second.
+- **Rejected idea:** SQLite default. Maintainer explicitly chose PostgreSQL.
+
+### 4. Dual rendering modes: Blazor SSR (minimal JS & CSS) and Inertia v3
+- **Decision:** Support both native Blazor SSR (`RazorComponentResult<TComponent>`, semantic HTML, minimal light/dark CSS, zero required JS, no Node.js required) and Inertia v3 + React 19 + Vite 8 (`Kern.Inertia`).
+- **Reason:** Apps that do not need a JS SPA stay ultra-light with zero Node toolchain; rich interactive apps get full Inertia v3 DX without a separate REST API layer.
+
+### 5. Zero global mutable state & aggregate startup validation (Rules 9 & 10)
+- **Decision:** Every subsystem (`KernApp`, `KernVite`, `KernCliApp`, `PlaygroundTaskStore`) is instance/scope-bound. Framework code uses `TimeProvider` and injected `IAnsiConsole`. Startup validation collects and reports all configuration/wiring errors at once before Kestrel binds.
+
+### 6. Strict linting, banned APIs, and hard 600-line file cap
+- **Decision:** Target `net11.0` (C# 15) with `AnalysisLevel=latest-all`, `EnforceCodeStyleInBuild=true`, `TreatWarningsAsErrors=true`, `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`BannedSymbols.txt`), strict TypeScript 7, strict Biome 2 (`--error-on-warnings`), and a hard 600-line cap enforced by `Directory.Build.targets` and `scripts/check-file-lines.sh`.
+
+## Approved Packages (Rule 6)
+
+All packages are widely used, actively released within the last 12 months, and permissively licensed.
+
+### NuGet (`Directory.Packages.props`)
+
+| Package | Version | License | Purpose |
+| --- | --- | --- | --- |
+| `Spectre.Console` | `0.58.0` | MIT | Rich terminal tables, panels, trees, and spinners (`Kern.Core`, `Kern.Cli`) |
+| `Spectre.Console.Cli` | `0.58.0` | MIT | Strictly parsed CLI commands with DI and `IAnsiConsole` injection (`Kern.Cli`) |
+| `Spectre.Console.Testing` | `0.58.0` | MIT | In-memory `TestConsole` for deterministic CLI tests (`Kern.Tests`) |
+| `Microsoft.CodeAnalysis.BannedApiAnalyzers` | `5.6.0` | MIT | Enforces `BannedSymbols.txt` (async-only, `TimeProvider`, `IHttpClientFactory`) |
+| `Microsoft.AspNetCore.Mvc.Testing` | `11.0.1` | MIT | `WebApplicationFactory` integration testing (`Kern.Tests`) |
+| `Microsoft.Extensions.TimeProvider.Testing` | `11.1.0` | MIT | `FakeTimeProvider` for deterministic time-based tests (`Kern.Tests`) |
+| `Microsoft.NET.Test.Sdk` | `18.13.0` | MIT | Test host runner (`Kern.Tests`) |
+| `xunit.v3` | `4.0.4` | Apache-2.0 | Unit and integration test framework (`Kern.Tests`) |
+| `xunit.runner.visualstudio` | `4.0.2` | Apache-2.0 | Test runner integration (`Kern.Tests`) |
+| `coverlet.collector` | `10.1.1` | MIT | Code coverage collector (`Kern.Tests`) |
+
+*Planned for later phases (not yet referenced):* `Npgsql.EntityFrameworkCore.PostgreSQL` `11.0.0` (PostgreSQL License / MIT), `Microsoft.Extensions.AI` `11.1.0` (MIT).
+
+*Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
+
+### npm (`samples/Kern.Playground/package.json`)
+
+| Package | Version | License | Purpose |
+| --- | --- | --- | --- |
+| `@inertiajs/react` | `3.12.0` | MIT | Inertia v3 React adapter |
+| `react` / `react-dom` | `19.3.1` | MIT | UI runtime for Inertia pages |
+| `@types/react` / `@types/react-dom` | `19.3.4` / `19.3.0` | MIT | React type definitions |
+| `vite` | `8.4.6` | MIT | Asset bundler and HMR dev server |
+| `@vitejs/plugin-react` | `6.4.0` | MIT | React Refresh and JSX transform |
+| `typescript` | `7.1.2` | Apache-2.0 | Strict static type checking |
+| `tailwindcss` / `@tailwindcss/vite` | `4.3.5` | MIT | Utility CSS framework and Vite plugin |
+| `@biomejs/biome` | `2.6.12` | MIT / Apache-2.0 | Strict JS/TS/CSS linter and formatter |

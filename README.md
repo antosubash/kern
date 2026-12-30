@@ -1,1 +1,70 @@
-# kern
+# Kern
+
+**Kern** is an opinionated, batteries-included C# 15 / .NET 11 (`net11.0`) monolith framework modeled on [Laravel Go](https://github.com/laravel/go-framework). It pairs ASP.NET Core Minimal APIs, Blazor SSR, Inertia v3, and `Spectre.Console` with explicit wiring, zero-boilerplate defaults, and compile-time safety.
+
+## Core Principles
+
+- **Explicit single-file wiring:** Application services, middleware, routes, and custom commands are configured in one place (`Bootstrap/AppOptions.cs`). All startup configuration errors are collected and reported together before the first request via `KernStartupException`.
+- **Single-binary Web + CLI:** `KernApp.RunAsync` starts the HTTP server by default (or with `serve` / `--*` flags) and dispatches built-in and custom `IKernCommand` commands from the same executable.
+- **Zero global mutable state:** Framework subsystems (`KernApp`, `KernVite`, `KernCliApp`, `KernTypeRegistrar`) are instance- and scope-bound. Time comes from `TimeProvider`; console output goes through `IAnsiConsole`.
+- **Own only the core:** Reuse .NET 11 and ASP.NET Core built-ins directly (`WebApplication`, `IResult`, `AddHealthChecks`/`MapHealthChecks("/up")`, source-generated `AddValidation()`, `JsonUnmappedMemberHandling.Disallow`, `AddRazorComponents()`, `MapStaticAssets()`, and `RazorComponentResult<TComponent>`).
+- **Single database target:** PostgreSQL (via EF Core and `Npgsql.EntityFrameworkCore.PostgreSQL`, planned for the data phase) is the sole supported database until decided otherwise.
+- **Dual rendering modes:** Choose native Blazor SSR (semantic HTML, minimal light/dark CSS, zero required JS, zero Node.js) or Inertia v3 with React 19, TypeScript 7, Vite 8, Tailwind 4, and Biome 2 (`Kern.Inertia`).
+- **First-class CLI:** The `kern` global tool (`Kern.Cli`) uses `Spectre.Console` and `Spectre.Console.Cli` with strict parsing and passthrough to app commands.
+- **Strict quality gates:** `AnalysisLevel=latest-all`, `EnforceCodeStyleInBuild=true`, `TreatWarningsAsErrors=true`, `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`BannedSymbols.txt`), strict TypeScript 7, Biome 2 (`--error-on-warnings`), and a hard 600-line cap per non-generated source file.
+
+## Repository Layout
+
+| Path | Description |
+| --- | --- |
+| `src/Kern.Core/` | `KernApp`, `KernOptions`, `KernRouteOptions`, `KernStartupValidator`, `KernStartupException`, `KernRouteInspector`, `IKernCommand`, and built-in commands (`serve`, `list`, `route:list`). |
+| `src/Kern.Inertia/` | Inertia v3 protocol (`Inertia`, `InertiaProp`, `InertiaProps`, `KernInertiaMiddleware`, `KernInertiaOptions`, `KernInertiaExtensions`) and Vite integration (`KernVite`, `KernViteOptions`). |
+| `src/Kern.Cli/` | The `kern` `dotnet tool` (`kern new`, `kern dev`, `kern info`, and passthrough runner) powered by `Spectre.Console.Cli`. |
+| `samples/Kern.Playground/` | Reference monolith exercising Kern conventions and frontend tooling. |
+| `tests/Kern.Tests/` | Unit, protocol, CLI, and integration tests. |
+| `docs/kern/` | Framework guides matched to the implemented APIs. |
+| `docs/decisions.md` | Architecture decisions, approved packages, and rejected ideas. |
+| `changelog.d/` | Per-change changelog fragments joined at release. |
+
+## Quickstart Commands
+
+### .NET (repository root)
+
+```bash
+dotnet restore
+dotnet build --no-restore -warnaserror
+dotnet format --verify-no-changes
+dotnet test --no-build
+```
+
+Run the playground server, inspect its routes, or run the CLI tool from source:
+
+```bash
+dotnet run --project samples/Kern.Playground
+dotnet run --project samples/Kern.Playground -- route:list
+dotnet run --project src/Kern.Cli -- info
+```
+
+### Frontend (`samples/Kern.Playground`)
+
+```bash
+npm ci
+npm run types:check
+npm run build
+```
+
+## Documentation
+
+### Framework Guides
+
+- [Getting Started](docs/kern/getting-started.md) — SDK setup, `kern new`, project structure, `Bootstrap/AppOptions.cs`, and running locally.
+- [Routing & Blazor SSR](docs/kern/routing-and-ssr.md) — `KernOptions`, `KernApp`, startup validation, health checks, strict JSON validation, route inspection, custom commands, and `RazorComponentResult<TComponent>`.
+- [Inertia v3 & Vite](docs/kern/inertia.md) — Middleware, `Inertia.Render`, composable `InertiaProp`, dotted-key shared prop merging, protocol details, and `KernVite`.
+- [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, command passthrough, strict parsing, and `Spectre.Console` design.
+
+### Contributor References
+
+- [RULES.md](RULES.md) — Numbered rulebook for scope, design, tests, reviews, and language standards.
+- [REVIEW.md](REVIEW.md) — Pull request review criteria and UI verification checklist.
+- [AGENTS.md](AGENTS.md) — Repository instructions for coding agents.
+- [docs/decisions.md](docs/decisions.md) — Architecture decisions, approved packages, and rejected ideas.

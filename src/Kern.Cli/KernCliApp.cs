@@ -1,0 +1,89 @@
+using System.Collections.Frozen;
+using System.Reflection;
+using Kern.Cli.Commands;
+using Spectre.Console;
+using Spectre.Console.Cli;
+
+namespace Kern.Cli;
+
+/// <summary>
+/// Entry point coordinator for the <c>kern</c> CLI with injectable console and clock dependencies.
+/// </summary>
+public static class KernCliApp
+{
+    private static readonly FrozenSet<string> _builtInCommands = FrozenSet.ToFrozenSet(
+        ["new", "dev", "info", "-h", "--help", "-v", "--version", "help"],
+        StringComparer.Ordinal);
+
+    /// <summary>
+    /// Runs the Kern CLI using the supplied console and time provider.
+    /// </summary>
+    public static async Task<int> RunAsync(
+        string[] args,
+        IAnsiConsole console,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(console);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        if (args.Length > 0 && !_builtInCommands.Contains(args[0]))
+        {
+            return await PassthroughRunner.RunAsync(args, console, cancellationToken);
+        }
+
+        string[] effectiveArgs = args.Length == 1 && string.Equals(args[0], "help", StringComparison.Ordinal)
+            ? ["--help"]
+            : args;
+
+        KernTypeRegistrar registrar = new();
+        registrar.RegisterInstance(typeof(IAnsiConsole), console);
+        registrar.RegisterInstance(typeof(TimeProvider), timeProvider);
+
+        CommandApp app = new(registrar);
+        app.Configure(config =>
+        {
+            config.SetApplicationName("kern");
+            config.SetApplicationVersion(GetVersion());
+            config.ConfigureConsole(console);
+            config.Settings.StrictParsing = true;
+            config.UseStrictParsing();
+
+            config.AddCommand<NewCommand>("new")
+                .WithDescription("Scaffold a new Kern .NET 11 application")
+                .WithExample("new", "my-app", "--template", "ssr")
+                .WithExample("new", "my-app", "--template", "inertia");
+
+            config.AddCommand<DevCommand>("dev")
+                .WithDescription("Run the development server (and Vite when present)")
+                .WithExample("dev")
+                .WithExample("dev", "--project", "MyApp.csproj");
+
+            config.AddCommand<InfoCommand>("info")
+                .WithDescription("Display Kern, .NET SDK, and project diagnostics");
+        });
+
+        try
+        {
+            return await app.RunAsync(effectiveArgs, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return 130;
+        }
+    }
+
+    internal static string GetVersion()
+    {
+        Assembly assembly = typeof(KernCliApp).Assembly;
+        AssemblyInformationalVersionAttribute? infoAttr =
+            assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+        if (!string.IsNullOrWhiteSpace(infoAttr?.InformationalVersion))
+        {
+            return infoAttr.InformationalVersion;
+        }
+
+        return assembly.GetName().Version?.ToString() ?? "0.1.0";
+    }
+}

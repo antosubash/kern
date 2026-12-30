@@ -1,0 +1,108 @@
+@using Kern.Playground.Models
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@AppName — Blazor SSR</title>
+    <link rel="stylesheet" href="/css/kern.css" />
+</head>
+<body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+        <div class="container header-inner">
+            <div class="brand">
+                <span class="brand-badge" aria-hidden="true">K</span>
+                <span class="brand-name">@AppName</span>
+            </div>
+            <nav class="site-nav" aria-label="Primary navigation">
+                <a href="/">Home</a>
+                <a href="/tasks">Tasks</a>
+                <a href="/ssr" aria-current="page">SSR</a>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content" class="container main-content">
+        <section class="hero" aria-labelledby="ssr-heading">
+            <p class="eyebrow">Blazor SSR · Zero JavaScript</p>
+            <h1 id="ssr-heading">Server-rendered tasks overview</h1>
+            <p class="lead">
+                This page is rendered directly through ASP.NET Core&apos;s native
+                <code>RazorComponentResult&lt;SsrHomePage&gt;</code> with semantic HTML and minimal CSS.
+                No script tags are shipped on this route.
+            </p>
+            <div class="actions">
+                <a class="btn btn-primary" href="/tasks">Manage tasks (Inertia)</a>
+                <a class="btn btn-secondary" href="/">Back to Home</a>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="tasks-heading">
+            <div class="card-header">
+                <h2 id="tasks-heading">Current tasks</h2>
+                <span class="count-pill">@Tasks.Count total</span>
+            </div>
+
+            @if (Tasks.Count == 0)
+            {
+                <p class="empty-state">No tasks are currently stored. Visit the Inertia tasks page to add one.</p>
+            }
+            else
+            {
+                <div class="table-wrapper" role="region" aria-labelledby="tasks-heading" tabindex="0">
+                    <table class="tasks-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">ID</th>
+                                <th scope="col">Title</th>
+                                <th scope="col">Notes</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Created (UTC)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (TaskItem task in Tasks)
+                            {
+                                <tr>
+                                    <td>@task.Id</td>
+                                    <td class="cell-wrap">@task.Title</td>
+                                    <td class="cell-wrap cell-muted">@(string.IsNullOrEmpty(task.Notes) ? "—" : task.Notes)</td>
+                                    <td>
+                                        @if (task.Done)
+                                        {
+                                            <span class="status-badge status-done">Done</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="status-badge status-pending">Pending</span>
+                                        }
+                                    </td>
+                                    <td class="cell-nowrap">@task.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <span>@AppName · Rendered on .NET 11</span>
+            <span><a href="/up">Health check</a></span>
+        </div>
+    </footer>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public string AppName { get; set; } = "Kern Playground";
+
+    [Parameter]
+    public IReadOnlyList<TaskItem> Tasks { get; set; } = [];
+}

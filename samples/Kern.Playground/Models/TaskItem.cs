@@ -1,0 +1,15 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Kern.Playground.Models;
+
+public sealed record TaskItem(int Id, string Title, string Notes, bool Done, DateTimeOffset CreatedAt);
+
+public sealed class CreateTaskRequest
+{
+    [Required(ErrorMessage = "Title is required.")]
+    [StringLength(120, MinimumLength = 2, ErrorMessage = "Title must be between 2 and 120 characters.")]
+    public string Title { get; set; } = string.Empty;
+
+    [StringLength(500, ErrorMessage = "Notes cannot exceed 500 characters.")]
+    public string? Notes { get; set; }
+}

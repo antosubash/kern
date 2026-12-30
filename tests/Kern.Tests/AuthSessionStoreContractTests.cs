@@ -1,6 +1,7 @@
 using Kern.Auth;
 using Kern.Auth.Stores;
 using Kern.Data.Testing;
+using Kern.Redis.Drivers;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Kern.Tests;
@@ -12,6 +13,7 @@ public sealed class AuthSessionStoreContractTests
 
     private const string _inMemoryStore = "in-memory";
     private const string _postgresStore = "postgres";
+    private const string _redisStore = "redis";
 
     private static readonly DateTimeOffset _fixedNow = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     private static readonly string[] _blankValues = ["", "   "];
@@ -25,6 +27,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task CreateAndGetActiveByKeyHash_ReturnsExactRecordAndNullForUnknown(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -53,6 +56,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task CreateAndGet_DefensivelyCopiesTicketBytes(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -77,6 +81,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task GetActiveByKeyHash_ReturnsNullWhenExpired(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -98,6 +103,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task RenewByKeyHash_ExtendsExpiryAndUpdatesLastSeenAndTicket(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -127,6 +133,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task RenewByKeyHash_ReturnsFalseForUnknownExpiredOrRevoked(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -148,6 +155,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task RevokeByKeyHash_RevokesOnceAndHidesFromGetAndList(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -172,6 +180,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task RevokeById_RevokesOnceAndReturnsFalseForUnknownOrRepeated(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -193,6 +202,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task RevokeAllForUser_RevokesOnlyTargetUserActiveSessionsAndReturnsEmptyOnRepeat(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -226,6 +236,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task ListActive_ExcludesExpiredAndRevokedFiltersByUserRespectsLimitAndOrders(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -269,6 +280,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task PruneExpired_RemovesExpiredAndRevokedWhileKeepingActive(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -300,6 +312,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task EnsureSchemaAsync_ConcurrentCallsSucceed(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -324,6 +337,7 @@ public sealed class AuthSessionStoreContractTests
     [Theory]
     [InlineData(_inMemoryStore)]
     [InlineData(_postgresStore)]
+    [InlineData(_redisStore)]
     public async Task StoreMethods_RejectBadInputs(string storeKind)
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
@@ -397,6 +411,19 @@ public sealed class AuthSessionStoreContractTests
             return new StoreHarness(postgres, timeProvider, postgres, database);
         }
 
+        if (string.Equals(storeKind, _redisStore, StringComparison.Ordinal))
+        {
+            string redisUrl = GetRedisConnectionStringOrSkip();
+            RedisAuthSessionStore redis = new(redisUrl, timeProvider, $"t{Guid.NewGuid():N}", useClientClock: true);
+
+            if (ensureSchema)
+            {
+                await redis.EnsureSchemaAsync(ct);
+            }
+
+            return new StoreHarness(redis, timeProvider, redis, null);
+        }
+
         throw new ArgumentOutOfRangeException(nameof(storeKind), storeKind, "Unknown auth session store kind.");
     }
 
@@ -407,6 +434,15 @@ public sealed class AuthSessionStoreContractTests
     {
         string? configured = Environment.GetEnvironmentVariable("KERN_TEST_POSTGRES_URL");
         return string.IsNullOrWhiteSpace(configured) ? _defaultPostgresConnectionString : configured;
+    }
+
+    private static string GetRedisConnectionStringOrSkip()
+    {
+        string? configured = Environment.GetEnvironmentVariable("KERN_TEST_REDIS_URL");
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(configured),
+            "KERN_TEST_REDIS_URL is not set; skipping Redis auth session store contract test.");
+        return configured!;
     }
 
     private sealed class StoreHarness(

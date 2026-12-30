@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageDescription>Optional Redis backplane drivers for Kern Realtime (Pub/Sub), Cache (HybridCache L2), Rate Limiting (atomic fixed-window Lua scripts), and Auth sessions (TTL-bound hashed sessions with user revocation indexes).</PackageDescription>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Kern.Auth\Kern.Auth.csproj" />
+    <ProjectReference Include="..\Kern.Cache\Kern.Cache.csproj" />
+    <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\Kern.RateLimiting\Kern.RateLimiting.csproj" />
+    <ProjectReference Include="..\Kern.Realtime\Kern.Realtime.csproj" />
+    <PackageReference Include="StackExchange.Redis" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

@@ -70,6 +70,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `OpenTelemetry.Instrumentation.Http` | `1.22.0` | Apache-2.0 | Outbound `HttpClient` tracing and metrics (`Kern.Observability`) |
 | `OpenTelemetry.Instrumentation.Runtime` | `1.22.0` | Apache-2.0 | .NET runtime GC, thread pool, and memory metrics (`Kern.Observability`) |
 | `MailKit` | `5.2.1` | MIT | Production async SMTP client and RFC 5322 MIME parsing/formatting (`Kern.Mail`) |
+| `StackExchange.Redis` | `3.6.0` | MIT | Multiplexed async/sync Redis client powering optional Pub/Sub, cache, rate-limiting, and auth session drivers (`Kern.Redis`) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -196,6 +197,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Storing user uploads on node-local disk in production:* Breaks multi-node horizontal scaling (Rule 9); `LocalFileStorage` is scoped strictly to zero-config local development.
   - *Custom S3 SigV4 HTTP client:* Reinvents signing, retry, and S3-compatible endpoint handling already battle-tested in `AWSSDK.S3` (Rules 5 & 8).
   - *Allowing arbitrary MIME types (such as `text/html` or `image/svg+xml`) by default:* Enables stored XSS when downloads are served inline; `AllowedContentTypes` ships with a safe non-executable default allowlist that apps can extend explicitly.
+
+### 25. Optional Redis Backplane Drivers (`Kern.Redis`) over `StackExchange.Redis` (Rules 5, 6, 8, 9, 10, 11, 14 & 19)
+- **Decision:** Add `src/Kern.Redis` (`KernRedisPackage`, `KernRedisOptions`, `KernRedisValidator`, `KernRedisHealthCheck`, `RedisRealtimeBackplane`, `RedisCacheStore`, `RedisRateLimitStore`, `RedisAuthSessionStore`) built directly on `StackExchange.Redis` `3.6.0` (MIT license, actively released in 2026, widely adopted, `net10.0`-compatible with `net11.0`). PostgreSQL remains the zero-extra-infrastructure default; `KernRedisPackage` replaces any enabled subset of `IRealtimeBackplane`, `IKernCacheStore`/`IDistributedCache`, `IRateLimitStore`, and `IAuthSessionStore` inside `OnAfterRegister` so package registration order does not matter. Use Redis server `TIME` inside atomic Lua scripts for production expirations and fixed windows, Cluster-safe hash tags (`{prefix:cache}`, `{prefix:rl}`, `{prefix:auth}`), native `PEXPIREAT` TTLs, SHA-256 hashed Redis keyspace identifiers for partition keys and user IDs, native synchronous `IDatabase.ScriptEvaluate` for sync `IDistributedCache` calls, and redacted errors/health checks/telemetry reusing `KernDiagnostics` (Rule 14). Validate all four Redis drivers against the exact same shared contract test suites as PostgreSQL and InMemory (Rule 19).
+- **Rejected ideas:**
+  - *Making Redis mandatory for multi-node deployments:* Violates Kern's zero-extra-infrastructure PostgreSQL default for local dev and smaller clusters.
+  - *Using `.GetAwaiter().GetResult()` inside sync `IDistributedCache` methods:* Violates async/deadlock safety (`BannedSymbols.txt`); `StackExchange.Redis` exposes native synchronous `IDatabase` methods.
+  - *Using `KEYS` or `SCAN` for cache clearing, pruning, or partition resets:* Poor performance and unsafe on large shared Redis instances; dedicated ZSET/SET indexes handle scoping and cleanup in deterministic batches.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

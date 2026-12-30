@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Kern.Data.Testing;
 using Kern.Realtime;
 using Kern.Realtime.Drivers;
+using Kern.Redis.Drivers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -20,6 +21,7 @@ public sealed class RealtimeBackplaneContractTests
     [Theory]
     [InlineData("in-memory")]
     [InlineData("postgres")]
+    [InlineData("redis")]
     public async Task PublishAndSubscribe_RoundTripsEnvelope(string driver)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -52,6 +54,7 @@ public sealed class RealtimeBackplaneContractTests
     [Theory]
     [InlineData("in-memory")]
     [InlineData("postgres")]
+    [InlineData("redis")]
     public async Task Publish_FansOutToMultipleSubscribers_AndUnsubscribeStopsDelivery(string driver)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -117,6 +120,7 @@ public sealed class RealtimeBackplaneContractTests
     [Theory]
     [InlineData("in-memory")]
     [InlineData("postgres")]
+    [InlineData("redis")]
     public async Task Publish_RejectsInvalidChannelEventAndOversizedPayload(string driver)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -334,10 +338,59 @@ public sealed class RealtimeBackplaneContractTests
         return await reader.ReadAsync(timeoutCts.Token);
     }
 
+    [Fact]
+    public async Task Redis_CrossInstanceFanout_DeliversAcrossBackplanes()
+    {
+        string redisConnectionString = GetRedisConnectionStringOrSkip();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        string keyPrefix = $"t{Guid.NewGuid():N}";
+
+        await using RedisRealtimeBackplane nodeA = new(
+            redisConnectionString,
+            keyPrefix,
+            maxPayloadBytes: 7_000,
+            NullLogger<RedisRealtimeBackplane>.Instance);
+
+        await using RedisRealtimeBackplane nodeB = new(
+            redisConnectionString,
+            keyPrefix,
+            maxPayloadBytes: 7_000,
+            NullLogger<RedisRealtimeBackplane>.Instance);
+
+        Channel<RealtimeMessage> nodeBReceived = Channel.CreateUnbounded<RealtimeMessage>();
+        await using IAsyncDisposable subscription = await nodeB.SubscribeAsync(
+            (message, _) =>
+            {
+                nodeBReceived.Writer.TryWrite(message);
+                return ValueTask.CompletedTask;
+            },
+            cancellationToken);
+
+        RealtimeMessage expected = new(
+            Channel: "org:acme:tasks:99",
+            Event: "task.created",
+            PayloadJson: "{\"origin\":\"redis-node-a\"}",
+            SentAt: _fixedNow);
+
+        await nodeA.PublishAsync(expected, cancellationToken);
+
+        RealtimeMessage actual = await ReadWithTimeoutAsync(nodeBReceived.Reader, _deliveryTimeout, cancellationToken);
+        Assert.Equal(expected, actual);
+    }
+
     private static string GetAdminConnectionString()
     {
         string? configured = Environment.GetEnvironmentVariable("KERN_TEST_POSTGRES_URL");
         return string.IsNullOrWhiteSpace(configured) ? _defaultPostgresConnectionString : configured;
+    }
+
+    private static string GetRedisConnectionStringOrSkip()
+    {
+        string? configured = Environment.GetEnvironmentVariable("KERN_TEST_REDIS_URL");
+        Assert.SkipWhen(
+            string.IsNullOrWhiteSpace(configured),
+            "KERN_TEST_REDIS_URL is not set; skipping Redis realtime backplane contract test.");
+        return configured!;
     }
 
     private sealed class BackplaneFixture : IAsyncDisposable
@@ -391,6 +444,18 @@ public sealed class RealtimeBackplaneContractTests
                     await database.DisposeAsync();
                     throw;
                 }
+            }
+
+            if (string.Equals(driver, "redis", StringComparison.Ordinal))
+            {
+                string redisConnectionString = GetRedisConnectionStringOrSkip();
+                RedisRealtimeBackplane redis = new(
+                    redisConnectionString,
+                    $"t{Guid.NewGuid():N}",
+                    effectiveOptions.MaxPayloadBytes,
+                    NullLogger<RedisRealtimeBackplane>.Instance);
+
+                return new BackplaneFixture(redis, redis, null);
             }
 
             throw new ArgumentException($"Unknown realtime backplane driver '{driver}'.", nameof(driver));

@@ -93,6 +93,7 @@ npm run build
 - [Operational Dashboard (`Kern.Admin`)](docs/kern/admin.md) — Fail-closed zero-JS Blazor SSR ops dashboard, redacted JSON snapshot, CSRF-protected safe actions, Rule 14 redaction, and asset overrides.
 - [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern info`, `kern verify`, command passthrough, strict parsing, and `Spectre.Console` design.
 - [Upgrading](docs/kern/upgrading.md) — Zero-downtime multi-node upgrade guide covering PostgreSQL backups, Data Protection key preservation, additive migrations, idempotent subsystem schemas, worker draining, rolling web deploys, and post-upgrade verification.
+- [Benchmarks](docs/kern/benchmarks.md) — Reproducible hot-path benchmark suite (`KERN_BENCH_ITERATIONS`), environment variables, methodology, and baseline latency/throughput results across `Kern.Playground`, `PostgreSQL`, `Redis`, and `S3Storage`.
 
 ### Contributor References
 

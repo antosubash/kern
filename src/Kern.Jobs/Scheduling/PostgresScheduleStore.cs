@@ -1,3 +1,4 @@
+using Kern.Data;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -96,6 +97,8 @@ public sealed class PostgresScheduleStore : IScheduleStore, IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         ArgumentNullException.ThrowIfNull(timeProvider);
+
+        KernPostgresValidator.Validate(new KernPostgresOptions { ConnectionString = connectionString });
 
         _dataSource = NpgsqlDataSource.Create(connectionString);
         _timeProvider = timeProvider;

@@ -124,7 +124,27 @@ public sealed class KernScheduler : IKernScheduler
             return false;
         }
 
-        await _store.RecordRunAsync(slot.Name, slot.ScheduledFor, result.JobId, cancellationToken);
+        try
+        {
+            await _store.RecordRunAsync(slot.Name, slot.ScheduledFor, result.JobId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Job is already enqueued; metadata recording failure must not abort sibling slots.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            if (_logger.IsEnabled(LogLevel.Warning))
+            {
+                _logger.LogWarning(
+                    "Schedule '{ScheduleName}' enqueued job but failed to record run metadata with {ExceptionType}.",
+                    slot.Name,
+                    ex.GetType().Name);
+            }
+        }
+
         return true;
     }
 

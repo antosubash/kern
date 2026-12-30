@@ -386,8 +386,78 @@ public sealed class SchedulerEngineAndCliTests
         await app.StopAsync(cancellationToken);
     }
 
+    [Fact]
+    public async Task Scheduler_RecordRunFailure_DoesNotAbortSiblingClaimedSlots()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        FakeTimeProvider timeProvider = new(_fixedNow);
+        ExecutionRecorder recorder = new();
+        InMemoryScheduleStore innerStore = new(timeProvider);
+
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(timeProvider);
+        services.AddSingleton(recorder);
+        services.AddKernJobs(static jobs =>
+        {
+            jobs.RegisterJob<ScheduledReportJob, ScheduledReportHandler>(name: "reports.generate");
+            jobs.Schedule<ScheduledReportJob>(
+                name: "reports.first",
+                cronExpression: "*/5 * * * *",
+                factory: static _ => new ScheduledReportJob("first"),
+                timeZone: "UTC");
+            jobs.Schedule<ScheduledReportJob>(
+                name: "reports.second",
+                cronExpression: "*/5 * * * *",
+                factory: static _ => new ScheduledReportJob("second"),
+                timeZone: "UTC");
+        });
+        services.AddSingleton<IScheduleStore>(new FailingRecordRunStore(innerStore));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IKernScheduler scheduler = provider.GetRequiredService<IKernScheduler>();
+        await scheduler.SyncAsync(cancellationToken);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(5));
+        int enqueued = await scheduler.TickOnceAsync(cancellationToken);
+        Assert.Equal(2, enqueued);
+
+        int processed = await provider.GetRequiredService<KernQueueWorker>()
+            .ProcessOnceAsync("default", cancellationToken);
+        Assert.Equal(2, processed);
+        Assert.Equal(2, recorder.Count);
+    }
+
     private static string GetAdminConnectionString() =>
         Environment.GetEnvironmentVariable("KERN_TEST_POSTGRES_URL") ?? _defaultPostgresConnectionString;
+
+    private sealed class FailingRecordRunStore(IScheduleStore inner) : IScheduleStore
+    {
+        public Task EnsureSchemaAsync(CancellationToken cancellationToken = default) =>
+            inner.EnsureSchemaAsync(cancellationToken);
+
+        public Task SyncSchedulesAsync(
+            IReadOnlyList<ScheduleDefinition> schedules,
+            Func<string, DateTimeOffset, DateTimeOffset?> computeNextRun,
+            CancellationToken cancellationToken = default) =>
+            inner.SyncSchedulesAsync(schedules, computeNextRun, cancellationToken);
+
+        public Task<IReadOnlyList<ClaimedScheduleSlot>> ClaimDueAsync(
+            IReadOnlyList<string> scheduleNames,
+            int maxBatchSize,
+            Func<string, DateTimeOffset, DateTimeOffset?> computeNextRun,
+            CancellationToken cancellationToken = default) =>
+            inner.ClaimDueAsync(scheduleNames, maxBatchSize, computeNextRun, cancellationToken);
+
+        public Task RecordRunAsync(string name, DateTimeOffset runAt, long? jobId, CancellationToken cancellationToken = default) =>
+            Task.FromException(new InvalidOperationException("Simulated transient metadata store failure."));
+
+        public Task<ScheduleState?> GetAsync(string name, CancellationToken cancellationToken = default) =>
+            inner.GetAsync(name, cancellationToken);
+
+        public Task<IReadOnlyList<ScheduleState>> ListAsync(CancellationToken cancellationToken = default) =>
+            inner.ListAsync(cancellationToken);
+    }
 
     private sealed record ScheduledReportJob(string Tag) : IKernJob;
 

@@ -1,0 +1,2 @@
+- Add unified `kern verify` CLI command in `Kern.Cli` combining build, format, frontend checks, and app `verify` passthrough into a single terminal or `--json` report.
+- Add `docs/kern/verification.md` documenting `Kern.Verify`, Endpoint Auth & Role Matrix, declarative specs, Playwright browser verification, and `kern verify`.

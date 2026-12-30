@@ -1,11 +1,16 @@
+using System.Globalization;
+using System.Security.Claims;
 using Kern.AI;
+using Kern.Auth;
 using Kern.Jobs;
 using Kern.Jobs.Workflows;
+using Kern.Playground.Handlers.Auth;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
 using Kern.Realtime;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -19,6 +24,7 @@ public static class ApiRoutes
         ArgumentNullException.ThrowIfNull(routes);
 
         routes.MapGet("/ping", static () => "pong").WithName("api.ping");
+        MapAuthRoutes(routes);
 
         routes.MapGet(
             "/tasks",
@@ -219,5 +225,149 @@ public static class ApiRoutes
             runId = result.RunId,
             reason = result.FailureReason,
         });
+    }
+
+    private static void MapAuthRoutes(IEndpointRouteBuilder routes)
+    {
+        routes.MapPost(
+            "/auth/login",
+            static async (
+                HttpContext httpContext,
+                LoginRequest request,
+                IPlaygroundUserStore userStore,
+                IKernSessionManager sessionManager,
+                CancellationToken cancellationToken) =>
+            {
+                PlaygroundUserRecord? user = await userStore.ValidateCredentialsAsync(
+                    request.Email,
+                    request.Password,
+                    cancellationToken);
+
+                if (user is null)
+                {
+                    return Results.Json(
+                        new { error = "Invalid email or password." },
+                        statusCode: StatusCodes.Status401Unauthorized);
+                }
+
+                ClaimsPrincipal principal = AuthHandler.CreatePrincipal(user);
+                Guid sessionId = await sessionManager.SignInAsync(
+                    httpContext,
+                    principal,
+                    cancellationToken: cancellationToken);
+
+                return Results.Ok(new
+                {
+                    user = new AuthUserSummary(user.Id, user.Email, user.Name),
+                    sessionId = sessionId.ToString("D", CultureInfo.InvariantCulture),
+                });
+            })
+            .WithName("api.auth.login");
+
+        routes.MapPost(
+            "/auth/logout",
+            static async (
+                HttpContext httpContext,
+                IKernSessionManager sessionManager,
+                CancellationToken cancellationToken) =>
+            {
+                await sessionManager.SignOutAsync(httpContext, cancellationToken);
+                return Results.Ok(new { signedOut = true });
+            })
+            .WithName("api.auth.logout");
+
+        routes.MapGet(
+            "/auth/me",
+            static (HttpContext httpContext) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                string sessionId = httpContext.User.FindFirstValue(KernAuthDefaults.SessionIdClaimType) ?? string.Empty;
+                return Results.Ok(new { user = currentUser, sessionId });
+            })
+            .RequireAuthorization()
+            .WithName("api.auth.me");
+
+        routes.MapGet(
+            "/auth/sessions",
+            static async (
+                HttpContext httpContext,
+                IKernSessionManager sessionManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                string currentSessionId = httpContext.User.FindFirstValue(KernAuthDefaults.SessionIdClaimType) ?? string.Empty;
+                IReadOnlyList<AuthSessionSummary> activeSessions = await sessionManager.ListActiveSessionsAsync(
+                    currentUser.Id,
+                    limit: 50,
+                    cancellationToken);
+
+                return Results.Ok(new { sessions = AuthHandler.MapSessions(activeSessions, currentSessionId) });
+            })
+            .RequireAuthorization()
+            .WithName("api.auth.sessions.index");
+
+        routes.MapDelete(
+            "/auth/sessions/{sessionId:guid}",
+            static async (
+                Guid sessionId,
+                HttpContext httpContext,
+                IKernSessionManager sessionManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                IReadOnlyList<AuthSessionSummary> ownedSessions = await sessionManager.ListActiveSessionsAsync(
+                    currentUser.Id,
+                    limit: 100,
+                    cancellationToken);
+
+                if (!ownedSessions.Any(session => session.SessionId == sessionId))
+                {
+                    return Results.NotFound();
+                }
+
+                _ = await sessionManager.RevokeSessionAsync(sessionId, cancellationToken);
+                return Results.Ok(new
+                {
+                    revoked = true,
+                    sessionId = sessionId.ToString("D", CultureInfo.InvariantCulture),
+                });
+            })
+            .RequireAuthorization()
+            .WithName("api.auth.sessions.destroy");
+
+        routes.MapPost(
+            "/auth/sessions/revoke-all",
+            static async (
+                HttpContext httpContext,
+                IKernSessionManager sessionManager,
+                CancellationToken cancellationToken) =>
+            {
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                if (currentUser is null)
+                {
+                    return Results.Unauthorized();
+                }
+
+                int revokedCount = await sessionManager.RevokeAllForUserAsync(currentUser.Id, cancellationToken);
+                await httpContext.SignOutAsync(KernAuthDefaults.AuthenticationScheme);
+                return Results.Ok(new { revokedCount });
+            })
+            .RequireAuthorization()
+            .WithName("api.auth.sessions.revokeAll");
     }
 }

@@ -1,11 +1,14 @@
+using System.Security.Claims;
 using Kern.AI;
 using Kern.AI.Tools;
+using Kern.Auth;
 using Kern.Core;
 using Kern.Data;
 using Kern.Inertia;
 using Kern.Jobs;
 using Kern.Playground.Commands;
 using Kern.Playground.Data;
+using Kern.Playground.Handlers.Auth;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Packages;
@@ -45,6 +48,7 @@ public static class AppOptions
                 }
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
+                services.AddSingleton<IPlaygroundUserStore, PlaygroundUserStore>();
 
                 services.AddKernAI(ai =>
                 {
@@ -77,6 +81,17 @@ public static class AppOptions
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
         }));
 
+        // Register auth before realtime and Inertia so HttpContext.User is populated before hub auth and shared props run.
+        options.Packages.Add(new KernAuthPackage(auth =>
+        {
+            if (usePostgres)
+            {
+                auth.PostgresConnectionString = databaseUrl;
+            }
+
+            auth.ApplicationName = "Kern.Playground";
+        }));
+
         options.Packages.Add(new KernRealtimePackage(realtime =>
         {
             if (usePostgres)
@@ -86,6 +101,14 @@ public static class AppOptions
 
             realtime.AddPublicChannel("tasks");
             realtime.AddPublicChannel("workflows:{runId}");
+            realtime.AddChannel(
+                "users:{userId}",
+                static (ctx, _) => ValueTask.FromResult(
+                    ctx.User.Identity?.IsAuthenticated == true &&
+                    string.Equals(
+                        ctx.User.FindFirstValue(ClaimTypes.NameIdentifier),
+                        ctx.Parameters["userId"],
+                        StringComparison.Ordinal)));
         }));
 
         options.Packages.Add(new KernInertiaPackage(static inertia =>
@@ -97,10 +120,13 @@ public static class AppOptions
             {
                 ITaskRepository repository = httpContext.RequestServices.GetRequiredService<ITaskRepository>();
                 int taskCount = await repository.CountAsync(cancellationToken);
+                AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
                 return new InertiaProps
                 {
                     ["appName"] = "Kern Playground",
                     ["taskCount"] = taskCount,
+                    ["auth.user"] = currentUser,
+                    ["auth.can"] = new AuthCapabilities(ManageAccount: currentUser is not null),
                 };
             };
         }));

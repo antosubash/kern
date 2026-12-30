@@ -1,0 +1,2 @@
+- Add `Kern.Playground` authentication and session management Inertia React pages (`Login.tsx`, `Account.tsx`) with accessible light/dark styling, open-redirect-safe `returnUrl` handling, active session revocation controls, live private `users:{userId}` SignalR status badge, and a compact `Sign in` / `Account` navigation link in `Home.tsx`.
+- Add `src/Kern.Auth/` and `docs/kern/auth.md` entries to `README.md`, and document the `Kern.Playground` auth reference routes in `docs/kern/auth.md`.

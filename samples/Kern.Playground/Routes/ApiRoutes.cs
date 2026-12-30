@@ -1,3 +1,5 @@
+using Kern.Jobs;
+using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Microsoft.AspNetCore.Builder;
@@ -22,9 +24,14 @@ public static class ApiRoutes
 
         routes.MapPost(
             "/tasks",
-            static async (CreateTaskRequest request, ITaskRepository repository, CancellationToken cancellationToken) =>
+            static async (
+                CreateTaskRequest request,
+                ITaskRepository repository,
+                IKernQueue queue,
+                CancellationToken cancellationToken) =>
             {
                 TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
+                _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .WithName("api.tasks.store");

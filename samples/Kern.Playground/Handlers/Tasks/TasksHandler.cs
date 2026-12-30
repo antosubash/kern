@@ -1,4 +1,6 @@
 using Kern.Inertia;
+using Kern.Jobs;
+using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Microsoft.AspNetCore.Http;
@@ -45,12 +47,15 @@ public static class TasksHandler
     public static async Task<IResult> Store(
         CreateTaskRequest request,
         ITaskRepository repository,
+        IKernQueue queue,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(queue);
 
-        _ = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
+        TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
+        _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
         return Results.Redirect("/tasks");
     }
 

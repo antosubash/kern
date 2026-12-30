@@ -1,0 +1,6 @@
+# Multi-Node Durable Queues, Workers & Periodic Ticks
+
+- Added `src/Kern.Jobs/` (zero new external NuGet packages) built directly on `Kern.Core`, `Kern.Data`, `Npgsql`, `System.Threading.Channels`, `PeriodicTimer`, and `TimeProvider`.
+- Implemented `IQueueDriver` with `PostgresQueueDriver` (`FOR UPDATE SKIP LOCKED` batch claims, `lease_token` fencing on renew/ack/release/fail, authoritative PostgreSQL `now()` clock, `unnest` bulk dispatch, partial claim/reap/dedup indexes, HOT/autovacuum tuning, and advisory-locked idempotent schema initialization) and `InMemoryQueueDriver` for tests and zero-config local dev.
+- Implemented `KernQueueWorker` (single claimer loop + lease reaper feeding a bounded `Channel<ReservedJob>`, jittered idle backoff, transient DB disconnect recovery, scoped handler execution, heartbeat renewal that cancels fenced workers), node-local `KernTick` hosted service, and `queue:work`, `queue:status`, `queue:failed`, and `queue:retry` commands.
+- Wired `AuditTaskCreatedJob` into `samples/Kern.Playground` and added shared contract, validation, and Rule 24 multi-node resilience tests (1,000-job backlog across 4 concurrent workers, killed worker + stale-lease fencing, and DB disconnect/restart recovery).

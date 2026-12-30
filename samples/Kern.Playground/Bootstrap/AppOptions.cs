@@ -1,8 +1,10 @@
 using Kern.Core;
 using Kern.Data;
 using Kern.Inertia;
+using Kern.Jobs;
 using Kern.Playground.Commands;
 using Kern.Playground.Data;
+using Kern.Playground.Jobs;
 using Kern.Playground.Routes;
 using Kern.Playground.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +37,18 @@ public static class AppOptions
                     services.AddSingleton<ITaskRepository, InMemoryTaskRepository>();
                 }
 
+                services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
+
+                services.AddKernJobs(jobs =>
+                {
+                    if (!string.IsNullOrWhiteSpace(databaseUrl))
+                    {
+                        jobs.PostgresConnectionString = databaseUrl;
+                    }
+
+                    jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
+                });
+
                 services.AddKernInertia(static inertia =>
                 {
                     inertia.DefaultTitle = "Kern Playground";
@@ -59,6 +73,7 @@ public static class AppOptions
         };
 
         options.Commands.Add(new GenerateTypesCommand());
+        options.AddKernJobCommands();
         if (usePostgres)
         {
             options.AddKernDatabaseCommands<PlaygroundDbContext>();

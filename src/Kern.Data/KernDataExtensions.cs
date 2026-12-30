@@ -1,0 +1,64 @@
+using Kern.Core;
+using Kern.Data.Commands;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Kern.Data;
+
+public static class KernDataExtensions
+{
+    public static IServiceCollection AddKernPostgres<TContext>(
+        this IServiceCollection services,
+        Action<KernPostgresOptions> configure)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+
+        KernPostgresOptions options = new();
+        configure(options);
+        KernPostgresValidator.Validate(options);
+
+        services.AddDbContext<TContext>(dbOptions =>
+        {
+            dbOptions.UseNpgsql(options.ConnectionString, npgsql =>
+            {
+                if (options.MaxRetryCount > 0)
+                {
+                    npgsql.EnableRetryOnFailure(options.MaxRetryCount);
+                }
+
+                if (options.CommandTimeoutSeconds.HasValue)
+                {
+                    npgsql.CommandTimeout(options.CommandTimeoutSeconds.Value);
+                }
+            });
+
+            if (options.EnableDetailedErrors)
+            {
+                dbOptions.EnableDetailedErrors();
+            }
+
+            if (options.EnableSensitiveDataLogging)
+            {
+                dbOptions.EnableSensitiveDataLogging();
+            }
+        });
+
+        services.AddHealthChecks()
+            .AddCheck<KernPostgresHealthCheck<TContext>>("postgres");
+
+        return services;
+    }
+
+    public static KernOptions AddKernDatabaseCommands<TContext>(this KernOptions options)
+        where TContext : DbContext
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.Commands.Add(new DbMigrateCommand<TContext>());
+        options.Commands.Add(new DbStatusCommand<TContext>());
+
+        return options;
+    }
+}

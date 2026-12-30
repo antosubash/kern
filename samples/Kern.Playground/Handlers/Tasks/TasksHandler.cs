@@ -2,41 +2,63 @@ using Kern.Inertia;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Playground.Handlers.Tasks;
 
 public static class TasksHandler
 {
-    public static IResult Index(HttpContext httpContext, PlaygroundTaskStore store)
+    public static async Task<IResult> Index(
+        HttpContext httpContext,
+        ITaskRepository repository,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
-        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(repository);
+
+        IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
 
         return Kern.Inertia.Inertia.Render(
             "Tasks",
             new InertiaProps
             {
-                ["tasks"] = Kern.Inertia.Inertia.Always(store.GetAll()),
-                ["stats"] = Kern.Inertia.Inertia.Defer(() => ComputeStats(store)),
+                ["tasks"] = Kern.Inertia.Inertia.Always(tasks),
+                ["stats"] = Kern.Inertia.Inertia.Defer(
+                    static async (ctx, ct) =>
+                    {
+                        ITaskRepository scopedRepository = ctx.RequestServices.GetRequiredService<ITaskRepository>();
+                        return await ComputeStatsAsync(scopedRepository, ct);
+                    }),
                 ["tips"] = Kern.Inertia.Inertia.Optional(GetTips),
-                ["summary"] = Kern.Inertia.Inertia.Lazy(() => $"{store.Count} total tasks"),
+                ["summary"] = Kern.Inertia.Inertia.Lazy(
+                    static async (ctx, ct) =>
+                    {
+                        ITaskRepository scopedRepository = ctx.RequestServices.GetRequiredService<ITaskRepository>();
+                        int count = await scopedRepository.CountAsync(ct);
+                        return (object?)$"{count} total tasks";
+                    }),
             });
     }
 
     // Input validation runs via ASP.NET Core AddValidation() + JsonUnmappedMemberHandling.Disallow
     // configured by KernApp.Build, returning HTTP 400 ValidationProblemDetails on invalid payloads.
-    public static IResult Store(CreateTaskRequest request, PlaygroundTaskStore store)
+    public static async Task<IResult> Store(
+        CreateTaskRequest request,
+        ITaskRepository repository,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(repository);
 
-        _ = store.Add(request.Title, request.Notes);
+        _ = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
         return Results.Redirect("/tasks");
     }
 
-    private static TaskStats ComputeStats(PlaygroundTaskStore store)
+    private static async Task<object?> ComputeStatsAsync(
+        ITaskRepository repository,
+        CancellationToken cancellationToken)
     {
-        IReadOnlyList<TaskItem> items = store.GetAll();
+        IReadOnlyList<TaskItem> items = await repository.GetAllAsync(cancellationToken);
         int completed = 0;
         foreach (TaskItem item in items)
         {
@@ -56,6 +78,4 @@ public static class TasksHandler
         "Optional props are omitted until explicitly requested via partial reload.",
         "Unknown JSON fields are rejected because JsonUnmappedMemberHandling.Disallow is enabled.",
     ];
-
-    private sealed record TaskStats(int Total, int Completed, int Pending);
 }

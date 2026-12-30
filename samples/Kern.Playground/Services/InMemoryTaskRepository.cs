@@ -1,16 +1,15 @@
-using System.Diagnostics.CodeAnalysis;
 using Kern.Playground.Models;
 
 namespace Kern.Playground.Services;
 
-public sealed class PlaygroundTaskStore
+public sealed class InMemoryTaskRepository : ITaskRepository
 {
     private readonly Lock _lock = new();
     private readonly TimeProvider _timeProvider;
     private readonly List<TaskItem> _tasks;
     private int _nextId;
 
-    public PlaygroundTaskStore(TimeProvider timeProvider)
+    public InMemoryTaskRepository(TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
         _timeProvider = timeProvider;
@@ -40,28 +39,39 @@ public sealed class PlaygroundTaskStore
         _nextId = _tasks.Count + 1;
     }
 
-    public int Count
+    public Task<IReadOnlyList<TaskItem>> GetAllAsync(CancellationToken cancellationToken)
     {
-        get
+        if (cancellationToken.IsCancellationRequested)
         {
-            lock (_lock)
-            {
-                return _tasks.Count;
-            }
+            return Task.FromCanceled<IReadOnlyList<TaskItem>>(cancellationToken);
         }
-    }
 
-    [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Returns a fresh snapshot copy under lock on every call.")]
-    public IReadOnlyList<TaskItem> GetAll()
-    {
         lock (_lock)
         {
-            return [.. _tasks];
+            return Task.FromResult<IReadOnlyList<TaskItem>>([.. _tasks]);
         }
     }
 
-    public TaskItem Add(string title, string? notes)
+    public Task<int> CountAsync(CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<int>(cancellationToken);
+        }
+
+        lock (_lock)
+        {
+            return Task.FromResult(_tasks.Count);
+        }
+    }
+
+    public Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TaskItem>(cancellationToken);
+        }
+
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
 
         string normalizedTitle = title.Trim();
@@ -76,24 +86,28 @@ public sealed class PlaygroundTaskStore
                 Done: false,
                 _timeProvider.GetUtcNow());
             _tasks.Add(item);
-            return item;
+            return Task.FromResult(item);
         }
     }
 
-    public TaskItem? Toggle(int id)
+    public Task<bool> ToggleAsync(int id, CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<bool>(cancellationToken);
+        }
+
         lock (_lock)
         {
             int index = _tasks.FindIndex(task => task.Id == id);
             if (index < 0)
             {
-                return null;
+                return Task.FromResult(false);
             }
 
             TaskItem current = _tasks[index];
-            TaskItem updated = current with { Done = !current.Done };
-            _tasks[index] = updated;
-            return updated;
+            _tasks[index] = current with { Done = !current.Done };
+            return Task.FromResult(true);
         }
     }
 }

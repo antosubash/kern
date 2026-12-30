@@ -2,7 +2,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Data\Kern.Data.csproj" />
     <ProjectReference Include="..\..\src\Kern.Inertia\Kern.Inertia.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Generators\Kern.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>

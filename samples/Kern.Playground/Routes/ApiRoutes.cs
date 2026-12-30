@@ -16,14 +16,15 @@ public static class ApiRoutes
 
         routes.MapGet(
             "/tasks",
-            static (PlaygroundTaskStore store) => TypedResults.Ok(store.GetAll()))
+            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
+                TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))
             .WithName("api.tasks.index");
 
         routes.MapPost(
             "/tasks",
-            static (CreateTaskRequest request, PlaygroundTaskStore store) =>
+            static async (CreateTaskRequest request, ITaskRepository repository, CancellationToken cancellationToken) =>
             {
-                TaskItem task = store.Add(request.Title, request.Notes);
+                TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .WithName("api.tasks.store");

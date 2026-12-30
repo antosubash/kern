@@ -48,10 +48,19 @@ All packages are widely used, actively released within the last 12 months, and p
 | `xunit.v3` | `4.0.4` | Apache-2.0 | Unit and integration test framework (`Kern.Tests`) |
 | `xunit.runner.visualstudio` | `4.0.2` | Apache-2.0 | Test runner integration (`Kern.Tests`) |
 | `coverlet.collector` | `10.1.1` | MIT | Code coverage collector (`Kern.Tests`) |
+| `Microsoft.EntityFrameworkCore` | `11.0.1` | MIT | ORM and migrations foundation (`Kern.Data`) |
+| `Microsoft.EntityFrameworkCore.Design` | `11.0.1` | MIT | EF Core migration scaffolding tooling (`Kern.Playground`) |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.0.0` | PostgreSQL / MIT | PostgreSQL provider for EF Core 11 (`Kern.Data`) |
+| `Microsoft.CodeAnalysis.CSharp` | `5.12.0` | MIT | Roslyn incremental source generator API matching .NET SDK `11.0.101` compiler `5.12.0.0` (`Kern.Generators`, `Kern.Tests`) |
 
-*Planned for later phases (not yet referenced):* `Npgsql.EntityFrameworkCore.PostgreSQL` `11.0.0` (PostgreSQL License / MIT), `Microsoft.Extensions.AI` `11.1.0` (MIT).
+*Planned for later phases (not yet referenced):* `Microsoft.Extensions.AI` `11.1.0` (MIT).
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
+
+### 7. Phase 2: Native EF Core 11 + Npgsql & Roslyn `IIncrementalGenerator`
+- **Decision (`Kern.Data`):** Wrap only startup validation (`KernPostgresValidator`), safe `/up` connectivity health checks (never leaking connection strings or passwords — Rule 14), `db:migrate`/`db:status` console commands, and isolated per-test-process databases (`KernPostgresTestDatabase` — Rule 21). Use EF Core 11 `DbContext` and migrations directly with no custom ORM or rename-wrapper (Rules 5 & 8).
+- **Decision (`Kern.Generators`):** Emit compile-time TypeScript `.d.ts` definitions from `[KernProps]` types via `IIncrementalGenerator` (`KernGeneratedTypeScriptProps.Content` and `.Interfaces`), refusing unsupported types with diagnostic `KERN001` instead of silently emitting `any` (Rule 11).
+- **Decision (Testing):** Keep a shared `TaskRepositoryContractTests` suite passing against both `InMemoryTaskRepository` and `PostgresTaskRepository` (Rule 19).
 
 ### npm (`samples/Kern.Playground/package.json`)
 

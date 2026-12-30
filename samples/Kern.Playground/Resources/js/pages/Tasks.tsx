@@ -1,27 +1,11 @@
 import { Deferred, Head, Link, router, usePage } from "@inertiajs/react";
 import { type FormEvent, useState } from "react";
+import type { TasksPageProps as GeneratedTasksPageProps } from "../types/kern.generated";
 
-interface TaskItem {
-  id: number;
-  title: string;
-  notes: string;
-  done: boolean;
-  createdAt: string;
-}
-
-interface TaskStats {
-  total: number;
-  completed: number;
-  pending: number;
-}
-
-interface TasksPageProps {
-  appName: string;
-  taskCount: number;
-  tasks: TaskItem[];
-  stats?: TaskStats;
-  tips?: string[];
-  summary?: string;
+interface TasksPageProps extends Omit<GeneratedTasksPageProps, "stats" | "tips" | "summary"> {
+  readonly stats?: GeneratedTasksPageProps["stats"];
+  readonly tips?: GeneratedTasksPageProps["tips"];
+  readonly summary?: GeneratedTasksPageProps["summary"];
   [key: string]: unknown;
 }
 

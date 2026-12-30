@@ -55,6 +55,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Microsoft.AspNetCore.SignalR.Client` | `11.0.1` | MIT | End-to-end SignalR hub client testing (`Kern.Tests` only) |
 | `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
 | `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
+| `Microsoft.Extensions.Caching.Hybrid` | `11.1.0` | MIT | L1 + L2 `HybridCache` with stampede protection, serialization, and tag invalidation (`Kern.Cache`) |
 | `ModelContextProtocol.Core` | `2.5.0` | MIT | Official MCP C# SDK client transports and `McpClientTool` discovery (`Kern.AI`) |
 | `Npgsql.OpenTelemetry` | `11.0.0` | PostgreSQL | PostgreSQL command tracing for Npgsql (`Kern.Observability`) |
 | `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `1.22.0` | Apache-2.0 | Standard OTLP trace, metric, and log exporter (`Kern.Observability`) |
@@ -122,6 +123,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom trace, metric, or log exporters:* Duplicates standard OpenTelemetry Protocol (OTLP) and .NET SDK primitives (Rules 5 & 8).
   - *Pulling OpenTelemetry SDK packages into `Kern.Core`:* Forces heavyweight exporter dependencies onto minimal apps and unit tests that only attach `ActivityListener`/`MeterListener` or run without an OTLP collector.
   - *Logging raw payloads, prompts, secrets, or exception messages in spans/metrics:* Violates Rule 14 privacy and secret-hygiene guarantees across every telemetry sink.
+
+### 16. Phase 7 (PR #17): Multi-node HybridCache over PostgreSQL L2 IDistributedCache (Rules 4, 5, 6, 8 & 14)
+- **Decision:** Build `src/Kern.Cache` directly on .NET 11's `Microsoft.Extensions.Caching.Hybrid` `11.1.0` (`HybridCache`, MIT license) layered over a pluggable `IKernCacheStore : IDistributedCache` L2 backing store. Default production storage to `PostgresCacheStore` (`kern_cache_entries` table, lock-free `to_regclass` DDL fast-path with advisory lock `739182649`, authoritative database `now()` clock, sliding expiration clamped by `AbsoluteExpiration`, and `KeyPrefix` scoping for counts, pruning, and clears) with `InMemoryCacheStore` for tests and zero-config local development. Register the same singleton instance for both `IKernCacheStore` and `IDistributedCache`, expose `ConfigureHybridCache` as an escape hatch, aggregate startup validation problems in `KernCacheValidator` without echoing raw connection strings or passwords, ship `cache:stats`, `cache:prune`, and `cache:clear --force` CLI commands via `KernCachePackage`, and emit `KernDiagnostics.CacheSource` / `KernDiagnostics.CacheMeter` telemetry tagged only with `kern.cache.operation` and `kern.cache.outcome` (Rule 14).
+- **Rejected packages & ideas:**
+  - *Mandatory Redis cache server:* Adds an extra infrastructure dependency for local dev and small multi-node clusters; Redis or other external `IDistributedCache` drivers can plug in later without changing application code using `HybridCache`.
+  - *Custom serializer, L1 cache, or stampede protection:* Reinvents `Microsoft.Extensions.Caching.Hybrid` (`HybridCache`), violating Rules 5 and 8.
+  - *Emitting cache keys or values in traces, metrics, or validation errors:* Cache keys frequently contain tenant IDs, emails, or resource identifiers and values may contain sensitive data, violating Rule 14.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

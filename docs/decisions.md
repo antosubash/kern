@@ -139,6 +139,14 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Mandatory Redis rate-limit server:* Adds an extra infrastructure dependency for local dev and small multi-node clusters; Redis or another external store can implement `IRateLimitStore` later without changing application code.
   - *Emitting partition keys or client IPs in telemetry, logs, or `429` responses:* Partition keys often contain user IDs, emails, tenant identifiers, or IP addresses, violating Rule 14 privacy and secret-hygiene guarantees.
 
+### 18. Phase 8: Uniform `KernAIPackage`, shared NuGet packaging metadata, and changelog assembly (Rules 34, 37 & 39)
+- **Decision:** Wrap `Kern.AI` in `KernAIPackage : IKernPackage` (`OnAfterRegister` validation, `AddKernAI` service registration, and `ai:agents` / `ai:tools` / `ai:sessions` commands) so all 9 runtime subsystems (`Kern.Data`, `Kern.Observability`, `Kern.Cache`, `Kern.Jobs`, `Kern.Auth`, `Kern.RateLimiting`, `Kern.Realtime`, `Kern.AI`, `Kern.Inertia`) share one uniform `options.Packages.Add(...)` wiring model, and migrate `samples/Kern.Playground/Bootstrap/AppOptions.cs` to use it. Centralize NuGet packaging metadata and the MIT license across projects in `Directory.Build.props`, pack `Kern.Generators` as a Roslyn analyzer (`analyzers/dotnet/cs/Kern.Generators.dll`), and add `scripts/assemble-changelog.sh` to join `changelog.d/` fragments cleanly before release without publishing.
+- **Rejected ideas:**
+  - *Leaving `Kern.AI` on manual `AddKernAI` / `AddKernAICommands` calls:* Breaks wiring uniformity across runtime subsystems and bypasses `IKernPackage`'s deferred `OnAfterRegister` error aggregation.
+  - *Duplicating NuGet package metadata across individual `.csproj` files:* Risks version, license, repository, or author drift across packages.
+  - *Packing `Kern.Generators` under `lib/`:* Roslyn incremental source generators must live under `analyzers/dotnet/cs/` so consuming projects load them at compile time rather than as runtime assemblies.
+  - *Hand-editing a single shared `CHANGELOG.md` on feature branches:* Causes avoidable merge conflicts and violates Rule 34.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

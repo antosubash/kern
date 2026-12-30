@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <PropertyGroup>
+    <PackageDescription>Multi-node ASP.NET Core RateLimiter integration backed by atomic PostgreSQL fixed-window counters and CLI commands for Kern.</PackageDescription>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />

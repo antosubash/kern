@@ -18,7 +18,7 @@ Kern adopts the lean Option B stack — reusing official .NET AI libraries direc
 
 ## Wiring in `Bootstrap/AppOptions.cs`
 
-Configure `AddKernAI` inside `ConfigureServices` and register CLI inspection commands with `options.AddKernAICommands()`:
+Register `KernAIPackage` in `options.Packages` so validation, services, and AI inspection CLI commands (`ai:agents`, `ai:tools`, `ai:sessions`) are wired uniformly with the rest of Kern:
 
 ```csharp
 using Kern.AI;
@@ -29,6 +29,30 @@ using Kern.Realtime;
 
 string? databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
 
+KernOptions options = new();
+
+options.Packages.Add(new KernAIPackage(ai =>
+{
+    ai.PostgresConnectionString = databaseUrl;
+    ai.MaxApprovalRounds = 8;
+    ai.DefaultApprovalTimeout = TimeSpan.FromHours(24);
+    ai.ChatClientFactory = sp => ResolveChatClient(sp);
+    ai.EmbeddingGeneratorFactory = sp => ResolveEmbeddingGenerator(sp);
+
+    ai.RegisterAgent("assistant", sp => CreateAssistantAgent(sp));
+
+    ai.AddMcpServer("docs", server =>
+    {
+        server.Endpoint = new Uri("https://mcp.example.com/mcp");
+        server.AllowTools("search_docs");
+        server.RequireApproval = true;
+    });
+}));
+```
+
+If you wire subsystems manually instead of using `IKernPackage`, call `services.AddKernAI(...)` inside `ConfigureServices` and `options.AddKernAICommands()` on `KernOptions`:
+
+```csharp
 KernOptions options = new()
 {
     ConfigureServices = services =>
@@ -36,19 +60,8 @@ KernOptions options = new()
         services.AddKernAI(ai =>
         {
             ai.PostgresConnectionString = databaseUrl;
-            ai.MaxApprovalRounds = 8;
-            ai.DefaultApprovalTimeout = TimeSpan.FromHours(24);
             ai.ChatClientFactory = sp => ResolveChatClient(sp);
-            ai.EmbeddingGeneratorFactory = sp => ResolveEmbeddingGenerator(sp);
-
             ai.RegisterAgent("assistant", sp => CreateAssistantAgent(sp));
-
-            ai.AddMcpServer("docs", server =>
-            {
-                server.Endpoint = new Uri("https://mcp.example.com/mcp");
-                server.AllowTools("search_docs");
-                server.RequireApproval = true;
-            });
         });
     },
 };
@@ -56,7 +69,7 @@ KernOptions options = new()
 options.AddKernAICommands();
 ```
 
-When `PostgresConnectionString` is set, `AddKernAI` registers `PostgresAgentSessionStore` as the `IAgentSessionStore` singleton. When it is `null`, `AddKernAI` registers `InMemoryAgentSessionStore` for tests and zero-config local development.
+When `PostgresConnectionString` is set, `KernAIPackage` / `AddKernAI` registers `PostgresAgentSessionStore` as the `IAgentSessionStore` singleton. When it is `null`, it registers `InMemoryAgentSessionStore` for tests and zero-config local development.
 
 ### `KernAIOptions`
 
@@ -216,7 +229,7 @@ AgentApprovalBatchDecision decision = new(
 
 ## CLI Commands
 
-Calling `options.AddKernAICommands()` registers three `IKernCommand` inspection commands:
+Registering `KernAIPackage` (or calling `options.AddKernAICommands()` manually) adds three `IKernCommand` inspection commands:
 
 | Command | Description |
 | --- | --- |

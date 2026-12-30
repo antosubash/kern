@@ -53,17 +53,6 @@ public static class AppOptions
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
                 services.AddSingleton<IPlaygroundUserStore, PlaygroundUserStore>();
-
-                services.AddKernAI(ai =>
-                {
-                    if (usePostgres)
-                    {
-                        ai.PostgresConnectionString = databaseUrl;
-                    }
-
-                    ai.ChatClientFactory = static _ => new PlaygroundTaskChatClient();
-                    ai.RegisterAgent(TaskAssistantWorkflowHandler.AgentName, CreateTaskAssistantAgent);
-                });
             },
         };
 
@@ -141,6 +130,17 @@ public static class AppOptions
                         StringComparison.Ordinal)));
         }));
 
+        options.Packages.Add(new KernAIPackage(ai =>
+        {
+            if (usePostgres)
+            {
+                ai.PostgresConnectionString = databaseUrl;
+            }
+
+            ai.ChatClientFactory = static _ => new PlaygroundTaskChatClient();
+            ai.RegisterAgent(TaskAssistantWorkflowHandler.AgentName, CreateTaskAssistantAgent);
+        }));
+
         options.Packages.Add(new KernInertiaPackage(static inertia =>
         {
             inertia.DefaultTitle = "Kern Playground";
@@ -164,7 +164,6 @@ public static class AppOptions
         options.Packages.Add(new InspirePackage());
 
         options.Commands.Add(new GenerateTypesCommand());
-        options.AddKernAICommands();
 
         options.Routes.Web = WebRoutes.Map;
         options.Routes.Api = ApiRoutes.Map;

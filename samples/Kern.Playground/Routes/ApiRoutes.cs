@@ -28,6 +28,7 @@ public static class ApiRoutes
 
         routes.MapGet("/ping", static () => "pong").WithName("api.ping");
         MapAuthRoutes(routes);
+        AuthAccountRoutes.Map(routes);
         StorageRoutes.Map(routes);
 
         routes.MapGet(

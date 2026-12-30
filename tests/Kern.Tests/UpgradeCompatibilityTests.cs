@@ -163,6 +163,23 @@ public sealed class UpgradeCompatibilityTests
                 cancellationToken);
         }
 
+        Guid authTokenId = Guid.CreateVersion7();
+        const string authTokenHash = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        await using (PostgresAuthTokenStore authTokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await authTokenStore.EnsureSchemaAsync(cancellationToken);
+            _ = await authTokenStore.CreateAsync(
+                authTokenId,
+                authTokenHash,
+                _sessionUserId,
+                AuthTokenPurposes.EmailVerify,
+                sessionExpiresAt,
+                cancellationToken);
+        }
+
         await using (PostgresCacheStore cacheStore = new(
             database.ConnectionString,
             cacheOptions,
@@ -309,6 +326,25 @@ public sealed class UpgradeCompatibilityTests
             Assert.Equal(["tasks:read"], persistedToken.Scopes);
             Assert.Equal(sessionExpiresAt, persistedToken.ExpiresAt);
             Assert.Null(persistedToken.RevokedAt);
+        }
+
+        await using (PostgresAuthTokenStore upgradedAuthTokenStore = new(
+            database.ConnectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedAuthTokenStore.EnsureSchemaAsync(cancellationToken);
+            AuthTokenRecord? consumedAuthToken = await upgradedAuthTokenStore.ConsumeByHashAsync(
+                authTokenHash,
+                AuthTokenPurposes.EmailVerify,
+                cancellationToken);
+
+            Assert.NotNull(consumedAuthToken);
+            Assert.Equal(authTokenId, consumedAuthToken.TokenId);
+            Assert.Equal(_sessionUserId, consumedAuthToken.UserId);
+            Assert.Equal(AuthTokenPurposes.EmailVerify, consumedAuthToken.Purpose);
+            Assert.Equal(sessionExpiresAt, consumedAuthToken.ExpiresAt);
+            Assert.NotNull(consumedAuthToken.ConsumedAt);
         }
 
         await using (PostgresCacheStore upgradedCacheStore = new(

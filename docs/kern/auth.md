@@ -1,6 +1,6 @@
 # Multi-Node Authentication, External OAuth/OIDC & API Tokens
 
-`Kern.Auth` provides stateless, multi-node cookie authentication, external OAuth 2.0 / OpenID Connect login, revocable Personal Access / API Tokens, and session revocation built directly on ASP.NET Core's native primitives — Cookie Authentication, `ITicketStore`, Data Protection `IXmlRepository`, `OAuthHandler`, and `OpenIdConnectHandler`. Sessions, API token hashes, and Data Protection keys are stored in PostgreSQL (`PostgresAuthSessionStore`, `PostgresApiTokenStore`, `PostgresDataProtectionKeyRepository`) for horizontal scaling without sticky sessions, or in memory (`InMemoryAuthSessionStore`, `InMemoryApiTokenStore`, `InMemoryDataProtectionKeyRepository`) for tests and zero-config local development.
+`Kern.Auth` provides stateless, multi-node cookie authentication, external OAuth 2.0 / OpenID Connect login, revocable Personal Access / API Tokens, single-use email verification and password reset tokens, and session revocation built directly on ASP.NET Core's native primitives — Cookie Authentication, `ITicketStore`, Data Protection `IXmlRepository`, `OAuthHandler`, and `OpenIdConnectHandler`. Sessions, API token hashes, auth token hashes, and Data Protection keys are stored in PostgreSQL (`PostgresAuthSessionStore`, `PostgresApiTokenStore`, `PostgresAuthTokenStore`, `PostgresDataProtectionKeyRepository`) for horizontal scaling without sticky sessions, or in memory (`InMemoryAuthSessionStore`, `InMemoryApiTokenStore`, `InMemoryAuthTokenStore`, `InMemoryDataProtectionKeyRepository`) for tests and zero-config local development.
 
 ## Architecture
 
@@ -153,11 +153,13 @@ Guid sessionId = await sessionManager.SignInAsync(
 | `LoginPath` | `string` | `"/login"` | Redirect destination for expired or unauthenticated HTML and Inertia requests (`KernAuthDefaults.DefaultLoginPath`). |
 | `ApiPrefix` | `string` | `"/api"` | Path prefix treated as API endpoints returning HTTP status codes instead of redirects (`KernAuthDefaults.DefaultApiPrefix`). |
 | `SessionLifetime` | `TimeSpan` | `14d` (`TimeSpan.FromDays(14)`) | Session lifetime applied when creating and renewing session tickets. |
+| `EmailVerificationTokenLifetime` | `TimeSpan` | `24h` (`TimeSpan.FromHours(24)`) | Default lifetime for single-use email verification tokens issued by `IKernAuthTokenManager`. |
+| `PasswordResetTokenLifetime` | `TimeSpan` | `1h` (`TimeSpan.FromHours(1)`) | Default lifetime for single-use password reset tokens issued by `IKernAuthTokenManager`. |
 | `SlidingExpiration` | `bool` | `true` | Enables sliding expiration renewal when active sessions are accessed. |
 | `RequireHttpsCookie` | `bool` | `false` | Forces `CookieSecurePolicy.Always` when `true` (set to `true` in HTTPS production environments). |
 | `SameSite` | `SameSiteMode` | `SameSiteMode.Lax` | `SameSite` attribute applied to the session cookie. |
 
-`KernAuthDefaults` also exposes `AuthenticationScheme` (`"Kern.Cookie"`), `SmartScheme` (`"Kern.Smart"`), `ApiTokenScheme` (`"Kern.ApiToken"`), `SessionIdClaimType` (`"kern:sid"`), `ApiTokenIdClaimType` (`"kern:tid"`), `ApiTokenScopeClaimType` (`"kern:scope"`), `WildcardScope` (`"*"`), `ApiTokenPrefix` (`"kern_pat_"`), `InertiaHeader` (`"X-Inertia"`), and `InertiaLocationHeader` (`"X-Inertia-Location"`).
+`KernAuthDefaults` also exposes `AuthenticationScheme` (`"Kern.Cookie"`), `SmartScheme` (`"Kern.Smart"`), `ApiTokenScheme` (`"Kern.ApiToken"`), `SessionIdClaimType` (`"kern:sid"`), `ApiTokenIdClaimType` (`"kern:tid"`), `ApiTokenScopeClaimType` (`"kern:scope"`), `WildcardScope` (`"*"`), `ApiTokenPrefix` (`"kern_pat_"`), `EmailVerifyTokenPrefix` (`"kern_ev_"`), `PasswordResetTokenPrefix` (`"kern_pr_"`), `InertiaHeader` (`"X-Inertia"`), and `InertiaLocationHeader` (`"X-Inertia-Location"`).
 
 ## External OAuth 2.0 & OpenID Connect Login
 
@@ -212,15 +214,25 @@ routes.MapGet("/auth/{scheme}", (string scheme, string? returnUrl) =>
   - `policy.RequireApiTokenScope("tasks:write")` — requires an `Authorization: Bearer` API token with `"tasks:write"` or `"*"` (rejects cookie-only requests).
 - **Bearer handling:** Requests carrying an `Authorization` header are routed by `Kern.Smart` to `Kern.ApiToken`. Valid tokens are verified on every request against `revoked_at` and `expires_at` via a read-only PostgreSQL `SELECT` fast-path, throttling `last_used_at` `UPDATE`s to once per 60 seconds (using PostgreSQL `now()`) to avoid row-lock contention on hot tokens. Expired, revoked, or malformed headers return `401 Unauthorized` with RFC 6750 `WWW-Authenticate: Bearer error="..."` without echoing header contents; missing scopes return `403 Forbidden` with `error="insufficient_scope"`.
 
+## Email Verification & Password Reset Tokens
+
+`IKernAuthTokenManager` issues single-use, time-bounded tokens (`kern_ev_<64-hex>` and `kern_pr_<64-hex>`) backed by `IAuthTokenStore` (`PostgresAuthTokenStore` or `InMemoryAuthTokenStore`):
+
+- **Hashed & purpose-scoped at rest (Rules 12 & 14):** Only `SHA-256(token)` is persisted in `kern_auth_tokens`, constrained by `CHECK (purpose IN ('email_verify', 'password_reset'))`. `IssuedAuthToken.ToString()` redacts `PlaintextToken`, and `KernDiagnostics.AuthSource` / `AuthEvents` emit only the action name (never raw tokens, hashes, emails, or user IDs).
+- **Atomic single-use consumption:** `ConsumeByHashAsync` executes `UPDATE kern_auth_tokens SET consumed_at = now() WHERE token_hash = @hash AND purpose = @purpose AND consumed_at IS NULL AND expires_at > now() RETURNING ...`, ensuring concurrent requests and cross-purpose replays cannot succeed.
+- **Reissue invalidation:** Issuing a new token revokes any earlier active token for the same `(userId, purpose)`.
+- **Password reset revocation (Rule 15):** `CompletePasswordResetAsync` atomically consumes the `password_reset` token, runs your `updatePasswordAsync(userId, ct)` callback, revokes any remaining active `password_reset` tokens for that user, and calls `IKernSessionManager.RevokeAllForUserAsync` to end all sessions and abort live SignalR connections across every web node.
+- **Anti-enumeration & host-header safety:** Password reset request endpoints return a constant-shape `202 Accepted` response whether the email exists or not, integrate with `Kern.RateLimiting`, and construct emailed links from a configured base URL (`PUBLIC_BASE_URL`) rather than an untrusted `Host` header.
+
 ## Multi-Node PostgreSQL Schema & Storage
 
 `PostgresAuthSchema` provisions all auth tables and indexes on demand with zero race conditions across booting nodes:
 
-- **Lock-free DDL fast-path:** Both `EnsureAsync` (used by `PostgresAuthSessionStore` and `PostgresApiTokenStore`) and synchronous `Ensure` (used by `PostgresDataProtectionKeyRepository`) check `to_regclass(...) IS NOT NULL` for all seven schema objects *before* opening a transaction to avoid DDL `ShareLock` deadlocks under concurrent DML.
+- **Lock-free DDL fast-path:** Both `EnsureAsync` (used by `PostgresAuthSessionStore`, `PostgresApiTokenStore`, and `PostgresAuthTokenStore`) and synchronous `Ensure` (used by `PostgresDataProtectionKeyRepository`) check `to_regclass(...) IS NOT NULL` for all ten schema objects *before* opening a transaction to avoid DDL `ShareLock` deadlocks under concurrent DML.
 - **Advisory-locked creation:** Only when at least one object is missing does `PostgresAuthSchema` open a transaction, acquire `SELECT pg_advisory_xact_lock(739182648);` (distinct from queue `739182645`, workflow `739182646`, and AI session `739182647`), re-check `to_regclass(...)`, and create missing objects.
-- **Authoritative database clock:** Production queries in `PostgresAuthSessionStore` and `PostgresApiTokenStore` evaluate expiration, creation, `last_seen_at`, `last_used_at`, and `revoked_at` using PostgreSQL `now()` so clock skew across web nodes cannot extend or prematurely expire credentials.
+- **Authoritative database clock:** Production queries in `PostgresAuthSessionStore`, `PostgresApiTokenStore`, and `PostgresAuthTokenStore` evaluate expiration, creation, `last_seen_at`, `last_used_at`, `revoked_at`, and `consumed_at` using PostgreSQL `now()` so clock skew across web nodes cannot extend or prematurely expire credentials.
 - **Pure synchronous `IXmlRepository`:** ASP.NET Core Data Protection calls `GetAllElements()` and `StoreElement(...)` synchronously. `PostgresDataProtectionKeyRepository` executes pure synchronous ADO.NET (`OpenConnection()`, `ExecuteReader()`, `ExecuteNonQuery()`) with zero `async`/`await` and zero sync-over-async.
-- **Secret and ticket hygiene (Rule 14):** Raw cookie keys and API tokens are never persisted — only their SHA-256 hashes (`session_key_hash`, `token_hash`). `ListActiveAsync` never selects tickets or hashes.
+- **Secret and ticket hygiene (Rule 14):** Raw cookie keys, API tokens, and auth tokens are never persisted — only their SHA-256 hashes (`session_key_hash`, `token_hash`). `ListActiveAsync` never selects tickets or hashes.
 - **Connection validation:** All PostgreSQL constructors validate `connectionString` with `KernPostgresValidator.Validate` so malformed connection strings fail cleanly without leaking keys or passwords.
 
 ### Schema Objects
@@ -234,6 +246,9 @@ routes.MapGet("/auth/{scheme}", (string scheme, string? returnUrl) =>
 | `kern_api_tokens` | `id uuid PRIMARY KEY`, `token_hash text NOT NULL UNIQUE`, `user_id text NOT NULL`, `name text NOT NULL`, `scopes text[] NOT NULL`, `created_at timestamptz NOT NULL`, `last_used_at timestamptz NULL`, `expires_at timestamptz NULL`, `revoked_at timestamptz NULL` with `fillfactor = 80`, `autovacuum_vacuum_scale_factor = 0.01`, `autovacuum_analyze_scale_factor = 0.01` |
 | `ix_kern_api_tokens_user_active` | `ON kern_api_tokens (user_id, created_at DESC) WHERE revoked_at IS NULL` |
 | `ix_kern_api_tokens_expires` | `ON kern_api_tokens (expires_at) WHERE expires_at IS NOT NULL` |
+| `kern_auth_tokens` | `id uuid PRIMARY KEY`, `token_hash text NOT NULL UNIQUE`, `user_id text NOT NULL`, `purpose text NOT NULL CHECK (purpose IN ('email_verify', 'password_reset'))`, `created_at timestamptz NOT NULL`, `expires_at timestamptz NOT NULL`, `consumed_at timestamptz NULL` with `fillfactor = 80`, `autovacuum_vacuum_scale_factor = 0.01`, `autovacuum_analyze_scale_factor = 0.01` |
+| `ix_kern_auth_tokens_user_purpose_active` | `ON kern_auth_tokens (user_id, purpose, created_at DESC) WHERE consumed_at IS NULL` |
+| `ix_kern_auth_tokens_expires` | `ON kern_auth_tokens (expires_at)` |
 
 ## Cross-Node SignalR Revocation (Rule 15)
 
@@ -241,7 +256,7 @@ Rule 15 requires that **when a login ends, everything opened with it ends too** 
 
 1. On sign-in, `IKernSessionManager.SignInAsync` issues a session ID (`Guid`) and attaches it as the `kern:sid` claim (`KernAuthDefaults.SessionIdClaimType`) on the `ClaimsPrincipal`.
 2. When a client connects to `KernRealtimeHub`, `KernRealtimeConnectionTracker` indexes the active `HubCallerContext` by both `userId` and `sessionId` (`kern:sid`).
-3. On `SignOutAsync`, `RevokeSessionAsync(sessionId)`, or `RevokeAllForUserAsync(userId)`:
+3. On `SignOutAsync`, `RevokeSessionAsync(sessionId)`, or `RevokeAllForUserAsync(userId)` (also triggered automatically by `IKernAuthTokenManager.CompletePasswordResetAsync`):
    - The session row(s) are marked `revoked_at = now()` in PostgreSQL.
    - `IKernRealtimeRevoker` publishes `revoke:session` or `revoke:user` to the internal `_kern:control` channel on `IRealtimeBackplane`.
 4. `KernRealtimeBridgeService` on **every** node consumes `_kern:control` messages and calls `KernRealtimeConnectionTracker.AbortSession(sessionId)` or `AbortUser(userId)`, immediately aborting matching sockets across the entire cluster.
@@ -268,7 +283,7 @@ Calling `options.AddKernAuthCommands()` (or registering `KernAuthPackage`) regis
 | --- | --- |
 | `auth:sessions` | Lists active session metadata (IDs, user IDs, timestamps — never cookie keys, hashes, or serialized tickets). Supports `--user` and `--limit`. |
 | `auth:revoke` | Revokes a single session by ID or all active sessions for a user (`--user`) and publishes the corresponding `_kern:control` SignalR disconnect event. |
-| `auth:prune` | Deletes revoked and expired rows from `kern_auth_sessions` (and expired/revoked `kern_api_tokens`) and reports the number of pruned rows. |
+| `auth:prune` | Deletes revoked and expired rows from `kern_auth_sessions` (plus expired/revoked `kern_api_tokens` and expired/consumed `kern_auth_tokens`) and reports the number of pruned rows. |
 | `auth:tokens` | Lists active API token metadata (IDs, user IDs, names, scopes, timestamps — never plaintext tokens or hashes). Supports `--user` and `--limit`. |
 | `auth:token-revoke` | Revokes a single API token by ID (`<token-id>`) or all active API tokens for a user (`--user <user-id>`) immediately across all nodes. |
 
@@ -282,14 +297,14 @@ dotnet run --project samples/Kern.Playground -- auth:token-revoke <token-id>
 
 ## Testing
 
-- **Fast unit & integration tests:** Leave `PostgresConnectionString` as `null` to use `InMemoryAuthSessionStore`, `InMemoryApiTokenStore`, and `InMemoryDataProtectionKeyRepository` backed by `FakeTimeProvider`.
-- **Shared PostgreSQL contract tests:** Run the same session and API token lifecycle, expiration, revocation, `ListActiveAsync` metadata redaction, and bad-input tests against both in-memory and PostgreSQL stores using `KernPostgresTestDatabase` (one isolated database per test process) and `useClientClock = true` with `FakeTimeProvider`.
-- **Cross-node verification:** Spin up two hosts sharing one `KernPostgresTestDatabase` (and `PostgresRealtimeBackplane`) to verify cookie decryption across nodes via `kern_data_protection_keys`, session and API token revocation reflected immediately on the sibling node, and SignalR socket termination via `_kern:control`.
-- **Bad input & security coverage (Rule 20):** Test empty `Guid`, blank/whitespace hashes/names/scopes/user IDs, `limit < 1`, expired/revoked tokens, wrong scopes, malformed `Authorization` headers, external OAuth/OIDC startup validation, session fixation on external callback, and open-redirect `returnUrl` values.
+- **Fast unit & integration tests:** Leave `PostgresConnectionString` as `null` to use `InMemoryAuthSessionStore`, `InMemoryApiTokenStore`, `InMemoryAuthTokenStore`, and `InMemoryDataProtectionKeyRepository` backed by `FakeTimeProvider`.
+- **Shared PostgreSQL contract tests:** Run the same session, API token, and single-use auth token lifecycle, expiration, concurrency, cross-purpose rejection, revocation, `ListActiveAsync` metadata redaction, and bad-input tests against both in-memory and PostgreSQL stores using `KernPostgresTestDatabase` (one isolated database per test process) and `useClientClock = true` with `FakeTimeProvider`.
+- **Cross-node verification:** Spin up two hosts sharing one `KernPostgresTestDatabase` (and `PostgresRealtimeBackplane`) to verify cookie decryption across nodes via `kern_data_protection_keys`, session and API token revocation reflected immediately on the sibling node, and SignalR socket termination via `_kern:control` (including on password reset).
+- **Bad input & security coverage (Rule 20):** Test empty `Guid`, blank/whitespace hashes/names/scopes/user IDs, `limit < 1`, expired/revoked/consumed tokens, wrong scopes, cross-purpose token confusion, replay attempts, concurrent single-use races, malformed `Authorization` headers, external OAuth/OIDC startup validation, session fixation on external callback, anti-enumeration constant-shape responses, rate limiting, and open-redirect `returnUrl` values.
 
 ## Reference Example: `Kern.Playground` Auth, Sessions & API Tokens
 
-`samples/Kern.Playground` includes an end-to-end Inertia React authentication, session management, and API token reference powered by `Kern.Auth` and `Kern.Realtime`:
+`samples/Kern.Playground` includes an end-to-end Inertia React authentication, session management, email verification, password reset, and API token reference powered by `Kern.Auth`, `Kern.Mail`, `Kern.RateLimiting`, and `Kern.Realtime`:
 
 - **Shared Inertia `auth` prop:** Every Inertia page receives `auth.user` (`id`, `email`, `name`, or `null` when signed out) and `auth.can.manageAccount`. `Home.tsx` renders an `Account` nav link when signed in and a `Sign in` link when signed out.
 - **Demo account:** The login page hints the demo email `demo@kern.dev` without embedding or pre-filling a password in source code (Rule 14).
@@ -301,6 +316,10 @@ dotnet run --project samples/Kern.Playground -- auth:token-revoke <token-id>
 | `POST /api/auth/login` | Accepts `{ email, password, returnUrl? }`, validates credentials, and returns `200 OK` with `{ user, sessionId }` (or `400`/`401` on invalid input). On success the client redirects to a validated local `returnUrl` (default `/account`). |
 | `GET /account` | Renders the authenticated Inertia `Account` page (`appName`, `user`, `currentSessionId`, `privateChannel`, `realtimeHubPath`, `sessions`) listing active sessions with created, last-seen, and expiry timestamps. |
 | `POST /api/auth/logout` | Signs out the current session (`{ signedOut: true }`) and returns the user to `/login`. |
+| `POST /api/auth/email/verification-notification` | Authenticated, rate-limited (`auth-email-verify`). Queues a `VerifyEmailMessage` email via `IKernMailer` if unverified and returns constant-shape `202 Accepted` without leaking tokens or URLs. |
+| `POST /api/auth/email/verify` | Anonymous, rate-limited (`auth-email-verify`). Consumes a single-use `email_verify` token (`{ token }`) and marks the user's email verified (`200 OK` or `400 Bad Request`). |
+| `POST /api/auth/password/forgot` | Anonymous, rate-limited (`auth-password-reset`). Queues a `PasswordResetEmail` via `IKernMailer` when the account exists and always returns the same `202 Accepted` response shape (anti-enumeration). |
+| `POST /api/auth/password/reset` | Anonymous, rate-limited (`auth-password-reset`). Consumes a single-use `password_reset` token (`{ token, newPassword }`), updates the password, invalidates remaining reset tokens, and revokes all sessions and SignalR connections (`200 OK` or `400 Bad Request`). |
 | `DELETE /api/auth/sessions/{sessionId}` | Revokes a single session (`{ revoked: true, sessionId }`). Redirects to `/login` when revoking the current session, or reloads `sessions` via Inertia partial reload otherwise. |
 | `POST /api/auth/sessions/revoke-all` | Revokes all active sessions for the signed-in user (`{ revokedCount }`), immediately ending live SignalR connections across nodes, and returns the user to `/login`. |
 | `GET /api/auth/tokens` | Lists active API tokens for the signed-in user without secrets (requires `tokens:read` scope for API tokens). |

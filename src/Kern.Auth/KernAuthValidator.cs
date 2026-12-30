@@ -35,6 +35,16 @@ public static partial class KernAuthValidator
             errors.Add("SessionLifetime must be greater than zero.");
         }
 
+        if (options.EmailVerificationTokenLifetime <= TimeSpan.Zero)
+        {
+            errors.Add("EmailVerificationTokenLifetime must be greater than zero.");
+        }
+
+        if (options.PasswordResetTokenLifetime <= TimeSpan.Zero)
+        {
+            errors.Add("PasswordResetTokenLifetime must be greater than zero.");
+        }
+
         if (!Enum.IsDefined(options.SameSite))
         {
             errors.Add($"SameSite value '{options.SameSite}' is not defined.");

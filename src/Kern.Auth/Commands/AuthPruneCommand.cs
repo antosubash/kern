@@ -48,6 +48,19 @@ public sealed class AuthPruneCommand : IKernCommand
             }
         }
 
+        IAuthTokenStore? authTokenStore = context.App.Services.GetService<IAuthTokenStore>();
+        if (authTokenStore is not null)
+        {
+            await authTokenStore.EnsureSchemaAsync(cancellationToken);
+            int prunedAuthTokens = await authTokenStore.PruneExpiredAsync(cancellationToken);
+            if (prunedAuthTokens > 0)
+            {
+                string authTokenNoun = prunedAuthTokens == 1 ? "token" : "tokens";
+                context.Console.MarkupLine(
+                    $"[green]{Markup.Escape($"Pruned {prunedAuthTokens} expired or consumed auth {authTokenNoun}.")}[/]");
+            }
+        }
+
         return 0;
     }
 }

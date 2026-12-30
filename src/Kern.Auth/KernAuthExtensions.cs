@@ -47,6 +47,12 @@ public static class KernAuthExtensions
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
+            services.AddSingleton<IAuthTokenStore>(sp =>
+                new PostgresAuthTokenStore(
+                    connectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
             services.AddSingleton<IXmlRepository>(
                 _ => new PostgresDataProtectionKeyRepository(connectionString));
         }
@@ -57,6 +63,9 @@ public static class KernAuthExtensions
 
             services.AddSingleton<IApiTokenStore>(sp =>
                 new InMemoryApiTokenStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<IAuthTokenStore>(sp =>
+                new InMemoryAuthTokenStore(sp.GetRequiredService<TimeProvider>()));
 
             services.AddSingleton<IXmlRepository, InMemoryDataProtectionKeyRepository>();
         }
@@ -81,6 +90,13 @@ public static class KernAuthExtensions
         services.AddSingleton<IKernApiTokenManager>(sp =>
             new KernApiTokenManager(
                 sp.GetRequiredService<IApiTokenStore>(),
+                sp.GetRequiredService<TimeProvider>()));
+
+        services.AddSingleton<IKernAuthTokenManager>(sp =>
+            new KernAuthTokenManager(
+                sp.GetRequiredService<IAuthTokenStore>(),
+                sp.GetRequiredService<IKernSessionManager>(),
+                options,
                 sp.GetRequiredService<TimeProvider>()));
 
         AuthenticationBuilder authBuilder = services.AddAuthentication(static auth =>

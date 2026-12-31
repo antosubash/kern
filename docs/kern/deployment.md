@@ -138,3 +138,4 @@ docker run -d --rm --name pg-worker --network host \
 ## See Also
 
 - [Local Multi-Node Cluster with .NET Aspire](local-cluster.md)
+- [Multi-Node Load Testing](load-testing.md)

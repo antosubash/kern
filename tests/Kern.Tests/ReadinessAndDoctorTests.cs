@@ -311,17 +311,20 @@ public sealed class ReadinessAndDoctorTests
     public void Redactor_StripsPasswordsTokensUrlsApiKeysHexAndEmails()
     {
         string raw =
-            $"Host=db;Password={_secretPassword}; Authorization: Bearer {_secretBearer} " +
+            $"Host=db;Password={_secretPassword}; scenario=realtime-fanout " +
+            $"key={_secretApiKey} aws=AKIAIOSFODNN7EXAMPLE mail={_secretEmail} hex={_secretHex} " +
             $"https://alice:{_secretPassword}@internal.example/api " +
-            $"key={_secretApiKey} mail={_secretEmail} hex={_secretHex}";
+            $"Authorization: Bearer {_secretBearer}";
 
         string redacted = KernDoctorRedactor.Redact(raw, maxLength: 0);
 
         Assert.DoesNotContain(_secretPassword, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(_secretBearer, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(_secretApiKey, redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("AKIAIOSFODNN7EXAMPLE", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(_secretEmail, redacted, StringComparison.Ordinal);
         Assert.DoesNotContain(_secretHex, redacted, StringComparison.Ordinal);
+        Assert.Contains("scenario=realtime-fanout", redacted, StringComparison.Ordinal);
         Assert.Contains(KernDoctorRedactor.RedactedPlaceholder, redacted, StringComparison.Ordinal);
     }
 

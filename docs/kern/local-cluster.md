@@ -91,5 +91,6 @@ When `REDIS_URL` is omitted, `Kern.Playground` continues to use PostgreSQL (or i
 ## See Also
 
 - [Containers, Roles, and Graceful Drain](deployment.md)
+- [Multi-Node Load Testing](load-testing.md)
 - [Optional Redis Backplane](redis.md)
 - [Observability and OpenTelemetry](observability.md)

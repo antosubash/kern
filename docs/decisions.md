@@ -430,6 +430,11 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Process-local `ConcurrentDictionary` for single-use link tracking:* Breaks multi-node clusters where a second request lands on another web node (Rule 9); reusing `IIdempotencyStore` gives PostgreSQL and Redis single-use guarantees for free.
   - *Signing raw un-sorted query strings:* Brittle when proxies or clients reorder query parameters; canonical sorting by `(Key, Value)` with percent-encoding makes signatures deterministic and tamper-proof.
 
+### 57. First-Class Localization & Culture Resolution (`Kern.Core.Localization` & `Kern.Inertia`) (Rules 5, 9, 11, 16 & 23)
+- **Decision:** Add fail-closed culture resolution (`KernLocalizationPackage`, `KernLocalizationMiddleware`, `KernLocalizationOptions`, `KernLocalizationValidation`) and lock-free `FrozenDictionary`-backed message catalogs (`IKernLocalizer`, `KernLocalizer`) in `src/Kern.Core/Localization/` plus `InertiaLocalization.ShareTranslations()` in `src/Kern.Inertia/` with zero new NuGet packages. Validate `SupportedCultures` and `DefaultCulture` strictly at startup (Rule 11), resolve request cultures in deterministic order (`query -> claim -> cookie -> quality-weighted Accept-Language -> default`), pre-merge `DefaultCulture` fallbacks into immutable `FrozenDictionary` instances at startup for zero-allocation O(1) lookups, and synchronize `CultureInfo.CurrentCulture` / `CurrentUICulture` so `KernUiContext` picks up the locale automatically.
+- **Rejected ideas:**
+  - *Accepting arbitrary client-supplied culture tags without an allowlist:* Enables culture-injection and inconsistent formatting across nodes; strict `SupportedCultures` allowlist keeps behavior predictable and fail-closed.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

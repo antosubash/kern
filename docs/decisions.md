@@ -38,6 +38,10 @@ All packages are widely used, actively released within the last 12 months, and p
 
 | Package | Version | License | Purpose |
 | --- | --- | --- | --- |
+| `Aspire.Hosting.AppHost` | `17.0.2` | MIT | Optional .NET Aspire AppHost runtime and OTLP dashboard (`samples/Kern.AppHost` only) |
+| `Aspire.Hosting.Dotnet` | `17.0.2` | MIT | Optional .NET Aspire `AddDotnetProject` hosting integration replacing obsolete `Aspire.AppHost.Sdk` (`samples/Kern.AppHost` only) |
+| `Aspire.Hosting.PostgreSQL` | `17.0.2` | MIT | Local PostgreSQL container resource for the optional Aspire AppHost (`samples/Kern.AppHost` only) |
+| `Aspire.Hosting.Redis` | `17.0.2` | MIT | Local Redis container resource for the optional Aspire AppHost (`samples/Kern.AppHost` only) |
 | `AWSSDK.S3` | `4.1.100.3` | Apache-2.0 | Official AWS S3 client supporting AWS S3, Cloudflare R2, MinIO, DigitalOcean Spaces, and SigV4 presigned URLs (`Kern.Storage`) |
 | `Spectre.Console` | `0.58.0` | MIT | Rich terminal tables, panels, trees, and spinners (`Kern.Core`, `Kern.Cli`) |
 | `Spectre.Console.Cli` | `0.58.0` | MIT | Strictly parsed CLI commands with DI and `IAnsiConsole` injection (`Kern.Cli`) |
@@ -73,6 +77,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `OpenTelemetry.Instrumentation.Runtime` | `1.22.0` | Apache-2.0 | .NET runtime GC, thread pool, and memory metrics (`Kern.Observability`) |
 | `MailKit` | `5.2.1` | MIT | Production async SMTP client and RFC 5322 MIME parsing/formatting (`Kern.Mail`) |
 | `StackExchange.Redis` | `3.6.0` | MIT | Multiplexed async/sync Redis client powering optional Pub/Sub, cache, rate-limiting, and auth session drivers (`Kern.Redis`) |
+| `YamlDotNet` | `18.1.2` | MIT | Pins the transitive dependency of `Aspire.Hosting.AppHost` to 18.1.2 to remediate GHSA-r5w3-c3gf-w53h (`samples/Kern.AppHost` only) |
 
 *Rejected NuGet package:* `System.CommandLine` — replaced by `Spectre.Console.Cli` per maintainer preference for a first-class terminal UX.
 
@@ -350,6 +355,14 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Sending `Authorization` / API key headers during HTTP mail readiness probes:* Leaks secrets to redirects or intermediate proxies when reachability can be verified with a header-free `HEAD` request (Rule 14).
   - *Exposing raw exception messages or `HealthReportEntry.Data` in `/ready` or `doctor`:* Risks leaking connection strings, passwords, tokens, API keys, or email addresses (Rule 14).
   - *Creating a separate `Kern.Doctor` package:* Unnecessary packaging overhead when `HealthCheckService` and core CLI commands already live in `Kern.Core`.
+
+### 43. Optional .NET Aspire AppHost Sample for Local Multi-Node Clusters (`samples/Kern.AppHost`) (Rules 2, 5, 6, 9, 10, 11, 14 & 20)
+- **Decision:** Add `samples/Kern.AppHost` as an optional, non-packable sample project built on official Microsoft MIT-licensed .NET Aspire **`17.0.2`** (`Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet`, `Aspire.Hosting.PostgreSQL`, `Aspire.Hosting.Redis`, published `2026-12-16`, 47M+ downloads on AppHost / 2M+ on Dotnet) with zero `Aspire.*` references in any `src/Kern.*` packable package (enforced by `AppHostTests.SourcePackages_DoNotReferenceAspire`). Use modern Aspire 17 `Microsoft.NET.Sdk` + `AddDotnetProject(...)` rather than the obsolete `Aspire.AppHost.Sdk` (`ASPIRE012`), keeping `samples/Kern.AppHost` free of even a compile-time `ProjectReference` to `Kern.Playground`. Pin the transitive `YamlDotNet` dependency in `samples/Kern.AppHost` to `18.1.2` (MIT, published `2026-12-20`) to remediate GHSA-r5w3-c3gf-w53h. Run MinIO via Aspire's built-in `AddContainer("minio", "cgr.dev/chainguard/minio", "latest")` plus a distroless non-root `cgr.dev/chainguard/minio-client` init container (`minio-init`) for bucket creation using `MC_HOST_local` (Docker Hub `minio/minio` and `quay.io/minio/*` deny anonymous pulls). Wire `Kern.Playground` to opt into `KernRedisPackage` when `REDIS_URL` is provided while leaving default PostgreSQL/in-memory behavior unchanged. Generate ephemeral per-run credentials and signing secrets (`RandomNumberGenerator.GetBytes(32)`) so the cluster starts non-interactively with zero hardcoded secrets, and strictly validate optional `KERN_APPHOST_*` overrides via `KernAppHostOptions`.
+- **Rejected packages & ideas:**
+  - *`Aspire.AppHost.Sdk` `17.0.2`:* Marked obsolete in Aspire 17 (`ASPIRE012`); `Microsoft.NET.Sdk` + `Aspire.Hosting.Dotnet` (`AddDotnetProject`) is the supported warning-free layout.
+  - *`CommunityToolkit.Aspire.Hosting.Minio`:* Third-party package unnecessary when Aspire's built-in `AddContainer("minio", ...)` plus a `minio/mc` init container handles local S3 cleanly without extra dependencies (Rules 5 & 6).
+  - *Referencing `Aspire.*` packages from any `src/Kern.*` package:* Forces orchestrator dependencies onto apps that deploy with plain Docker, Kubernetes, or systemd.
+  - *Hardcoded MinIO or signing credentials in `Program.cs`:* Violates Rule 14 secret hygiene even in local samples.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

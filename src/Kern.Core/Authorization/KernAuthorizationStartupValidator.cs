@@ -67,11 +67,16 @@ public static class KernAuthorizationStartupValidator
             return errors;
         }
 
-        if (policyProvider is DefaultAuthorizationPolicyProvider)
+        if (policyProvider is DefaultAuthorizationPolicyProvider or Permissions.KernPermissionPolicyProvider)
         {
             AuthorizationOptions authOptions = app.Services.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
             foreach (PolicyReference reference in references)
             {
+                if (Permissions.KernPermissionPolicyName.IsPermissionPolicyName(reference.PolicyName))
+                {
+                    continue;
+                }
+
                 if (authOptions.GetPolicy(reference.PolicyName) is null)
                 {
                     errors.Add(

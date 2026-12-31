@@ -30,4 +30,16 @@ public static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "[KernCan] requires a non-empty list of unique non-blank action keys on a string-keyed boolean dictionary property.");
+
+    /// <summary>
+    /// Diagnostic emitted when <c>[KernPermissions]</c> or <c>[KernRoles]</c> is misapplied or produces invalid/colliding keys.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidKernPermissionOrRoleDeclaration = new(
+        id: "KERN003",
+        title: "Invalid KernPermissions or KernRoles declaration",
+        messageFormat: "Enum '{0}' has an invalid permission/role declaration: {1}",
+        category: "Kern.Generators",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[KernPermissions] and [KernRoles] enums must define at least one member with unique, valid canonical keys and a valid generated class name.");
 }

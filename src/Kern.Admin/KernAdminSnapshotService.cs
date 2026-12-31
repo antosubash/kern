@@ -3,6 +3,7 @@ using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
 using Kern.Core.Audit;
+using Kern.Core.Maintenance;
 using Kern.Jobs;
 using Kern.Jobs.Workflows;
 using Kern.RateLimiting;
@@ -50,6 +51,7 @@ public sealed class KernAdminSnapshotService
         AdminPermissionsSnapshot permissions = await ReadPermissionsAsync(cancellationToken);
         AdminSettingsSnapshot settings = await ReadSettingsAsync(cancellationToken);
         AdminAuditSnapshot audit = await ReadAuditAsync(cancellationToken);
+        AdminMaintenanceSnapshot maintenance = await ReadMaintenanceAsync(cancellationToken);
 
         return new AdminDashboardSnapshot(
             _options.Title,
@@ -64,7 +66,8 @@ public sealed class KernAdminSnapshotService
             verify,
             permissions,
             settings,
-            audit);
+            audit,
+            maintenance);
     }
 
     private IReadOnlyList<AdminRouteSummary> ReadRoutes()
@@ -364,5 +367,24 @@ public sealed class KernAdminSnapshotService
         }
 
         return entry.ResourceType;
+    }
+
+    private async Task<AdminMaintenanceSnapshot> ReadMaintenanceAsync(CancellationToken cancellationToken)
+    {
+        IKernMaintenanceService? maintenance = _services.GetService<IKernMaintenanceService>();
+        if (maintenance is null)
+        {
+            return new AdminMaintenanceSnapshot(false, null, false, null, false, null);
+        }
+
+        MaintenanceState state = await maintenance.GetStateAsync(cancellationToken);
+        // Never expose BypassSecretHash or raw bypass secrets in Admin snapshots (Rule 14).
+        return new AdminMaintenanceSnapshot(
+            Available: true,
+            DriverName: maintenance.DriverName,
+            IsEnabled: state.IsEnabled,
+            RetryAfterSeconds: state.IsEnabled ? state.RetryAfterSeconds : null,
+            PauseQueueWorkers: state.IsEnabled && state.PauseQueueWorkers,
+            UpdatedAt: state.UpdatedAt);
     }
 }

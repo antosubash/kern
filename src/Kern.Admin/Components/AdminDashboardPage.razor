@@ -32,6 +32,14 @@
             <div class="@alertClass" role="status" aria-live="polite">@FlashMessage</div>
         }
 
+        @if (Snapshot.Maintenance is { Available: true, IsEnabled: true } maintenance)
+        {
+            <div class="kern-alert kern-alert-warning" role="status" aria-live="polite">
+                <strong>Maintenance mode active</strong>
+                (driver: @maintenance.DriverName, retry-after: @(maintenance.RetryAfterSeconds)s, queue workers: @(maintenance.PauseQueueWorkers ? "paused" : "running")).
+            </div>
+        }
+
         <section class="admin-hero" aria-labelledby="admin-heading">
             <p class="admin-eyebrow">Kern Operations · Zero JavaScript · Fail-Closed</p>
             <h1 id="admin-heading">@Snapshot.Title</h1>

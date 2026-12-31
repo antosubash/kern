@@ -110,6 +110,17 @@ public static class KernRedisExtensions
                     ownsConnection: false)));
         }
 
+        if (options.UseMaintenance)
+        {
+            services.Replace(ServiceDescriptor.Singleton<Kern.Core.Maintenance.IMaintenanceStore>(sp =>
+                new RedisMaintenanceStore(
+                    sp.GetRequiredService<IConnectionMultiplexer>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.KeyPrefix,
+                    useClientClock: options.UseClientClock,
+                    ownsConnection: false)));
+        }
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()

@@ -168,4 +168,17 @@ internal sealed class KernQueueWorkerSettlement(
         int index = Math.Clamp(attempts - 1, 0, backoff.Count - 1);
         return backoff[index];
     }
+
+    internal static async ValueTask<bool> IsPausedForMaintenanceAsync(
+        Kern.Core.Maintenance.IKernMaintenanceService? maintenance,
+        CancellationToken cancellationToken)
+    {
+        if (maintenance is null)
+        {
+            return false;
+        }
+
+        Kern.Core.Maintenance.MaintenanceState state = await maintenance.GetStateAsync(cancellationToken);
+        return state.IsEnabled && state.PauseQueueWorkers;
+    }
 }

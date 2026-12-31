@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Kern.Core;
@@ -276,14 +277,14 @@ public sealed class SchedulerEngineAndCliTests
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         const string secretPayload = "super-secret-payload-token-98765";
 
-        List<Activity> activities = [];
-        List<(string Name, long Value, Dictionary<string, object?> Tags)> measurements = [];
+        ConcurrentQueue<Activity> activities = new();
+        ConcurrentQueue<(string Name, long Value, Dictionary<string, object?> Tags)> measurements = new();
 
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static source => source.Name == KernDiagnostics.JobsName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity => activities.Add(activity),
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
@@ -304,7 +305,7 @@ public sealed class SchedulerEngineAndCliTests
                 tagMap[tag.Key] = tag.Value;
             }
 
-            measurements.Add((instrument.Name, value, tagMap));
+            measurements.Enqueue((instrument.Name, value, tagMap));
         });
         meterListener.Start();
 

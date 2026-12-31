@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -46,7 +47,7 @@ public sealed class WebhookDeliveryAndSecurityTests
                 ["task.completed"]),
             ct);
 
-        List<string> observedValues = [];
+        ConcurrentQueue<string> observedValues = new();
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static src => string.Equals(src.Name, KernDiagnostics.WebhooksName, StringComparison.Ordinal),
@@ -55,7 +56,7 @@ public sealed class WebhookDeliveryAndSecurityTests
             {
                 foreach (KeyValuePair<string, object?> tag in activity.TagObjects)
                 {
-                    observedValues.Add($"{tag.Key}={tag.Value}");
+                    observedValues.Enqueue($"{tag.Key}={tag.Value}");
                 }
             },
         };
@@ -73,7 +74,7 @@ public sealed class WebhookDeliveryAndSecurityTests
         {
             foreach (KeyValuePair<string, object?> tag in tags)
             {
-                observedValues.Add($"{tag.Key}={tag.Value}");
+                observedValues.Enqueue($"{tag.Key}={tag.Value}");
             }
         });
         meterListener.Start();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Kern.Auth;
@@ -399,7 +400,7 @@ public sealed class RedisValidationAndPackageTests
         const string secretCacheKey = "tenant:secret-user-42:token";
         const string secretPartitionKey = "user:secret-ip:203.0.113.99";
 
-        List<string> capturedTagValues = [];
+        ConcurrentQueue<string> capturedTagValues = new();
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static source =>
@@ -412,7 +413,7 @@ public sealed class RedisValidationAndPackageTests
                 {
                     if (tag.Value is not null)
                     {
-                        capturedTagValues.Add(tag.Value.ToString() ?? string.Empty);
+                        capturedTagValues.Enqueue(tag.Value.ToString() ?? string.Empty);
                     }
                 }
             },
@@ -434,7 +435,7 @@ public sealed class RedisValidationAndPackageTests
             {
                 if (tag.Value is not null)
                 {
-                    capturedTagValues.Add(tag.Value.ToString() ?? string.Empty);
+                    capturedTagValues.Enqueue(tag.Value.ToString() ?? string.Empty);
                 }
             }
         });

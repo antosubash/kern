@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -57,11 +58,13 @@ public sealed class NotificationDeliveryAndSecurityTests
         INotificationStore store = app.Services.GetRequiredService<INotificationStore>();
         KernQueueWorker worker = app.Services.GetRequiredService<KernQueueWorker>();
 
-        List<RealtimeMessage> receivedRealtime = [];
+        ConcurrentQueue<RealtimeMessage> receivedRealtime = new();
+        TaskCompletionSource<RealtimeMessage> firstRealtime = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using IAsyncDisposable sub = await backplane.SubscribeAsync(
             (msg, _) =>
             {
-                receivedRealtime.Add(msg);
+                receivedRealtime.Enqueue(msg);
+                firstRealtime.TrySetResult(msg);
                 return ValueTask.CompletedTask;
             },
             ct);
@@ -87,7 +90,8 @@ public sealed class NotificationDeliveryAndSecurityTests
         Assert.Equal(1, await store.GetUnreadCountAsync("user-1", ct));
         KernMailMessage sentMail = Assert.Single(mailTransport.SentMessages);
         Assert.Equal("Task Assigned", sentMail.Subject);
-        RealtimeMessage rt = Assert.Single(receivedRealtime);
+        RealtimeMessage rt = await firstRealtime.Task.WaitAsync(_timeout, ct);
+        Assert.Single(receivedRealtime);
         Assert.Equal("users:user-1", rt.Channel);
         Assert.Equal("notification", rt.Event);
 
@@ -226,7 +230,7 @@ public sealed class NotificationDeliveryAndSecurityTests
         const string secretBody = "CONFIDENTIAL_BODY_PAYLOAD_654";
 
         List<string> loggedMessages = [];
-        List<string> tagDump = [];
+        ConcurrentQueue<string> tagDump = new();
 
         using ActivityListener activityListener = new()
         {
@@ -236,7 +240,7 @@ public sealed class NotificationDeliveryAndSecurityTests
             {
                 foreach (KeyValuePair<string, object?> tag in activity.TagObjects)
                 {
-                    tagDump.Add($"{tag.Key}={tag.Value}");
+                    tagDump.Enqueue($"{tag.Key}={tag.Value}");
                 }
             },
         };
@@ -254,7 +258,7 @@ public sealed class NotificationDeliveryAndSecurityTests
         {
             foreach (KeyValuePair<string, object?> tag in tags)
             {
-                tagDump.Add($"{tag.Key}={tag.Value}");
+                tagDump.Enqueue($"{tag.Key}={tag.Value}");
             }
         });
         meterListener.Start();

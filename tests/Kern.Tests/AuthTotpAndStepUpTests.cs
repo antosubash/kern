@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -81,7 +82,7 @@ public sealed class AuthTotpAndStepUpTests
         await using KernPostgresTestDatabase db = await KernPostgresTestDatabase.CreateAsync(admin, cancellationToken: ct);
 
         FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero));
-        List<string> observedTags = [];
+        ConcurrentQueue<string> observedTags = new();
 
         using ActivityListener activityListener = new()
         {
@@ -91,7 +92,7 @@ public sealed class AuthTotpAndStepUpTests
             {
                 foreach (KeyValuePair<string, object?> tag in activity.TagObjects)
                 {
-                    observedTags.Add($"{tag.Key}={tag.Value}");
+                    observedTags.Enqueue($"{tag.Key}={tag.Value}");
                 }
             },
         };
@@ -109,7 +110,7 @@ public sealed class AuthTotpAndStepUpTests
         {
             foreach (KeyValuePair<string, object?> tag in tags)
             {
-                observedTags.Add($"{tag.Key}={tag.Value}");
+                observedTags.Enqueue($"{tag.Key}={tag.Value}");
             }
         });
         meterListener.Start();

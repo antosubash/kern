@@ -350,6 +350,129 @@ public sealed class DomainEventsTests
         Assert.Equal(["committed-1", "committed-2"], trace);
     }
 
+    [Fact]
+    public async Task TransactionalDispatch_PostgresCommitStagesOutboxAndRunsPostCommit_RollbackDiscardsAll()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string adminUrl = Environment.GetEnvironmentVariable("KERN_TEST_POSTGRES_URL")
+            ?? "Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern";
+
+        await using Kern.Data.Testing.KernPostgresTestDatabase database = await Kern.Data.Testing.KernPostgresTestDatabase.CreateAsync(
+            adminUrl,
+            cancellationToken: ct);
+
+        List<string> trace = [];
+        List<string> handledJobs = [];
+
+        KernOptions options = new()
+        {
+            EnableStaticAssets = false,
+            ConfigureServices = services => services.AddSingleton(handledJobs),
+            Register = static app =>
+            {
+                app.ListenQueued<OrderPlacedTestEvent, ReceiptTestJob, ReceiptTestJobHandler>(
+                    map: static ev => new ReceiptTestJob(ev.OrderId),
+                    jobName: "test.pg.receipt",
+                    configureDispatch: static d => d.Queue = "emails");
+            },
+        };
+        options.Packages.Add(new Kern.Data.KernPostgresPackage<Kern.Playground.Data.PlaygroundDbContext>(
+            pg => pg.ConnectionString = database.ConnectionString));
+        options.Packages.Add(new KernOutboxPackage(outbox =>
+        {
+            outbox.PostgresConnectionString = database.ConnectionString;
+            outbox.EnableBackgroundRelay = false;
+        }));
+        options.Packages.Add(new KernJobsPackage(jobs =>
+        {
+            jobs.PostgresConnectionString = database.ConnectionString;
+            jobs.EnableEmbeddedWorker = false;
+        }));
+        options.Packages.Add(new KernEventsPackage(events =>
+        {
+            events.ListenAtDispatch<OrderPlacedTestEvent>(
+                (_, ev, _) =>
+                {
+                    trace.Add($"at-dispatch:{ev.OrderId}");
+                    return Task.CompletedTask;
+                },
+                name: "AtDispatchRecorder");
+            events.Listen<OrderPlacedTestEvent>(
+                (_, ev, _) =>
+                {
+                    trace.Add($"post-commit:{ev.OrderId}");
+                    return Task.CompletedTask;
+                },
+                name: "PostCommitRecorder");
+        }));
+
+        await using var app = KernApp.Build([], options);
+
+        // Ensure outbox and queue schemas exist before opening user transactions.
+        await app.Services.GetRequiredService<IOutboxStore>().EnsureSchemaAsync(ct);
+        await app.Services.GetRequiredService<IQueueDriver>().EnsureSchemaAsync(ct);
+
+        await using (AsyncServiceScope migrateScope = app.Services.CreateAsyncScope())
+        {
+            Kern.Playground.Data.PlaygroundDbContext db = migrateScope.ServiceProvider.GetRequiredService<Kern.Playground.Data.PlaygroundDbContext>();
+            await db.Database.MigrateAsync(ct);
+        }
+
+        // 1. Rolled-back transaction: AtDispatch runs, but Sync post-commit and Outbox queued listener are discarded.
+        await using (AsyncServiceScope rollbackScope = app.Services.CreateAsyncScope())
+        {
+            Kern.Playground.Data.PlaygroundDbContext db = rollbackScope.ServiceProvider.GetRequiredService<Kern.Playground.Data.PlaygroundDbContext>();
+            IKernTransactionalEventDispatcher txEvents = rollbackScope.ServiceProvider.GetRequiredService<IKernTransactionalEventDispatcher>();
+
+            var strategy = db.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async token =>
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(token);
+                await txEvents.DispatchInTransactionAsync(new OrderPlacedTestEvent(100, 1000), db, "order:100", token);
+                Assert.Equal(["at-dispatch:100"], trace);
+                await tx.RollbackAsync(token);
+            }, ct);
+        }
+
+        Assert.Equal(["at-dispatch:100"], trace);
+        OutboxStats afterRollback = await app.Services.GetRequiredService<IOutboxStore>().GetStatsAsync(ct);
+        Assert.Equal(0, afterRollback.Pending);
+
+        // 2. Committed transaction: AtDispatch runs before commit, Sync runs after commit, Outbox row relays to Postgres queue.
+        trace.Clear();
+        await using (AsyncServiceScope commitScope = app.Services.CreateAsyncScope())
+        {
+            Kern.Playground.Data.PlaygroundDbContext db = commitScope.ServiceProvider.GetRequiredService<Kern.Playground.Data.PlaygroundDbContext>();
+            IKernTransactionalEventDispatcher txEvents = commitScope.ServiceProvider.GetRequiredService<IKernTransactionalEventDispatcher>();
+
+            var strategy = db.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async token =>
+            {
+                await using var tx = await db.Database.BeginTransactionAsync(token);
+                await txEvents.DispatchInTransactionAsync(new OrderPlacedTestEvent(200, 2000), db, "order:200", token);
+                Assert.Equal(["at-dispatch:200"], trace);
+                await tx.CommitAsync(token);
+            }, ct);
+        }
+
+        Assert.Equal(["at-dispatch:200", "post-commit:200"], trace);
+        OutboxStats afterCommit = await app.Services.GetRequiredService<IOutboxStore>().GetStatsAsync(ct);
+        Assert.Equal(1, afterCommit.Pending);
+
+        // Relay outbox -> Postgres queue -> process job.
+        await using (AsyncServiceScope relayScope = app.Services.CreateAsyncScope())
+        {
+            KernOutboxRelayService relay = relayScope.ServiceProvider.GetRequiredService<KernOutboxRelayService>();
+            OutboxRelayResult relayed = await relay.RelayBatchAsync(ct);
+            Assert.Equal(1, relayed.Dispatched);
+        }
+
+        Kern.Jobs.Worker.KernQueueWorker worker = app.Services.GetRequiredService<Kern.Jobs.Worker.KernQueueWorker>();
+        int processed = await worker.ProcessOnceAsync("emails", ct);
+        Assert.Equal(1, processed);
+        Assert.Equal(["receipt:200"], handledJobs);
+    }
+
     private interface IAuditableTestEvent : IKernEvent
     {
         string AuditTag { get; }

@@ -21,6 +21,7 @@ public static class KernCliApp
             "make:job",
             "make:workflow",
             "make:package",
+            "make:seeder",
             "-h",
             "--help",
             "-v",
@@ -94,6 +95,10 @@ public static class KernCliApp
             config.AddCommand<MakePackageCommand>("make:package")
                 .WithDescription("Generate an IKernPackage with options and startup validator")
                 .WithExample("make:package", "Billing");
+
+            config.AddCommand<MakeSeederCommand>("make:seeder")
+                .WithDescription("Generate an idempotent IKernSeeder under Data/Seeders/")
+                .WithExample("make:seeder", "DemoTasks");
 
             config.AddCommand<DevCommand>("dev")
                 .WithDescription("Run the development server (and Vite when present)")

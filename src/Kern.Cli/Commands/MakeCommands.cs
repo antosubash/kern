@@ -243,3 +243,14 @@ public sealed class MakePackageCommand : MakeCommandBase
     {
     }
 }
+
+/// <summary>
+/// Generates an idempotent <c>IKernSeeder</c> under <c>Data/Seeders/</c>.
+/// </summary>
+public sealed class MakeSeederCommand : MakeCommandBase
+{
+    public MakeSeederCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.Seeder)
+    {
+    }
+}

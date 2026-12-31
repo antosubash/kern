@@ -158,3 +158,26 @@ Safety guarantees enforced by `KernPostgresTestDatabase`:
 - Sets `Pooling = false` on both the admin and test connection strings so connections close cleanly before teardown.
 - Disposes (drops) the newly created database automatically if `migrateAsync` throws.
 - `DisposeAsync()` is idempotent (`Interlocked.Exchange`), terminates active backends using a parameterized `pg_terminate_backend` query, and executes `DROP DATABASE IF EXISTS "{DatabaseName}" WITH (FORCE);`.
+
+## Explicit Environment-Gated Database Seeders (`db:seed`)
+
+Register idempotent `IKernSeeder` implementations explicitly via `KernSeedingPackage` or `KernPostgresOptions.AddSeeder<TSeeder>()` (no reflection scanning — Rule 10):
+
+```csharp
+options.Packages.Add(new KernSeedingPackage(static seeders =>
+{
+    seeders.AddSeeder<PlaygroundTaskSeeder>();
+}));
+```
+
+Run seeders from the CLI or integration tests:
+
+```bash
+dotnet run -- db:seed --dry-run
+dotnet run -- db:seed
+dotnet run -- db:seed --seeder playground.tasks
+kern make:seeder DemoTasks
+```
+
+- **Fail-closed Production guard (Rule 11):** In `Production`, `db:seed` refuses any seeder with `AllowInProduction == false` and refuses even `AllowInProduction == true` seeders unless `--allow-production` is explicitly passed.
+- **Test reuse:** Call `await app.SeedAsync()` on `KernTestApp<TEntryPoint>` to run the same idempotent seeders inside isolated integration tests.

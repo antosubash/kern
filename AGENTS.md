@@ -31,57 +31,56 @@ Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/
 
 ## Rules that must hold
 
-See [RULES.md](RULES.md) for the full numbered rulebook. In particular:
+[RULES.md](RULES.md) is the single source of truth for all project rules. Key highlights:
 
 **Core, wiring and scope**
 
-- Own only the core: app, wiring, scope and routing. For everything else, look in order: .NET / ASP.NET Core standard library, a package already installed, a new package, own code.
-- Use a package's own API. Do not wrap it only to rename it.
-- Keep no global or static mutable state. Every request, job and test gets its own scope.
-- Design every subsystem to be **multi-node safe by default**: stateless web and worker nodes, shared backing storage (no sticky sessions or node-local durable state), fenced leases, authoritative database clocks across nodes, and driver interfaces so external backplanes can plug in later.
-- Keep all application wiring in one file (`Bootstrap/AppOptions.cs`). Collect and report every startup problem at once before the first request.
-- Refuse or warn about anything that isn't understood: settings, options, input fields and names. Never ignore it silently.
-- Add a setting only when two real uses need different values, and give it a safe default.
+- Own only what needs to be Kern's (app, wiring, scope, routing, and cohesive monolith primitives where third-party packages conflict with Kern's multi-node, zero-global-state, or single-database model — record rejections in `docs/decisions.md`). For protocols, drivers, and crypto, look in order: standard library, installed package, new package, own code (Rule 5).
+- Use a package's own API. Do not wrap it only to rename it (Rule 8).
+- Keep no global or static mutable state. Every request, job and test gets its own scope (Rule 9).
+- Design every subsystem to be **multi-node safe by default**: stateless web and worker nodes, shared backing storage, fenced leases, authoritative database/Redis clocks in production (falling back to `TimeProvider` only in tests), and pluggable driver interfaces (Rules 9 & 13).
+- Keep all application wiring explicit and centralized under `Bootstrap/AppOptions.cs` (splitting into `Bootstrap/` partial files or helpers if a large monolith approaches the 600-line cap, with `Bootstrap/AppOptions.cs` as the single entry point). Collect and report every startup problem at once before the first request (Rule 10).
+- Refuse or warn about anything that isn't understood: settings, options, input fields and names. Never ignore it silently (Rule 11).
+- Add a setting only when two real uses need different values, and give it a safe default (Rule 3).
 
 **Data and security**
 
-- PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`) is the single database until the maintainer decides to add a second.
-- Put guarantees in the layer that can enforce them (e.g., database constraints, strict JSON deserializers, compiler types).
-- When a change handles a secret or private field, check every way out: responses, logs, traces, error pages, queues, live connections and admin screens.
+- PostgreSQL (`Npgsql.EntityFrameworkCore.PostgreSQL`) is the single database until the maintainer decides to add a second (Rule 4).
+- Put guarantees in the layer that can enforce them (database constraints, strict JSON deserializers, compiler types, authoritative DB/Redis clocks — Rule 13).
+- When a change handles a secret or private field, check every way out: responses, logs, traces, error pages, queues, live connections and admin screens (Rule 14).
 - Never log a password, session, token or key. No secrets or personal data in the repository, tests or samples.
 
 **Code**
 
 - Target `net11.0` (C# 15) with `<Nullable>enable</Nullable>`, `<ImplicitUsings>enable</ImplicitUsings>`, `EnableNETAnalyzers=true`, `AnalysisLevel=latest-all`, `EnforceCodeStyleInBuild=true`, `TreatWarningsAsErrors=true`, and `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`BannedSymbols.txt`).
 - Format C# with `dotnet format` (`.editorconfig`); lint/format JS & TypeScript with `@biomejs/biome` (`npm run check` with `--error-on-warnings`) and strict TypeScript 7 (`npm run types:check`).
-- Hard cap of **600 lines per non-generated source file** (`.cs`, `.razor`, `.ts`, `.tsx`, `.js`, `.jsx`, `.css`), enforced by `Directory.Build.targets` and `scripts/check-file-lines.sh`.
+- Hard cap of **600 lines per non-generated source file** (`.cs`, `.razor`, `.ts`, `.tsx`, `.js`, `.jsx`, `.css`), enforced at build time for `.cs`/`.razor` (`Directory.Build.targets`) and across all seven extensions in CI (`scripts/check-file-lines.sh`).
 - Use `async`/`await` end-to-end and propagate `CancellationToken` through every I/O boundary.
-- Never use `Task.Result`, `Task.Wait()`, `.GetAwaiter().GetResult()`, `async void`, direct `new HttpClient()`, or `DateTime.Now`/`DateTime.UtcNow` in framework code (inject `TimeProvider`).
-- Prefer explicit registration and C# Source Generators over runtime reflection scanning (`Assembly.GetTypes()`).
-- Follow C# naming conventions. Name files and tests after their subject, never after a phase, round or ticket. Comments say *why*, not *what*.
+- Never use `Task.Result`, `Task.Wait()`, `.GetAwaiter().GetResult()`, `async void`, direct `new HttpClient()`, `Assembly.GetTypes()`, or `DateTime.Now`/`UtcNow` / `DateTimeOffset.Now`/`UtcNow` (inject `TimeProvider` for process-local/test time; use authoritative DB/Redis clocks for cross-node production state).
+- Follow C# naming conventions. Name files and tests after their subject, never after a phase, round or ticket. Comments say *why*, not *what* (Rule 17).
 
 **Dependencies**
 
 - Always use the latest stable versions via Central Package Management (`Directory.Packages.props`) and `samples/Kern.Playground/package.json`.
-- Add a package only if it is widely used, released in the last 12 months, and has a compatible license. Record the reason in `docs/decisions.md`.
+- Add a package only if it is widely used, released in the last 12 months, and has a compatible license. Record the reason in `docs/decisions.md` (Rule 6).
 
 ## Starting a feature
 
 A bug fix needs none of this.
 
-- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it, all checks pass, and benchmarks have been run.
+- Finish one feature before starting the next. A feature is finished when `samples/Kern.Playground` uses it, all checks pass, and benchmarks have been run (Rules 2 & 23).
 - Always run benchmarks after creating a new feature to verify there are no performance regressions (and add or update benchmarks when a feature introduces a new hot path).
-- Read `docs/decisions.md` and the current plan before designing changes.
-- Ask the user only what changes the goal or scope, cannot be undone, costs money, needs a new account or real data, or trades away security or privacy. Ask it all at once with your recommendation.
+- Read `docs/decisions.md` and the current plan before designing changes (Rule 36).
+- Ask the user only what changes the goal or scope, needs a written plan for a multi-PR feature (Rule 25), cannot be undone, costs money, needs a new account or real data, or trades away security or privacy. Ask it all at once with your recommendation.
 - Decide internal names, file layout, tests and small wording yourself.
 
 ## Tests
 
-- Write the failing test first when fixing a bug; every bug fix must include a test that fails without it.
-- Test bad input as well as good input: blank, wrong type, unknown fields, too long, too large.
-- Every subsystem has a fake for tests; all drivers pass one shared set of tests.
-- Give each test process its own database so tests can run in parallel.
-- Always run benchmarks after creating new features and measure plain-request speed against raw ASP.NET Core Minimal APIs; profile before optimizing.
+- Write the failing test first when fixing a bug; every bug fix must include a test that fails without it (Rule 18).
+- Test bad input as well as good input: blank, wrong type, unknown fields, too long, too large (Rule 20).
+- Every subsystem has a fake for tests; all drivers pass one shared set of tests (Rule 19).
+- Give each test process its own database so tests can run in parallel (Rule 21).
+- Always run benchmarks after creating new features and measure plain-request speed against raw ASP.NET Core Minimal APIs; profile before optimizing (Rule 23).
 - Never skip or weaken a test to make it pass.
 
 ### Commands
@@ -90,12 +89,13 @@ A bug fix needs none of this.
 | --- | --- | --- |
 | `dotnet restore` | root | restore NuGet packages |
 | `dotnet build --no-restore -warnaserror` | root | compile and check types/analyzers |
-| `dotnet format --verify-no-changes` | root | verify code formatting |
+| `dotnet format --verify-no-changes` | root | verify C# formatting |
+| `bash scripts/check-file-lines.sh` | root | verify 600-line file cap across all source files |
 | `dotnet test --no-build` | root | run all unit and integration tests |
 | `dotnet run --project samples/Kern.Playground` | root | run the playground web server |
 | `dotnet run --project samples/Kern.Playground -- route:list` | root | list registered playground routes |
 | `npm ci` | `samples/Kern.Playground` | install frontend packages |
-| `npm run types:check` and `npm run build` | `samples/Kern.Playground` | typecheck and build Vite assets |
+| `npm run types:check`, `npm run check`, and `npm run build` | `samples/Kern.Playground` | typecheck, lint/format (Biome), and build Vite assets |
 
 ## Pull requests, review and ship
 

@@ -1,6 +1,6 @@
 # Review guide
 
-Each pull request gets one full review for bugs, maintainability and code reuse. [RULES.md](RULES.md) and [AGENTS.md](AGENTS.md) hold the rules for the code; this file says how to judge a change against them.
+Each pull request gets one full review for bugs, maintainability and code reuse. [RULES.md](RULES.md) is the single source of truth for the rules (with [AGENTS.md](AGENTS.md) providing agent workflow context); this file says how to judge a change against them.
 
 ## Labels
 
@@ -14,7 +14,7 @@ Each pull request gets one full review for bugs, maintainability and code reuse.
 - Silently ignores unknown settings, options, input fields or names instead of refusing or warning about them.
 - Reports only the first startup/wiring problem instead of reporting all startup problems before the first request.
 - Breaks the Inertia protocol (initial HTML vs `X-Inertia` JSON, `Vary: X-Inertia`, `409` version mismatch, `302 -> 303` on non-GET redirects, partial reloads, or HTML escaping of `data-page`).
-- Breaks a rule in [RULES.md](RULES.md) or under "Rules that must hold" in [AGENTS.md](AGENTS.md), or a shared contract in the plan.
+- Breaks a rule in [RULES.md](RULES.md) or a shared contract in the plan.
 - Adds a NuGet or npm package without meeting Rule 6 (widely used, released in the last 12 months, suitable license) or without recording the decision in `docs/decisions.md`.
 - Copies logic that .NET, ASP.NET Core, Kern or an installed package already has, or wraps a package only to rename its API.
 - Tells the reader something untrue in the documentation or leaves guide examples untested.
@@ -32,14 +32,14 @@ Each pull request gets one full review for bugs, maintainability and code reuse.
 
 ## Always check
 
-- Zero global/static mutable state; time comes from `TimeProvider`, never `DateTime.Now` or `DateTime.UtcNow`.
-- Multi-node safe by default: no sticky-session or single-machine assumptions; cross-node leases use fencing tokens and the database clock in production, and cluster-wide work uses deduplicated durable queues/workflows rather than in-process timers.
-- All application wiring lives in one place (`Bootstrap/AppOptions.cs`), and startup validation collects and reports every problem at once before the first request.
+- Zero global/static mutable state; process-local and test time comes from `TimeProvider` (never `DateTime.Now`/`UtcNow` or `DateTimeOffset.Now`/`UtcNow`), while cross-node production leases and expirations use the authoritative database or Redis clock (Rule 13).
+- Multi-node safe by default: no sticky-session or single-machine assumptions; cross-node leases use fencing tokens and the database/Redis clock in production, and cluster-wide work uses deduplicated durable queues/workflows rather than in-process timers.
+- All application wiring is explicit and centralized under `Bootstrap/AppOptions.cs` (with `Bootstrap/` partial files or helpers allowed when approaching the 600-line cap), and startup validation collects and reports every problem at once before the first request.
 - Unknown settings, options, input fields and names are refused or warned about, never silently ignored.
 - Bad inputs are tested alongside good inputs: blank, wrong type, unknown fields, too long, too large.
 - A bug fix has a test that fails without it.
 - Every subsystem has a test fake, and all drivers pass one shared test suite.
-- No `Task.Result`, `Task.Wait()`, `.GetAwaiter().GetResult()`, `async void`, or direct `new HttpClient()`.
+- No `Task.Result`, `Task.Wait()`, `.GetAwaiter().GetResult()`, `async void`, direct `new HttpClient()`, or `Assembly.GetTypes()`.
 - `CancellationToken` is propagated through every async I/O boundary.
 - Every new package is recorded in `docs/decisions.md` with its reason, license, and release check.
 - A feature is exercised by `samples/Kern.Playground` before being marked finished.

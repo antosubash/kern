@@ -13,3 +13,4 @@ P:System.DateTimeOffset.UtcNow;Inject TimeProvider instead of reading system clo
 M:System.Net.Http.HttpClient.#ctor;Use IHttpClientFactory instead of instantiating HttpClient directly.
 M:System.Net.Http.HttpClient.#ctor(System.Net.Http.HttpMessageHandler);Use IHttpClientFactory instead of instantiating HttpClient directly.
 M:System.Net.Http.HttpClient.#ctor(System.Net.Http.HttpMessageHandler,System.Boolean);Use IHttpClientFactory instead of instantiating HttpClient directly.
+M:System.Reflection.Assembly.GetTypes;Prefer explicit wiring or C# Source Generators over runtime reflection scanning.

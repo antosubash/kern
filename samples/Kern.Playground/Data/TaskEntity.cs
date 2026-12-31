@@ -1,10 +1,11 @@
 using Kern.Core.Audit;
+using Kern.Data.Conventions;
 using NpgsqlTypes;
 
 namespace Kern.Playground.Data;
 
 [KernAuditable("task")]
-public sealed class TaskEntity
+public sealed class TaskEntity : IConcurrencyEntity
 {
     public int Id { get; set; }
 
@@ -18,6 +19,8 @@ public sealed class TaskEntity
     public DateTimeOffset CreatedAt { get; set; }
 
     public string? OwnerId { get; set; }
+
+    public uint RowVersion { get; set; }
 
     public NpgsqlTsVector SearchVector { get; set; } = null!;
 }

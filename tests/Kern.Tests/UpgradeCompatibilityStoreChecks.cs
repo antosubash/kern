@@ -202,4 +202,104 @@ public sealed partial class UpgradeCompatibilityTests
                 cancellationToken));
         }
     }
+
+    private static async Task<(string RecoveryHash, byte[] CredentialId, string ChallengeHash)> SeedMfaAndPasskeyStoresAsync(
+        string connectionString,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        string recoveryHash = Kern.Auth.TotpCrypto.HashNormalizedRecoveryCode("ABCD-EFGH-JKLM-NPQR");
+        await using (Kern.Auth.Stores.PostgresTwoFactorStore twoFactorStore = new(connectionString, timeProvider, useClientClock: true))
+        {
+            await twoFactorStore.EnsureSchemaAsync(cancellationToken);
+            await twoFactorStore.UpsertPendingTotpAsync(_sessionUserId, "protected-upgrade-secret", cancellationToken);
+            Assert.True(await twoFactorStore.EnableTotpAsync(_sessionUserId, initialTimeStep: 1000, [recoveryHash], cancellationToken));
+        }
+
+        byte[] credentialId = [10, 20, 30, 40, 50, 60, 70, 80];
+        await using (Kern.Auth.Stores.PostgresPasskeyStore passkeyStore = new(connectionString, timeProvider, useClientClock: true))
+        {
+            await passkeyStore.EnsureSchemaAsync(cancellationToken);
+            Microsoft.AspNetCore.Identity.UserPasskeyInfo passkey = new(
+                credentialId,
+                [1, 2, 3, 4],
+                _fixedNow,
+                signCount: 3,
+                ["internal"],
+                isUserVerified: true,
+                isBackupEligible: false,
+                isBackedUp: false,
+                attestationObject: [5, 6],
+                clientDataJson: [7, 8])
+            {
+                Name = "Upgrade Passkey",
+                Aaguid = [9, 10, 11, 12],
+            };
+            await passkeyStore.AddOrUpdateAsync(_sessionUserId, passkey, cancellationToken);
+        }
+
+        const string challengeHash = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899";
+        await using (Kern.Auth.Stores.PostgresPasskeyChallengeStore challengeStore = new(connectionString, timeProvider, useClientClock: true))
+        {
+            await challengeStore.EnsureSchemaAsync(cancellationToken);
+            await challengeStore.CreateAsync(
+                Guid.CreateVersion7(),
+                challengeHash,
+                Kern.Auth.PasskeyChallengePurposes.Assertion,
+                _sessionUserId,
+                """{"challenge":"upgrade"}""",
+                _fixedNow.AddMinutes(10),
+                cancellationToken);
+        }
+
+        return (recoveryHash, credentialId, challengeHash);
+    }
+
+    private static async Task VerifyUpgradedMfaAndPasskeyStoresAsync(
+        string connectionString,
+        TimeProvider timeProvider,
+        string recoveryHash,
+        byte[] credentialId,
+        string challengeHash,
+        CancellationToken cancellationToken)
+    {
+        await using (Kern.Auth.Stores.PostgresTwoFactorStore upgradedTwoFactor = new(connectionString, timeProvider, useClientClock: true))
+        {
+            await upgradedTwoFactor.EnsureSchemaAsync(cancellationToken);
+            Kern.Auth.TotpRecord? totp = await upgradedTwoFactor.GetTotpAsync(_sessionUserId, cancellationToken);
+            Assert.NotNull(totp);
+            Assert.True(totp.IsEnabled);
+            Assert.Equal(1000, totp.LastUsedTimeStep);
+            Assert.Equal(1, await upgradedTwoFactor.CountRemainingRecoveryCodesAsync(_sessionUserId, cancellationToken));
+            Assert.False(await upgradedTwoFactor.TryRecordTotpTimeStepAsync(_sessionUserId, 1000, cancellationToken));
+            Assert.True(await upgradedTwoFactor.ConsumeRecoveryCodeAsync(_sessionUserId, recoveryHash, cancellationToken));
+        }
+
+        await using (Kern.Auth.Stores.PostgresPasskeyStore upgradedPasskeys = new(connectionString, timeProvider, useClientClock: true))
+        {
+            await upgradedPasskeys.EnsureSchemaAsync(cancellationToken);
+            Microsoft.AspNetCore.Identity.UserPasskeyInfo? passkey = await upgradedPasskeys.FindAsync(_sessionUserId, credentialId, cancellationToken);
+            Assert.NotNull(passkey);
+            Assert.Equal("Upgrade Passkey", passkey.Name);
+            Assert.Equal(3u, passkey.SignCount);
+            Assert.False(await upgradedPasskeys.TryUpdateSignCountAsync(_sessionUserId, credentialId, 2, cancellationToken));
+            Assert.True(await upgradedPasskeys.TryUpdateSignCountAsync(_sessionUserId, credentialId, 4, cancellationToken));
+        }
+
+        await using (Kern.Auth.Stores.PostgresPasskeyChallengeStore upgradedChallenges = new(connectionString, timeProvider, useClientClock: true))
+        {
+            await upgradedChallenges.EnsureSchemaAsync(cancellationToken);
+            Kern.Auth.PasskeyChallengeRecord? consumed = await upgradedChallenges.ConsumeAsync(
+                challengeHash,
+                Kern.Auth.PasskeyChallengePurposes.Assertion,
+                _sessionUserId,
+                cancellationToken);
+            Assert.NotNull(consumed);
+            Assert.Null(await upgradedChallenges.ConsumeAsync(
+                challengeHash,
+                Kern.Auth.PasskeyChallengePurposes.Assertion,
+                _sessionUserId,
+                cancellationToken));
+        }
+    }
 }

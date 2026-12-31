@@ -326,3 +326,37 @@ dotnet run --project samples/Kern.Playground -- auth:token-revoke <token-id>
 | `POST /api/auth/tokens` | Issues a new Personal Access Token (`{ name, scopes?, expiresInDays? }`), returning `201 Created` with `{ token, plaintextToken }` once (requires `tokens:write` scope for API tokens). |
 | `DELETE /api/auth/tokens/{tokenId}` | Revokes an owned API token immediately across all nodes (requires `tokens:write` scope for API tokens). |
 | `GET /api/tokens/verify` | Verifies cookie or `Authorization: Bearer` authentication with `tasks:read` scope, returning `{ userId, tokenId, scopes }`. |
+| `GET /api/auth/security` | Authenticated. Returns `{ totpEnabled, remainingRecoveryCodes, totpConfirmedAt, stepUpFresh, authTime, passkeys }`. |
+| `POST /api/auth/step-up` | Authenticated, rate-limited (`auth-login`). Re-authenticates with `{ password }`, rotates `kern:sid`, stamps fresh `auth_time`, and revokes the prior session. |
+| `POST /api/auth/step-up/check` | Authenticated + `.RequireRecentAuthentication()`. Returns `200 OK` when fresh or `403` `step_up_required` when stale or bearer-authenticated. |
+| `POST /api/auth/totp/enroll` | Authenticated + `.RequireRecentAuthentication()`, rate-limited (`auth-totp`). Generates a 20-byte CSPRNG TOTP secret, stores it encrypted via Data Protection, and returns `{ sharedSecretBase32, provisioningUri }`. |
+| `POST /api/auth/totp/confirm` | Authenticated, rate-limited (`auth-totp`). Verifies `{ code }`, enables TOTP with replay prevention (`last_used_time_step`), returns one-time `{ recoveryCodes }`, and revokes all other sessions (Rule 15). |
+| `POST /api/auth/totp/verify` | Authenticated, rate-limited (`auth-totp`). Verifies `{ code }` (rejecting replays within the drift window) and elevates the session with `amr = "totp"`. |
+| `POST /api/auth/totp/recovery` | Authenticated, rate-limited (`auth-recovery`). Atomically consumes a one-time SHA-256-hashed recovery code and elevates the session with `amr = "recovery"`. |
+| `POST /api/auth/totp/recovery/regenerate` | Authenticated + `.RequireRecentAuthentication()`, rate-limited (`auth-recovery`). Replaces recovery codes and returns the new plaintext codes once. |
+| `DELETE /api/auth/totp` | Authenticated + `.RequireRecentAuthentication()`, rate-limited (`auth-totp`). Disables TOTP, deletes recovery codes, and revokes all other sessions (Rule 15). |
+| `POST /api/auth/passkeys/register/options` | Authenticated + `.RequireRecentAuthentication()`, rate-limited (`auth-passkey`). Generates WebAuthn creation options via `PasskeyHandler<TUser>` and persists a single-use hashed challenge. |
+| `POST /api/auth/passkeys/register` | Authenticated + `.RequireRecentAuthentication()`, rate-limited (`auth-passkey`). Atomically consumes the attestation challenge, verifies the credential, persists the passkey, and revokes all other sessions (Rule 15). |
+| `POST /api/auth/passkeys/assert/options` | Anonymous, rate-limited (`auth-passkey`). Generates WebAuthn request options and persists a single-use hashed assertion challenge. |
+| `POST /api/auth/passkeys/assert` | Anonymous, rate-limited (`auth-passkey`). Atomically consumes the challenge, verifies the assertion and monotonic `sign_count`, and signs in with `amr = "passkey"`. |
+| `DELETE /api/auth/passkeys/{credentialId}` | Authenticated + `.RequireRecentAuthentication()`, rate-limited (`auth-passkey`). Removes an owned passkey and revokes all other sessions (Rule 15). |
+
+## Two-Factor Authentication (TOTP & Recovery Codes), Passkeys & Step-Up Auth
+
+`Kern.Auth` includes multi-node safe TOTP, one-time recovery codes, WebAuthn passkeys (built directly on ASP.NET Core 11's `PasskeyHandler<TUser>`), and step-up re-authentication with **zero new NuGet packages**:
+
+- **TOTP (`IKernTwoFactorManager` / `ITwoFactorStore` / `TotpCrypto`):** RFC 4226 / RFC 6238 HMAC-SHA1 using `CryptographicOperations.FixedTimeEquals`, 20-byte CSPRNG secrets encrypted at rest with `IDataProtectionProvider` (`Kern.Auth.TotpSecret.v1`), and RFC 4648 Base32 `otpauth://totp/...` provisioning URIs. Replay within the ±1 drift window (`TotpAllowedDriftSteps`) is prevented atomically across nodes by updating `last_used_time_step` only when `last_used_time_step IS NULL OR last_used_time_step < @step`.
+- **One-time recovery codes:** CSPRNG codes (`XXXX-XXXX-XXXX-XXXX`) stored exclusively as SHA-256 hashes in `kern_auth_recovery_codes` and consumed atomically on first use (`consumed_at IS NULL`). Plaintext codes are returned once on enable or regenerate and redacted from `ToString()`, logs, and telemetry (Rule 14).
+- **Passkeys / WebAuthn (`IKernPasskeyManager` / `IPasskeyStore` / `IPasskeyChallengeStore`):** Delegates attestation and assertion verification directly to `Microsoft.AspNetCore.Identity.PasskeyHandler<TUser>`. Challenges are stored only as `SHA-256(challengeHandle)` in `kern_auth_passkey_challenges` with TTL and atomic single-use consumption (`purpose IN ('attestation', 'assertion')`). Sign counters update atomically in `kern_auth_passkeys` (`0 -> 0` permitted; otherwise `new_sign_count > stored_sign_count`).
+- **Step-up re-authentication & Rule 15 revocation:** `IKernSessionManager.SignInAsync` stamps a fresh `auth_time` claim (Unix epoch seconds). `.RequireRecentAuthentication(TimeSpan? maxAge)` returns `403 Forbidden` with `error: "step_up_required"` when `auth_time` is missing, stale, or the request uses an API bearer token. `ElevateSessionAsync` rotates `kern:sid`, refreshes `auth_time` / `amr`, and revokes the prior session. Enrolling or removing TOTP or a passkey invokes `RevokeOtherForUserAsync` to revoke all other active sessions and abort their SignalR connections across every node.
+- **Additive PostgreSQL schema (`PostgresMfaSchema`):** Provisions `kern_auth_totp`, `kern_auth_recovery_codes`, `kern_auth_passkeys`, and `kern_auth_passkey_challenges` via a lock-free `to_regclass(...)` fast-path and advisory lock **`739182659`**, leaving `kern_auth_sessions` and advisory lock `739182648` untouched. `auth:prune` also deletes expired and consumed passkey challenges.
+
+| `KernAuthOptions` Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `TotpIssuer` | `string` | `"Kern"` | Issuer label placed in `otpauth://totp/...` provisioning URIs. |
+| `TotpAllowedDriftSteps` | `int` | `1` | Allowed 30-second clock drift steps on each side (`0..2`). |
+| `RecoveryCodeCount` | `int` | `10` | Number of one-time recovery codes generated (`1..32`). |
+| `PasskeyChallengeLifetime` | `TimeSpan` | `5m` | TTL for server-side single-use WebAuthn challenges (`> 0` and `<= 30m`). |
+| `PasskeyServerDomain` | `string?` | `null` | Optional bare RP ID hostname; when `null`, derived from request host. |
+| `ConfigurePasskeys` | `Action<IdentityPasskeyOptions>?` | `null` | Escape hatch directly onto ASP.NET Core 11's native `IdentityPasskeyOptions`. |
+

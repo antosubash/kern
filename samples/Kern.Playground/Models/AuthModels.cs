@@ -93,7 +93,8 @@ public sealed record AccountPageProps(
     string CurrentSessionId,
     string PrivateChannel,
     string RealtimeHubPath,
-    IReadOnlyList<AccountSessionItem> Sessions);
+    IReadOnlyList<AccountSessionItem> Sessions,
+    AccountSecuritySummary Security);
 
 public sealed record PlaygroundUserRecord(
     string Id,

@@ -8,6 +8,23 @@ export interface AccountPageProps {
   readonly privateChannel: string;
   readonly realtimeHubPath: string;
   readonly sessions: readonly AccountSessionItem[];
+  readonly security: AccountSecuritySummary;
+}
+
+export interface AccountPasskeyItem {
+  readonly credentialId: string;
+  readonly name: string | null;
+  readonly signCount: number;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+}
+
+export interface AccountSecuritySummary {
+  readonly totpEnabled: boolean;
+  readonly remainingRecoveryCodes: number;
+  readonly totpConfirmedAt: string | null;
+  readonly stepUpFresh: boolean;
+  readonly passkeys: readonly AccountPasskeyItem[];
 }
 
 export interface AccountSessionItem {

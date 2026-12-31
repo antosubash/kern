@@ -45,6 +45,8 @@ public static partial class KernAuthValidator
             errors.Add("PasswordResetTokenLifetime must be greater than zero.");
         }
 
+        ValidateMfaAndPasskeyOptions(options, errors);
+
         if (!Enum.IsDefined(options.SameSite))
         {
             errors.Add($"SameSite value '{options.SameSite}' is not defined.");
@@ -274,6 +276,53 @@ public static partial class KernAuthValidator
         {
             // KernPostgresValidator never echoes raw connection string keys or values.
             errors.Add(ex.Message);
+        }
+    }
+
+    private static void ValidateMfaAndPasskeyOptions(KernAuthOptions options, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(options.TotpIssuer))
+        {
+            errors.Add("TotpIssuer must not be null, empty, or whitespace.");
+        }
+        else if (options.TotpIssuer.Length > 128
+            || options.TotpIssuer.Contains(':', StringComparison.Ordinal)
+            || options.TotpIssuer.Any(char.IsControl))
+        {
+            errors.Add("TotpIssuer must be at most 128 characters and must not contain ':' or control characters.");
+        }
+
+        if (options.TotpAllowedDriftSteps is < 0 or > 2)
+        {
+            errors.Add("TotpAllowedDriftSteps must be between 0 and 2.");
+        }
+
+        if (options.RecoveryCodeCount is < 1 or > 32)
+        {
+            errors.Add("RecoveryCodeCount must be between 1 and 32.");
+        }
+
+        if (options.PasskeyChallengeLifetime <= TimeSpan.Zero
+            || options.PasskeyChallengeLifetime > TimeSpan.FromMinutes(30))
+        {
+            errors.Add("PasskeyChallengeLifetime must be greater than zero and at most 30 minutes.");
+        }
+
+        if (options.PasskeyServerDomain is not null)
+        {
+            string domain = options.PasskeyServerDomain;
+            if (string.IsNullOrWhiteSpace(domain)
+                || domain.Length > 253
+                || domain.Any(static ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
+                || domain.Contains("://", StringComparison.Ordinal)
+                || domain.Contains('/', StringComparison.Ordinal)
+                || domain.Contains('?', StringComparison.Ordinal)
+                || domain.Contains('#', StringComparison.Ordinal)
+                || domain.Contains(':', StringComparison.Ordinal)
+                || Uri.CheckHostName(domain) == UriHostNameType.Unknown)
+            {
+                errors.Add("PasskeyServerDomain must be a valid bare hostname without scheme, port, or path.");
+            }
         }
     }
 }

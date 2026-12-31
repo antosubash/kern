@@ -85,6 +85,20 @@ public sealed class PostgresAuthSessionStore : IAuthSessionStore, IAsyncDisposab
         RETURNING id;
         """;
 
+    private const string _revokeOtherForUserDbClockSql = """
+        UPDATE kern_auth_sessions
+        SET revoked_at = now()
+        WHERE user_id = @userId AND id <> @exceptId AND revoked_at IS NULL AND expires_at > now()
+        RETURNING id;
+        """;
+
+    private const string _revokeOtherForUserClientClockSql = """
+        UPDATE kern_auth_sessions
+        SET revoked_at = @now
+        WHERE user_id = @userId AND id <> @exceptId AND revoked_at IS NULL AND expires_at > @now
+        RETURNING id;
+        """;
+
     private const string _listActiveAllDbClockSql = """
         SELECT id, user_id, created_at, last_seen_at, expires_at, revoked_at
         FROM kern_auth_sessions
@@ -288,6 +302,38 @@ public sealed class PostgresAuthSessionStore : IAuthSessionStore, IAsyncDisposab
             _revokeAllForUserDbClockSql,
             _revokeAllForUserClientClockSql,
             ("userId", NpgsqlDbType.Text, userId));
+
+        List<Guid> revokedIds = [];
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            revokedIds.Add(reader.GetGuid(0));
+        }
+
+        return revokedIds;
+    }
+
+    public async Task<IReadOnlyList<Guid>> RevokeOtherForUserAsync(
+        string userId,
+        Guid exceptSessionId,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (exceptSessionId == Guid.Empty)
+        {
+            return await RevokeAllForUserAsync(userId, cancellationToken);
+        }
+
+        await EnsureInitializedAsync(cancellationToken);
+
+        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using NpgsqlCommand command = ClockedCommand(
+            connection,
+            _revokeOtherForUserDbClockSql,
+            _revokeOtherForUserClientClockSql,
+            ("userId", NpgsqlDbType.Text, userId),
+            ("exceptId", NpgsqlDbType.Uuid, exceptSessionId));
 
         List<Guid> revokedIds = [];
         await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);

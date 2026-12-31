@@ -33,6 +33,7 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
     private readonly FakeMailState _mailState = new();
     private readonly FakeJobState _jobState = new();
     private readonly FakeRealtimeState _realtimeState = new();
+    private readonly FakeEventState _eventState = new();
     private readonly TestWebApplicationFactory _factory;
 
     private KernPostgresTestDatabase? _postgresDatabase;
@@ -40,6 +41,7 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
     private bool _hasQueueFake;
     private bool _hasStorageFake;
     private bool _hasRealtimeFake;
+    private bool _hasEventsFake;
     private bool _initialized;
     private int _disposed;
 
@@ -56,6 +58,12 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
         Jobs = new KernJobAssertions(_jobState, () => Services);
         Storage = new KernStorageAssertions(() => Services);
         Realtime = new KernRealtimeAssertions(_realtimeState);
+        Events = new KernEventAssertions(_eventState);
+
+        if (_options.UseFakeEvents)
+        {
+            _eventState.SetSuppression(FakeEventSuppressionMode.All, []);
+        }
 
         _factory = new TestWebApplicationFactory(this);
     }
@@ -107,6 +115,15 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
         get
         {
             EnsureRealtimeAvailable();
+            return field;
+        }
+    }
+
+    public KernEventAssertions Events
+    {
+        get
+        {
+            EnsureEventsAvailable();
             return field;
         }
     }
@@ -281,6 +298,15 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
         }
     }
 
+    private void EnsureEventsAvailable()
+    {
+        _ = Services;
+        if (!_hasEventsFake)
+        {
+            throw new InvalidOperationException("KernEventsPackage is not registered in this application.");
+        }
+    }
+
     private void ConfigureWebHost(IWebHostBuilder builder)
     {
         if (_options.EnvironmentName is not null)
@@ -315,9 +341,22 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
             SwapStorageFakes(services);
             SwapRealtimeFakes(services);
             SwapAuthSessionFakes(services);
+            SwapEventInterceptor(services);
 
             _options.ConfigureServices?.Invoke(services);
         });
+    }
+
+    private void SwapEventInterceptor(IServiceCollection services)
+    {
+        if (!HasService<Kern.Core.Events.IKernEventDispatcher>(services))
+        {
+            return;
+        }
+
+        _hasEventsFake = true;
+        services.RemoveAll<Kern.Core.Events.IKernEventDispatchInterceptor>();
+        services.AddSingleton<Kern.Core.Events.IKernEventDispatchInterceptor>(_eventState);
     }
 
     private void SwapMailFakes(IServiceCollection services)

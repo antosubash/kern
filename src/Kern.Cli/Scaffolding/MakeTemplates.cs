@@ -367,4 +367,74 @@ internal static class MakeTemplates
 
         return (new Dictionary<string, string>(StringComparer.Ordinal) { [seederPath] = content }, snippet);
     }
+
+    public static (IReadOnlyDictionary<string, string> Files, string Snippet) BuildEvent(
+        string name,
+        string rootNamespace)
+    {
+        string className = name.EndsWith("Event", StringComparison.Ordinal) ? name : $"{name}Event";
+        string eventPath = Path.Combine("Events", $"{className}.cs");
+
+        string content = $$"""
+            using Kern.Core.Events;
+
+            namespace {{rootNamespace}}.Events;
+
+            public sealed record {{className}}(Guid EntityId) : IKernEvent;
+
+            """;
+
+        string snippet = $$"""
+            // Dispatch from any handler or service:
+            using {{rootNamespace}}.Events;
+
+            await eventDispatcher.DispatchAsync(new {{className}}(entity.Id), cancellationToken);
+            """;
+
+        return (new Dictionary<string, string>(StringComparer.Ordinal) { [eventPath] = content }, snippet);
+    }
+
+    public static (IReadOnlyDictionary<string, string> Files, string Snippet) BuildListener(
+        string name,
+        string rootNamespace)
+    {
+        string className = name.EndsWith("Listener", StringComparison.Ordinal) ? name : $"{name}Listener";
+        string baseName = name.EndsWith("Listener", StringComparison.Ordinal) && name.Length > "Listener".Length
+            ? name[..^"Listener".Length]
+            : name;
+        string eventName = $"{baseName}Event";
+        string listenerPath = Path.Combine("Listeners", $"{className}.cs");
+
+        string content = $$"""
+            using Kern.Core.Events;
+            using {{rootNamespace}}.Events;
+
+            namespace {{rootNamespace}}.Listeners;
+
+            public sealed class {{className}} : IKernEventListener<{{eventName}}>
+            {
+                public Task HandleAsync({{eventName}} @event, CancellationToken cancellationToken)
+                {
+                    ArgumentNullException.ThrowIfNull(@event);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return Task.CompletedTask;
+                }
+            }
+
+            """;
+
+        string snippet = $$"""
+            // In Bootstrap/AppOptions.cs:
+            using Kern.Core.Events;
+            using {{rootNamespace}}.Events;
+            using {{rootNamespace}}.Listeners;
+
+            options.Packages.Add(new KernEventsPackage(static events =>
+            {
+                events.Listen<{{eventName}}, {{className}}>();
+            }));
+            """;
+
+        return (new Dictionary<string, string>(StringComparer.Ordinal) { [listenerPath] = content }, snippet);
+    }
 }

@@ -28,6 +28,7 @@ public static class KernDiagnostics
     public const string PermissionsName = "Kern.Permissions";
     public const string SettingsName = "Kern.Settings";
     public const string AuditName = "Kern.Audit";
+    public const string EventsName = "Kern.Events";
 
     public const string Version = "1.0.0";
 
@@ -51,6 +52,7 @@ public static class KernDiagnostics
         PermissionsName,
         SettingsName,
         AuditName,
+        EventsName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -73,6 +75,7 @@ public static class KernDiagnostics
         PermissionsName,
         SettingsName,
         AuditName,
+        EventsName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -111,6 +114,8 @@ public static class KernDiagnostics
 
     public static ActivitySource AuditSource { get; } = new(AuditName, Version);
 
+    public static ActivitySource EventsSource { get; } = new(EventsName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -146,6 +151,8 @@ public static class KernDiagnostics
     public static Meter SettingsMeter { get; } = new(SettingsName, Version);
 
     public static Meter AuditMeter { get; } = new(AuditName, Version);
+
+    public static Meter EventsMeter { get; } = new(EventsName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -291,6 +298,11 @@ public static class KernDiagnostics
         "kern.audit.events",
         unit: "{event}",
         description: "Number of audit trail events recorded by Kern.");
+
+    public static Counter<long> EventsDispatched { get; } = EventsMeter.CreateCounter<long>(
+        "kern.events.dispatched",
+        unit: "{event}",
+        description: "Number of domain event listener executions dispatched by Kern.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

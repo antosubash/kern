@@ -44,7 +44,7 @@ dotnet run --project samples/Kern.Playground
 - [CLI Reference](docs/kern/cli.md) — `kern new`, `kern dev`, `kern verify`, and app commands
 - [Upgrading](docs/kern/upgrading.md) — Zero-downtime multi-node upgrade guide
 - [Benchmarks](docs/kern/benchmarks.md) — Hot-path and cross-framework performance numbers
-- [All Guides](docs/kern/) — Full subsystem guides (`data`, `queues`, `workflows`, `auth`, `realtime`, `ai`, `admin`, and more)
+- [All Guides](docs/kern/) — Full subsystem guides (`data`, `queues`, `workflows`, `events`, `auth`, `realtime`, `ai`, `admin`, and more)
 - Contributing: [RULES.md](RULES.md) · [REVIEW.md](REVIEW.md) · [docs/decisions.md](docs/decisions.md)
 
 ## License

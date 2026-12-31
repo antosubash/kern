@@ -28,6 +28,9 @@ public static class KernDataExtensions
             services.TryAddSingleton<Conventions.KernEntityConventionsInterceptor>();
         }
 
+        services.TryAddSingleton<Events.KernTransactionEventsInterceptor>();
+        services.TryAddScoped<Events.IKernTransactionalEventDispatcher, Events.KernTransactionalEventDispatcher>();
+
         services.AddDbContextPool<TContext>((serviceProvider, dbOptions) =>
         {
             dbOptions.UseNpgsql(normalizedConnectionString, npgsql =>
@@ -47,6 +50,8 @@ public static class KernDataExtensions
             {
                 dbOptions.AddInterceptors(serviceProvider.GetRequiredService<Conventions.KernEntityConventionsInterceptor>());
             }
+
+            dbOptions.AddInterceptors(serviceProvider.GetRequiredService<Events.KernTransactionEventsInterceptor>());
 
             if (options.EnableDetailedErrors)
             {

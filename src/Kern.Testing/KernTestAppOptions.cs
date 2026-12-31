@@ -62,6 +62,12 @@ public sealed class KernTestAppOptions
     }
 
     /// <summary>
+    /// Gets or sets whether real domain event listeners are suppressed by default (events are still recorded).
+    /// Defaults to <c>false</c> so integration tests execute real listeners unless opted in here or via <c>app.Events.Fake()</c>.
+    /// </summary>
+    public bool UseFakeEvents { get; set; }
+
+    /// <summary>
     /// Gets or sets the starting UTC timestamp for the per-instance <c>FakeTimeProvider</c>.
     /// </summary>
     public DateTimeOffset? StartTimeUtc { get; set; }

@@ -16,6 +16,8 @@ public enum MakeArtifactKind
     Workflow,
     Package,
     Seeder,
+    Event,
+    Listener,
 }
 
 /// <summary>
@@ -268,6 +270,8 @@ public static partial class MakeScaffolder
             MakeArtifactKind.Workflow => MakeTemplates.BuildWorkflow(name, slug, rootNamespace),
             MakeArtifactKind.Package => MakeTemplates.BuildPackage(name, rootNamespace),
             MakeArtifactKind.Seeder => MakeTemplates.BuildSeeder(name, slug, rootNamespace),
+            MakeArtifactKind.Event => MakeTemplates.BuildEvent(name, rootNamespace),
+            MakeArtifactKind.Listener => MakeTemplates.BuildListener(name, rootNamespace),
             _ => throw new InvalidOperationException($"Unsupported generator kind '{request.Kind}'."),
         };
     }

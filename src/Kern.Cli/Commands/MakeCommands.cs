@@ -254,3 +254,25 @@ public sealed class MakeSeederCommand : MakeCommandBase
     {
     }
 }
+
+/// <summary>
+/// Generates a typed <c>IKernEvent</c> record under <c>Events/</c>.
+/// </summary>
+public sealed class MakeEventCommand : MakeCommandBase
+{
+    public MakeEventCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.Event)
+    {
+    }
+}
+
+/// <summary>
+/// Generates a typed <c>IKernEventListener&lt;TEvent&gt;</c> under <c>Listeners/</c>.
+/// </summary>
+public sealed class MakeListenerCommand : MakeCommandBase
+{
+    public MakeListenerCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.Listener)
+    {
+    }
+}

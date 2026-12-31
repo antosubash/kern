@@ -3,12 +3,9 @@ using System.Security.Claims;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
 using Kern.Inertia;
-using Kern.Jobs;
 using Kern.Playground.Authorization;
-using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
-using Kern.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -136,27 +133,21 @@ public static class TasksHandler
         HttpContext httpContext,
         CreateTaskRequest request,
         ITaskRepository repository,
-        HybridCache cache,
-        IKernQueue queue,
-        IKernBroadcaster broadcaster,
+        Kern.Core.Events.IKernEventDispatcher events,
         Kern.Core.UI.IKernFlash flash,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(repository);
-        ArgumentNullException.ThrowIfNull(cache);
-        ArgumentNullException.ThrowIfNull(queue);
-        ArgumentNullException.ThrowIfNull(broadcaster);
+        ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(flash);
 
         string? ownerId = httpContext.User.Identity?.IsAuthenticated == true
             ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
             : null;
         TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken, ownerId);
-        await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
-        _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
-        await broadcaster.InvalidateAsync("tasks", cancellationToken);
+        await events.DispatchAsync(new Kern.Playground.Events.TaskCreatedEvent(task.Id, task.Title), cancellationToken);
         flash.Success("Task created.");
         return Results.Redirect(Kern.Playground.Routes.AppRoutes.TasksIndex());
     }

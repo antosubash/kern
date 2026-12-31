@@ -1,0 +1,1 @@
+- Added typed domain events and queued listeners (`KernEventsPackage`, `IKernEventDispatcher`, `IKernTransactionalEventDispatcher`, `ListenQueued`, `event:list`, `kern make:event`, `kern make:listener`, OpenTelemetry `Kern.Events` diagnostics, and `KernTestApp.Events` assertions).

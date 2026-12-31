@@ -1,4 +1,5 @@
 using Kern.AI.Commands;
+using Kern.AI.Embeddings;
 using Kern.AI.Stores;
 using Kern.AI.Tools;
 using Kern.Core;
@@ -49,11 +50,17 @@ public static class KernAIExtensions
                     options.PostgresConnectionString,
                     sp.GetRequiredService<TimeProvider>(),
                     options.UseClientClock));
+            services.TryAddSingleton<IKernVectorStore>(sp =>
+                new PostgresVectorStore(
+                    options.PostgresConnectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.UseClientClock));
         }
         else
         {
             services.AddSingleton<IAgentSessionStore>(sp =>
                 new InMemoryAgentSessionStore(sp.GetRequiredService<TimeProvider>()));
+            services.TryAddSingleton<IKernVectorStore>(static _ => new InMemoryVectorStore());
         }
 
         return services;

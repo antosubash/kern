@@ -63,6 +63,30 @@ public static class AdminVerification
             revokeRule.PersonaExpectedStatuses["member"] = StatusCodes.Status403Forbidden;
             revokeRule.PersonaExpectedStatuses["admin"] = StatusCodes.Status400BadRequest;
             matrix.Rules.Add(revokeRule);
+
+            AuthMatrixRule maintenanceToggleRule = new()
+            {
+                Method = "POST",
+                Pattern = $"{KernAdminOptions.DefaultRoutePrefix}/actions/maintenance/toggle",
+                AllowAnonymous = false,
+            };
+            maintenanceToggleRule.AllowedRoles.Add("Admin");
+            maintenanceToggleRule.PersonaExpectedStatuses[VerifyPersona.AnonymousName] = StatusCodes.Status401Unauthorized;
+            maintenanceToggleRule.PersonaExpectedStatuses["member"] = StatusCodes.Status403Forbidden;
+            maintenanceToggleRule.PersonaExpectedStatuses["admin"] = StatusCodes.Status400BadRequest;
+            matrix.Rules.Add(maintenanceToggleRule);
+
+            AuthMatrixRule featureToggleRule = new()
+            {
+                Method = "POST",
+                Pattern = $"{KernAdminOptions.DefaultRoutePrefix}/actions/features/toggle",
+                AllowAnonymous = false,
+            };
+            featureToggleRule.AllowedRoles.Add("Admin");
+            featureToggleRule.PersonaExpectedStatuses[VerifyPersona.AnonymousName] = StatusCodes.Status401Unauthorized;
+            featureToggleRule.PersonaExpectedStatuses["member"] = StatusCodes.Status403Forbidden;
+            featureToggleRule.PersonaExpectedStatuses["admin"] = StatusCodes.Status400BadRequest;
+            matrix.Rules.Add(featureToggleRule);
         });
     }
 }

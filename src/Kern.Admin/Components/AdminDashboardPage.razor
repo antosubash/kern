@@ -39,7 +39,7 @@
                 (driver: @maintenance.DriverName, retry-after: @(maintenance.RetryAfterSeconds)s, queue workers: @(maintenance.PauseQueueWorkers ? "paused" : "running")).
                 @if (EnableSafeActions)
                 {
-                    <form method="post" action="@($"{RoutePrefix}/actions/maintenance/toggle")" style="display:inline;margin-left:0.75rem;">
+                    <form method="post" action="@($"{RoutePrefix}/actions/maintenance/toggle")" class="admin-inline-form-spaced">
                         <input type="hidden" name="@AntiforgeryFieldName" value="@AntiforgeryToken" />
                         <input type="hidden" name="mode" value="up" />
                         <button type="submit" class="kern-btn kern-btn-secondary">Bring App Up</button>
@@ -49,8 +49,8 @@
         }
         else if (EnableSafeActions && Snapshot.Maintenance is { Available: true, IsEnabled: false })
         {
-            <div style="margin-bottom:0.75rem;">
-                <form method="post" action="@($"{RoutePrefix}/actions/maintenance/toggle")" style="display:inline;">
+            <div class="admin-maintenance-bar">
+                <form method="post" action="@($"{RoutePrefix}/actions/maintenance/toggle")" class="admin-inline-form">
                     <input type="hidden" name="@AntiforgeryFieldName" value="@AntiforgeryToken" />
                     <input type="hidden" name="mode" value="down" />
                     <button type="submit" class="kern-btn kern-btn-secondary">Enable Maintenance Mode</button>

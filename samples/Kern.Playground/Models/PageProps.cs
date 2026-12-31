@@ -41,3 +41,6 @@ public sealed record TasksPageProps(
     IReadOnlyDictionary<string, TaskCapabilities> TaskCan,
     string? SearchQuery,
     Paginated<SearchHit<TaskItem>>? SearchResults);
+
+[KernProps]
+public sealed record FeatureFlagsSharedProps(IReadOnlyList<string> Features);

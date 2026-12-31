@@ -11,6 +11,7 @@ using Kern.Core.Notifications;
 using Kern.Core.Pagination;
 using Kern.Core.UI;
 using Kern.Data;
+using Kern.Data.Features;
 using Kern.Data.Idempotency;
 using Kern.Data.Locks;
 using Kern.Data.Notifications;
@@ -130,6 +131,25 @@ public static class AppOptions
                 locks.PostgresConnectionString = databaseUrl;
             }
         }));
+
+        options.Packages.Add(new KernFeatureFlagsPackage(features =>
+        {
+            if (usePostgres)
+            {
+                features.PostgresConnectionString = databaseUrl;
+            }
+
+            features.DeclareFlag(
+                "tasks.beta-banner",
+                description: "Shows the beta rollout badge on the Playground home page.",
+                defaultEnabled: true);
+            features.DeclareFlag(
+                "api.experimental-status",
+                description: "Enables the experimental GET /api/features/status endpoint.",
+                defaultEnabled: false);
+        }));
+
+        options.Register = static registrar => registrar.ShareFeatureFlags();
 
         options.Packages.Add(new KernIdempotencyPackage(idempotency =>
         {

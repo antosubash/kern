@@ -70,6 +70,7 @@ public static class PlaygroundVerification
 
             // Public API routes
             matrix.AllowAnonymous("GET", "/api/ping", expectedStatus: StatusCodes.Status200OK);
+            matrix.AllowAnonymous("GET", "/api/features/status", expectedStatus: StatusCodes.Status404NotFound);
             matrix.AllowAnonymous("GET", "/api/inspire", expectedStatus: StatusCodes.Status200OK);
             matrix.AllowAnonymous("GET", "/api/tasks", expectedStatus: StatusCodes.Status200OK);
             matrix.AllowAnonymous(

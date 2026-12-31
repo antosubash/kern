@@ -100,6 +100,10 @@ export interface CursorPage<T> {
   readonly hasMore: boolean;
 }
 
+export interface FeatureFlagsSharedProps {
+  readonly features: readonly string[];
+}
+
 export interface HomeLinks {
   readonly tasks: string;
   readonly ssr: string;

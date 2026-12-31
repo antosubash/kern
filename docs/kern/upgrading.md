@@ -14,7 +14,7 @@ pg_dump --format=custom --no-owner --no-privileges \
 
 Keep the existing database volume and **preserve `kern_data_protection_keys`**. Active authentication cookies and antiforgery tokens are protected by the XML keys stored in `kern_data_protection_keys`; dropping or rotating away those keys during a deploy signs out active users and breaks rolling deploys where old and new web nodes serve traffic side by side.
 
-> **Do not truncate or recreate Kern subsystem tables** (`kern_auth_sessions`, `kern_data_protection_keys`, `kern_api_tokens`, `kern_auth_tokens`, `kern_auth_totp`, `kern_auth_recovery_codes`, `kern_auth_passkeys`, `kern_auth_passkey_challenges`, `kern_jobs`, `kern_failed_jobs`, `kern_job_batches`, `kern_job_batch_items`, `kern_schedules`, `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`, `kern_locks`, `kern_outbox_messages`, `kern_idempotency_keys`, `kern_notifications`, `kern_notification_preferences`, `kern_pending_uploads`, `kern_webhook_endpoints`, `kern_webhook_deliveries`) during an upgrade.
+> **Do not truncate or recreate Kern subsystem tables** (`kern_auth_sessions`, `kern_data_protection_keys`, `kern_api_tokens`, `kern_auth_tokens`, `kern_auth_totp`, `kern_auth_recovery_codes`, `kern_auth_passkeys`, `kern_auth_passkey_challenges`, `kern_jobs`, `kern_failed_jobs`, `kern_job_batches`, `kern_job_batch_items`, `kern_schedules`, `kern_workflow_runs`, `kern_workflow_steps`, `kern_workflow_tokens`, `kern_agent_sessions`, `kern_cache_entries`, `kern_rate_limits`, `kern_locks`, `kern_outbox_messages`, `kern_idempotency_keys`, `kern_notifications`, `kern_notification_preferences`, `kern_pending_uploads`, `kern_webhook_endpoints`, `kern_webhook_deliveries`, `kern_feature_flags`) during an upgrade.
 
 ## 2. Additive EF Core migrations and subsystem schemas
 
@@ -47,10 +47,11 @@ Kern's built-in subsystem schemas are created and verified idempotently at start
 | Pending uploads (`Kern.Storage.Uploads`) | `kern_pending_uploads` | `739182657` |
 | Webhooks (`Kern.Data.Webhooks`) | `kern_webhook_endpoints`, `kern_webhook_deliveries` | `739182658` |
 | Auth MFA & passkeys (`Kern.Auth`) | `kern_auth_totp`, `kern_auth_recovery_codes`, `kern_auth_passkeys`, `kern_auth_passkey_challenges` | `739182659` |
+| Feature flags (`Kern.Data.Features`) | `kern_feature_flags` | `739182660` |
 
 The remaining packages own **no** PostgreSQL tables:
 
-- `Kern.Data` runs your application's EF Core `DbContext` migrations (and optionally hosts `KernOutboxPackage` for `kern_outbox_messages`, `KernLocksPackage` for `kern_locks`, `KernIdempotencyPackage` for `kern_idempotency_keys`, and `KernNotificationsPackage` for `kern_notifications` and `kern_notification_preferences`).
+- `Kern.Data` runs your application's EF Core `DbContext` migrations (and optionally hosts `KernOutboxPackage` for `kern_outbox_messages`, `KernLocksPackage` for `kern_locks`, `KernIdempotencyPackage` for `kern_idempotency_keys`, `KernNotificationsPackage` for `kern_notifications` and `kern_notification_preferences`, and `KernFeatureFlagsPackage` for `kern_feature_flags`).
 - `Kern.Realtime` uses PostgreSQL `LISTEN`/`NOTIFY` pub/sub channels without persistent tables.
 - `Kern.Mail` dispatches transactional email through `Kern.Jobs` (`kern_jobs` / `kern_failed_jobs`).
 - `Kern.Storage` stores objects in S3-compatible storage, local disk, or memory, and optionally persists direct presigned upload records in `kern_pending_uploads` when `PostgresConnectionString` is configured.

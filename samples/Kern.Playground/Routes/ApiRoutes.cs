@@ -27,6 +27,7 @@ public static class ApiRoutes
         AttachmentRoutes.MapApi(routes);
         TaskRoutes.Map(routes);
         TaskBatchRoutes.Map(routes);
+        NotificationRoutes.Map(routes);
 
         routes.MapGet(
             "/me",

@@ -1,7 +1,9 @@
 using Kern.Core;
+using Kern.Core.Notifications;
 using Kern.Jobs.Batches;
 using Kern.Jobs.Commands;
 using Kern.Jobs.Drivers;
+using Kern.Jobs.Notifications;
 using Kern.Jobs.Scheduling;
 using Kern.Jobs.Ticks;
 using Kern.Jobs.Worker;
@@ -44,6 +46,15 @@ public static class KernJobsExtensions
                     Queue = options.DefaultQueue,
                     MaxAttempts = 3,
                 }),
+            new KernJobRegistration(
+                SendNotificationJob.JobName,
+                typeof(SendNotificationJob),
+                typeof(SendNotificationJobHandler),
+                new KernJobOptions
+                {
+                    Queue = options.DefaultQueue,
+                    MaxAttempts = 5,
+                }),
         ];
 
         KernJobRegistry registry = new(options, internalJobs);
@@ -65,6 +76,7 @@ public static class KernJobsExtensions
 
         services.TryAddScoped<IKernJobHandler<WorkflowAdvanceJob>, WorkflowAdvanceJobHandler>();
         services.TryAddScoped<IKernJobHandler<BatchEnvelopeJob>, BatchEnvelopeJobHandler>();
+        services.TryAddScoped<IKernJobHandler<SendNotificationJob>, SendNotificationJobHandler>();
 
         foreach (KernWorkflowRegistration registration in options.Workflows)
         {
@@ -111,6 +123,7 @@ public static class KernJobsExtensions
         services.AddSingleton<IKernWorkflowEngine, KernWorkflowEngine>();
         services.AddSingleton<IKernScheduler, KernScheduler>();
         services.AddSingleton<KernQueueWorker>();
+        services.TryAddScoped<INotificationDispatcher, QueueNotificationDispatcher>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.JobOutboxHandler>());
 
         if (options.Ticks.Count > 0)

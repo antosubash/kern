@@ -43,6 +43,7 @@ public static class KernRealtimeExtensions
         services.AddSingleton<KernRealtimeConnectionTracker>();
         services.AddSingleton<IKernBroadcaster, KernBroadcaster>();
         services.AddSingleton<IKernRealtimeRevoker, KernRealtimeRevoker>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Core.Notifications.INotificationChannel, Notifications.RealtimeNotificationChannel>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.RealtimeOutboxHandler>());
         services.AddHostedService<KernRealtimeBridgeService>();
 

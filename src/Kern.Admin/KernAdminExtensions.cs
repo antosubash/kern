@@ -86,6 +86,14 @@ public static class KernAdminExtensions
             group.MapPost("/actions/sessions/revoke", RevokeSessionAsync)
                 .WithName("kern.admin.sessions.revoke")
                 .WithMetadata(new KernAdminEndpointMetadata(IsJsonApi: true, options.Title));
+
+            group.MapPost("/actions/maintenance/toggle", KernAdminControlActions.ToggleMaintenanceAsync)
+                .WithName("kern.admin.maintenance.toggle")
+                .WithMetadata(new KernAdminEndpointMetadata(IsJsonApi: true, options.Title));
+
+            group.MapPost("/actions/features/toggle", KernAdminControlActions.ToggleFeatureFlagAsync)
+                .WithName("kern.admin.features.toggle")
+                .WithMetadata(new KernAdminEndpointMetadata(IsJsonApi: true, options.Title));
         }
 
         return endpoints;
@@ -211,6 +219,13 @@ public static class KernAdminExtensions
         }
 
         int retried = await queueDriver.RetryFailedAsync(jobId, cancellationToken);
+        await KernAdminControlActions.RecordAdminAuditAsync(
+            httpContext,
+            "admin.jobs.retry",
+            resourceType: "job",
+            resourceId: jobId?.ToString(CultureInfo.InvariantCulture) ?? "all",
+            metadata: new Dictionary<string, string> { ["retried"] = retried.ToString(CultureInfo.InvariantCulture) },
+            cancellationToken);
         string flash = retried > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{options.RoutePrefix}?notice=job-retried&count={retried}")
             : $"{options.RoutePrefix}?notice=job-missing";
@@ -266,6 +281,13 @@ public static class KernAdminExtensions
         }
 
         bool revoked = await sessionManager.RevokeSessionAsync(sessionId, cancellationToken);
+        await KernAdminControlActions.RecordAdminAuditAsync(
+            httpContext,
+            "admin.sessions.revoke",
+            resourceType: "session",
+            resourceId: sessionId.ToString("D", CultureInfo.InvariantCulture),
+            metadata: new Dictionary<string, string> { ["revoked"] = revoked ? "true" : "false" },
+            cancellationToken);
         string flash = revoked
             ? $"{options.RoutePrefix}?notice=session-revoked"
             : $"{options.RoutePrefix}?notice=session-missing";
@@ -320,6 +342,10 @@ public static class KernAdminExtensions
             "job-missing" => ("warning", "No matching failed job was found to retry."),
             "session-revoked" => ("success", "Session revoked across active nodes."),
             "session-missing" => ("warning", "Session was already revoked or not found."),
+            "maintenance-enabled" => ("warning", "Cluster-wide maintenance mode enabled."),
+            "maintenance-disabled" => ("success", "Cluster-wide maintenance mode disabled."),
+            "feature-updated" => ("success", "Feature flag updated across active nodes."),
+            "feature-missing" => ("warning", "Feature flag was not found."),
             _ => (null, null),
         };
     }

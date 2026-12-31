@@ -37,6 +37,24 @@
             <div class="kern-alert kern-alert-warning" role="status" aria-live="polite">
                 <strong>Maintenance mode active</strong>
                 (driver: @maintenance.DriverName, retry-after: @(maintenance.RetryAfterSeconds)s, queue workers: @(maintenance.PauseQueueWorkers ? "paused" : "running")).
+                @if (EnableSafeActions)
+                {
+                    <form method="post" action="@($"{RoutePrefix}/actions/maintenance/toggle")" class="admin-inline-form-spaced">
+                        <input type="hidden" name="@AntiforgeryFieldName" value="@AntiforgeryToken" />
+                        <input type="hidden" name="mode" value="up" />
+                        <button type="submit" class="kern-btn kern-btn-secondary">Bring App Up</button>
+                    </form>
+                }
+            </div>
+        }
+        else if (EnableSafeActions && Snapshot.Maintenance is { Available: true, IsEnabled: false })
+        {
+            <div class="admin-maintenance-bar">
+                <form method="post" action="@($"{RoutePrefix}/actions/maintenance/toggle")" class="admin-inline-form">
+                    <input type="hidden" name="@AntiforgeryFieldName" value="@AntiforgeryToken" />
+                    <input type="hidden" name="mode" value="down" />
+                    <button type="submit" class="kern-btn kern-btn-secondary">Enable Maintenance Mode</button>
+                </form>
             </div>
         }
 

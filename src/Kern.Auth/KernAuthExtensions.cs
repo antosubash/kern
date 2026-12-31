@@ -117,12 +117,14 @@ public static class KernAuthExtensions
                 sp.GetRequiredService<IAuthSessionStore>(),
                 options,
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetService<IKernRealtimeRevoker>()));
+                sp.GetService<IKernRealtimeRevoker>(),
+                options.EnableAuditLogging ? sp.GetService<Kern.Core.Audit.IKernAuditLog>() : null));
 
         services.AddSingleton<IKernApiTokenManager>(sp =>
             new KernApiTokenManager(
                 sp.GetRequiredService<IApiTokenStore>(),
-                sp.GetRequiredService<TimeProvider>()));
+                sp.GetRequiredService<TimeProvider>(),
+                options.EnableAuditLogging ? sp.GetService<Kern.Core.Audit.IKernAuditLog>() : null));
 
         services.AddSingleton<IKernAuthTokenManager>(sp =>
             new KernAuthTokenManager(

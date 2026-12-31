@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Claims;
+using Kern.Core.Audit;
 using Kern.Core.Diagnostics;
 using Kern.Realtime;
 using Microsoft.AspNetCore.Authentication;
@@ -14,12 +15,14 @@ public sealed class KernSessionManager : IKernSessionManager
     private readonly KernAuthOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly IKernRealtimeRevoker? _realtimeRevoker;
+    private readonly IKernAuditLog? _auditLog;
 
     public KernSessionManager(
         IAuthSessionStore store,
         KernAuthOptions options,
         TimeProvider timeProvider,
-        IKernRealtimeRevoker? realtimeRevoker = null)
+        IKernRealtimeRevoker? realtimeRevoker = null,
+        IKernAuditLog? auditLog = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(options);
@@ -29,6 +32,7 @@ public sealed class KernSessionManager : IKernSessionManager
         _options = options;
         _timeProvider = timeProvider;
         _realtimeRevoker = realtimeRevoker;
+        _auditLog = auditLog;
     }
 
     public async Task<Guid> SignInAsync(
@@ -67,6 +71,13 @@ public sealed class KernSessionManager : IKernSessionManager
             effectiveProperties);
 
         RecordAuthAction("sign_in");
+        await RecordAuditAsync(
+            "auth.session.sign_in",
+            actorId: userId,
+            resourceType: "session",
+            resourceId: sessionId.ToString("D", CultureInfo.InvariantCulture),
+            metadata: null,
+            cancellationToken);
         return sessionId;
     }
 
@@ -77,6 +88,7 @@ public sealed class KernSessionManager : IKernSessionManager
         ArgumentNullException.ThrowIfNull(httpContext);
         cancellationToken.ThrowIfCancellationRequested();
 
+        string? userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
         string? sessionId = httpContext.User.FindFirstValue(KernAuthDefaults.SessionIdClaimType);
 
         await httpContext.SignOutAsync(KernAuthDefaults.AuthenticationScheme);
@@ -87,6 +99,13 @@ public sealed class KernSessionManager : IKernSessionManager
         }
 
         RecordAuthAction("sign_out");
+        await RecordAuditAsync(
+            "auth.session.sign_out",
+            actorId: userId,
+            resourceType: "session",
+            resourceId: sessionId,
+            metadata: null,
+            cancellationToken);
     }
 
     public async Task<bool> RevokeSessionAsync(
@@ -111,6 +130,13 @@ public sealed class KernSessionManager : IKernSessionManager
             }
 
             RecordAuthAction("revoke_session");
+            await RecordAuditAsync(
+                "auth.session.revoke",
+                actorId: null,
+                resourceType: "session",
+                resourceId: sessionId.ToString("D", CultureInfo.InvariantCulture),
+                metadata: null,
+                cancellationToken);
         }
 
         return revoked;
@@ -133,10 +159,39 @@ public sealed class KernSessionManager : IKernSessionManager
             }
 
             RecordAuthAction("revoke_user");
+            await RecordAuditAsync(
+                "auth.session.revoke_all",
+                actorId: userId,
+                resourceType: "user",
+                resourceId: userId,
+                metadata: new Dictionary<string, string> { ["count"] = revokedIds.Count.ToString(CultureInfo.InvariantCulture) },
+                cancellationToken);
         }
 
         return revokedIds.Count;
     }
+
+    private Task RecordAuditAsync(
+        string action,
+        string? actorId,
+        string? resourceType,
+        string? resourceId,
+        IReadOnlyDictionary<string, string>? metadata,
+        CancellationToken cancellationToken) =>
+        _auditLog is null
+            ? Task.CompletedTask
+            : _auditLog.RecordAsync(
+                new AuditEventInput
+                {
+                    Action = action,
+                    ActorType = string.IsNullOrEmpty(actorId) ? AuditActorType.System : AuditActorType.User,
+                    Outcome = AuditOutcome.Success,
+                    ActorId = actorId,
+                    ResourceType = resourceType,
+                    ResourceId = resourceId,
+                    Metadata = metadata,
+                },
+                cancellationToken);
 
     public async Task<int> RevokeOtherForUserAsync(
         string userId,

@@ -47,6 +47,12 @@ public sealed class KernAuthOptions
 
     public SameSiteMode SameSite { get; set; } = SameSiteMode.Lax;
 
+    /// <summary>
+    /// When <c>true</c> (default), automatically records redacted security audit events (sign-in,
+    /// sign-out, session revocation, API token create/revoke) whenever <c>IKernAuditLog</c> is registered.
+    /// </summary>
+    public bool EnableAuditLogging { get; set; } = true;
+
     private readonly List<KernOAuthProviderOptions> _oauthProviders = [];
     private readonly List<KernOidcProviderOptions> _oidcProviders = [];
 

@@ -17,6 +17,7 @@ using Kern.Data.Audit;
 using Kern.Data.Features;
 using Kern.Data.Idempotency;
 using Kern.Data.Locks;
+using Kern.Data.Maintenance;
 using Kern.Data.Notifications;
 using Kern.Data.Outbox;
 using Kern.Data.Seeding;
@@ -295,6 +296,16 @@ public static class AppOptions
 
             auth.ApplicationName = "Kern.Playground";
             auth.TotpIssuer = "Kern Playground";
+        }));
+
+        options.Packages.Add(new KernMaintenancePackage(maintenance =>
+        {
+            if (usePostgres)
+            {
+                maintenance.PostgresConnectionString = databaseConnectionString;
+            }
+
+            maintenance.BypassAuthorizationPolicy = "KernAdmin";
         }));
 
         options.Packages.Add(new KernRateLimitingPackage(rateLimiting =>

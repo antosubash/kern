@@ -566,6 +566,9 @@ public sealed partial class UpgradeCompatibilityTests
 
         await UpgradeCompatibilityAuditChecks.SeedAsync(database.ConnectionString, timeProvider, cancellationToken);
         await UpgradeCompatibilityAuditChecks.VerifyAsync(database.ConnectionString, timeProvider, cancellationToken);
+
+        await UpgradeCompatibilityMaintenanceChecks.SeedAsync(database.ConnectionString, timeProvider, cancellationToken);
+        await UpgradeCompatibilityMaintenanceChecks.VerifyAsync(database.ConnectionString, timeProvider, cancellationToken);
     }
 
     private static PlaygroundDbContext CreateDbContext(string connectionString)

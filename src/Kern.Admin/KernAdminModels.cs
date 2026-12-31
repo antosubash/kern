@@ -18,7 +18,8 @@ public sealed record AdminDashboardSnapshot(
     AdminVerifySnapshot Verify,
     AdminPermissionsSnapshot? Permissions = null,
     AdminSettingsSnapshot? Settings = null,
-    AdminAuditSnapshot? Audit = null);
+    AdminAuditSnapshot? Audit = null,
+    AdminMaintenanceSnapshot? Maintenance = null);
 
 public sealed record AdminRouteSummary(
     IReadOnlyList<string> Methods,
@@ -157,3 +158,11 @@ public sealed record AdminAuditEventItem(
     string Actor,
     string Resource,
     string? TraceId);
+
+public sealed record AdminMaintenanceSnapshot(
+    bool Available,
+    string? DriverName,
+    bool IsEnabled,
+    int? RetryAfterSeconds,
+    bool PauseQueueWorkers,
+    DateTimeOffset? UpdatedAt);

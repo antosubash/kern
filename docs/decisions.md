@@ -417,6 +417,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Reflection-based `Assembly.GetTypes()` discovery of `IKernSeeder`:* Violates explicit single-file wiring (Rule 10) and risks running unintended test/dev seeders.
   - *Allowing `db:seed` in Production by default:* Risks corrupting production data with demo fixtures (Rule 11).
 
+### 52. Cluster-Wide Maintenance Mode (`app:down` / `app:up`) (Rules 5, 9, 11, 14, 16 & 19)
+- **Decision:** Add cluster-wide maintenance mode across existing packages with zero new NuGet packages and zero new packable projects: `src/Kern.Core/Maintenance/` (`MaintenanceState`, `KernMaintenanceOptions`, `KernMaintenanceValidation`, `IMaintenanceStore`, `InMemoryMaintenanceStore`, `IKernMaintenanceService`, `KernMaintenanceService`, `KernMaintenanceMiddleware`, `app:down`, `app:up`), `src/Kern.Data/Maintenance/` (`PostgresMaintenanceSchema` with advisory lock `739182664` and single-row `kern_maintenance_state` table `CHECK (id = 1)`, `PostgresMaintenanceStore`, `KernMaintenanceExtensions`, `KernMaintenancePackage`), and `src/Kern.Redis/Drivers/RedisMaintenanceStore.cs` (Cluster-safe `{prefix:maint}:state` hash tag with Redis server `TIME` Lua scripts, enabled via `KernRedisOptions.UseMaintenance = true`). Use an instance-scoped volatile TTL cache (default 5s, zero static mutable state) so inactive requests take a zero-allocation fast path. Always allow health/readiness probes (`/up`, `/ready`) and `/vendor/kern-ui/kern-ui.css`; support authorization-policy bypass and Data Protection–encrypted bypass cookies minted from a constant-time SHA-256 secret match (never persisting plaintext secrets and rejecting CLI `--secret` flags in favor of `--secret-stdin` — Rule 14). Keep `KernQueueWorker` running by default during `app:down` and pause new job claims only when `--pause-workers` is explicitly passed (allowing in-flight jobs to finish cleanly). Surface a redacted active maintenance banner in `Kern.Admin` without exposing secrets or hashes.
+- **Rejected ideas:**
+  - *Storing maintenance state in a node-local sentinel file (Laravel `storage/framework/down`):* Fails in multi-node horizontal clusters where each container has an ephemeral filesystem (Rule 9).
+  - *Passing bypass secrets via CLI flag (`app:down --secret <value>`):* Leaks secrets into `ps` output, container logs, and shell history (Rule 14); `--secret-stdin` avoids argument exposure.
+  - *Pausing background queue workers automatically on `app:down`:* Often breaks maintenance workflows, notification drains, or migration backfill jobs; workers stay running by default unless `--pause-workers` is explicitly passed.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

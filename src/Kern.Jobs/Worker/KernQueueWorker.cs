@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Kern.Core.Diagnostics;
 using Kern.Core.Locks;
+using Kern.Core.Maintenance;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -20,6 +21,7 @@ public sealed class KernQueueWorker
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<KernQueueWorker> _logger;
     private readonly IKernLock? _distributedLock;
+    private readonly IKernMaintenanceService? _maintenance;
     private readonly KernQueueWorkerSettlement _settlement;
 
     public KernQueueWorker(
@@ -29,7 +31,8 @@ public sealed class KernQueueWorker
         IServiceScopeFactory scopeFactory,
         TimeProvider timeProvider,
         ILogger<KernQueueWorker> logger,
-        IKernLock? distributedLock = null)
+        IKernLock? distributedLock = null,
+        IKernMaintenanceService? maintenance = null)
     {
         ArgumentNullException.ThrowIfNull(driver);
         ArgumentNullException.ThrowIfNull(registry);
@@ -45,12 +48,17 @@ public sealed class KernQueueWorker
         _timeProvider = timeProvider;
         _logger = logger;
         _distributedLock = distributedLock;
+        _maintenance = maintenance;
         _settlement = new KernQueueWorkerSettlement(driver, timeProvider, logger);
     }
 
     public async Task<int> ProcessOnceAsync(string? queue = null, CancellationToken cancellationToken = default)
     {
         string targetQueue = ValidateQueue(queue ?? _options.DefaultQueue);
+        if (await KernQueueWorkerSettlement.IsPausedForMaintenanceAsync(_maintenance, cancellationToken))
+        {
+            return 0;
+        }
 
         await _driver.EnsureSchemaAsync(cancellationToken);
         await _driver.ReapExpiredLeasesAsync(cancellationToken);
@@ -184,6 +192,12 @@ public sealed class KernQueueWorker
                     await _driver.ReapExpiredLeasesAsync(cancellationToken);
                     hasReaped = true;
                     lastReapTimestamp = _timeProvider.GetTimestamp();
+                }
+
+                if (await KernQueueWorkerSettlement.IsPausedForMaintenanceAsync(_maintenance, cancellationToken))
+                {
+                    await Task.Delay(AddJitter(idleDelay), _timeProvider, cancellationToken);
+                    continue;
                 }
 
                 // Wait for channel capacity before reserving so leases do not sit idle without heartbeats.

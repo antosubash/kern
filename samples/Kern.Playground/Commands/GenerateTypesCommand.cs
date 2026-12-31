@@ -30,12 +30,18 @@ public sealed class GenerateTypesCommand : IKernCommand
             Directory.CreateDirectory(directory);
         }
 
-        string combined = KernGeneratedTypeScriptProps.Content
-            + "\n"
-            + Kern.Generated.KernGeneratedTypeScriptPermissions.Content
+        await File.WriteAllTextAsync(outputPath, KernGeneratedTypeScriptProps.Content, _utf8NoBom, cancellationToken);
+
+        string permissionsAndSettingsPath = Path.Combine(
+            context.App.Environment.ContentRootPath,
+            "Resources",
+            "js",
+            "types",
+            "kern.permissions-and-settings.generated.d.ts");
+        string permissionsAndSettingsContent = Kern.Generated.KernGeneratedTypeScriptPermissions.Content
             + "\n"
             + Kern.Generated.KernGeneratedTypeScriptSettings.Content;
-        await File.WriteAllTextAsync(outputPath, combined, _utf8NoBom, cancellationToken);
+        await File.WriteAllTextAsync(permissionsAndSettingsPath, permissionsAndSettingsContent, _utf8NoBom, cancellationToken);
 
         int count = KernGeneratedTypeScriptProps.Interfaces.Count;
         string noun = count == 1 ? "interface" : "interfaces";

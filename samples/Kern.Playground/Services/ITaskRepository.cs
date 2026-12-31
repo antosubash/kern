@@ -1,5 +1,6 @@
 using Kern.Core;
 using Kern.Core.Pagination;
+using Kern.Core.Search;
 using Kern.Playground.Models;
 
 namespace Kern.Playground.Services;
@@ -48,11 +49,36 @@ public static class TaskPagination
         direction == SortDirection.Descending ? "desc" : "asc";
 }
 
+public static class TaskSearch
+{
+    public static SearchQueryOptions CreateSearchOptions(bool requireQuery = true, IReadOnlyList<string>? extraParameters = null) => new()
+    {
+        DefaultConfig = SearchDefaults.DefaultConfig,
+        AllowedConfigs = SearchDefaults.DefaultAllowedConfigs,
+        MaxQueryLength = SearchDefaults.DefaultMaxQueryLength,
+        RequireQuery = requireQuery,
+        Pagination = new PaginationQueryOptions
+        {
+            DefaultPerPage = TaskPagination.DefaultPerPage,
+            MaxPerPage = TaskPagination.MaxPerPage,
+            DefaultSort = SearchDefaults.SortRank,
+            DefaultDirection = SortDirection.Descending,
+            AllowedSortFields = [SearchDefaults.SortRank],
+        },
+        AllowedExtraParameters = extraParameters ?? [],
+    };
+}
+
 public interface ITaskRepository
 {
     Task<IReadOnlyList<TaskItem>> GetAllAsync(CancellationToken cancellationToken);
 
     Task<Paginated<TaskItem>> GetPageAsync(PageQuery query, CancellationToken cancellationToken);
+
+    Task<Paginated<SearchHit<TaskItem>>> SearchAsync(
+        SearchQuery searchQuery,
+        PageQuery pageQuery,
+        CancellationToken cancellationToken);
 
     Task<CursorPage<TaskItem>> GetCursorPageAsync(
         CursorQuery query,

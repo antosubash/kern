@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 
 #nullable disable
 
@@ -16,7 +17,7 @@ partial class PlaygroundDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231001000_AddTaskOwnerId";
+    public override string LastMigrationId => "20261231010000_AddTaskSearchVector";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -52,6 +53,13 @@ partial class PlaygroundDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(128)
                     .HasColumnType("character varying(128)");
 
+                b.Property<NpgsqlTsVector>("SearchVector")
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("tsvector")
+                    .HasAnnotation("Npgsql:TsVectorConfig", "english")
+                    .HasAnnotation("Npgsql:TsVectorProperties", new[] { "Title", "Notes" });
+
                 b.Property<string>("Title")
                     .IsRequired()
                     .HasMaxLength(120)
@@ -60,6 +68,11 @@ partial class PlaygroundDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("CreatedAt");
+
+                var searchVectorIndex = b.HasIndex("SearchVector")
+                    .HasDatabaseName("IX_Tasks_SearchVector");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(searchVectorIndex, "GIN");
 
                 b.ToTable("Tasks", t =>
                     {

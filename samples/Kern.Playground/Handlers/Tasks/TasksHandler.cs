@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Kern.Core.Pagination;
+using Kern.Core.Search;
 using Kern.Inertia;
 using Kern.Jobs;
 using Kern.Playground.Authorization;
@@ -29,30 +30,65 @@ public static class TasksHandler
         ArgumentNullException.ThrowIfNull(cursorCodec);
         ArgumentNullException.ThrowIfNull(authorizationService);
 
-        if (!TaskListRequestParser.TryParse(
-            httpContext.Request.Query,
-            cursorCodec,
-            out ParsedTaskListRequest? parsed,
-            out IResult? problemResult) ||
-            parsed is null)
-        {
-            return problemResult!;
-        }
-
         Paginated<TaskItem>? offsetPage = null;
         CursorPage<TaskItem>? cursorPage = null;
+        Paginated<SearchHit<TaskItem>>? searchResults = null;
+        string? activeSearchQuery = null;
+        TaskListQueryProps queryProps;
+        IReadOnlyList<TaskItem> visibleItems;
 
-        if (string.Equals(parsed.Mode, TaskListRequestParser.CursorMode, StringComparison.Ordinal) &&
-            parsed.CursorQuery is not null)
+        if (SearchQueryParser.HasSearchParameters(httpContext.Request.Query))
         {
-            cursorPage = await repository.GetCursorPageAsync(parsed.CursorQuery, cursorCodec, cancellationToken);
+            SearchParseResult<PagedSearchQuery> searchParsed = SearchQueryParser.ParsePaged(
+                httpContext.Request.Query,
+                TaskSearch.CreateSearchOptions());
+            if (!searchParsed.IsValid || searchParsed.Value is null)
+            {
+                return searchParsed.ToProblemResult();
+            }
+
+            activeSearchQuery = searchParsed.Value.Search.Query;
+            searchResults = await repository.SearchAsync(
+                searchParsed.Value.Search,
+                searchParsed.Value.Page,
+                cancellationToken);
+            visibleItems = searchResults.Items.Select(static hit => hit.Item).ToArray();
+            queryProps = new TaskListQueryProps(
+                TaskListRequestParser.OffsetMode,
+                searchParsed.Value.Page.Sort ?? SearchDefaults.SortRank,
+                TaskPagination.DirectionToken(searchParsed.Value.Page.Direction),
+                searchParsed.Value.Page.PerPage);
         }
-        else if (parsed.PageQuery is not null)
+        else
         {
-            offsetPage = await repository.GetPageAsync(parsed.PageQuery, cancellationToken);
+            if (!TaskListRequestParser.TryParse(
+                httpContext.Request.Query,
+                cursorCodec,
+                out ParsedTaskListRequest? parsed,
+                out IResult? problemResult) ||
+                parsed is null)
+            {
+                return problemResult!;
+            }
+
+            if (string.Equals(parsed.Mode, TaskListRequestParser.CursorMode, StringComparison.Ordinal) &&
+                parsed.CursorQuery is not null)
+            {
+                cursorPage = await repository.GetCursorPageAsync(parsed.CursorQuery, cursorCodec, cancellationToken);
+            }
+            else if (parsed.PageQuery is not null)
+            {
+                offsetPage = await repository.GetPageAsync(parsed.PageQuery, cancellationToken);
+            }
+
+            visibleItems = cursorPage?.Items ?? offsetPage?.Items ?? [];
+            queryProps = new TaskListQueryProps(
+                parsed.Mode,
+                parsed.Sort,
+                TaskPagination.DirectionToken(parsed.Direction),
+                parsed.PerPage);
         }
 
-        IReadOnlyList<TaskItem> visibleItems = cursorPage?.Items ?? offsetPage?.Items ?? [];
         Dictionary<string, TaskCapabilities> taskCan = new(visibleItems.Count, StringComparer.Ordinal);
         foreach (TaskItem item in visibleItems)
         {
@@ -62,12 +98,6 @@ public static class TasksHandler
             taskCan[item.Id.ToString(CultureInfo.InvariantCulture)] = new TaskCapabilities(editResult.Succeeded, deleteResult.Succeeded);
         }
 
-        TaskListQueryProps queryProps = new(
-            parsed.Mode,
-            parsed.Sort,
-            TaskPagination.DirectionToken(parsed.Direction),
-            parsed.PerPage);
-
         return Kern.Inertia.Inertia.Render(
             "Tasks",
             new InertiaProps
@@ -75,6 +105,8 @@ public static class TasksHandler
                 ["tasks"] = Kern.Inertia.Inertia.Always(offsetPage).Live("tasks"),
                 ["cursorTasks"] = Kern.Inertia.Inertia.Always(cursorPage).Live("tasks"),
                 ["query"] = queryProps,
+                ["searchQuery"] = activeSearchQuery,
+                ["searchResults"] = Kern.Inertia.Inertia.Always(searchResults).Live("tasks"),
                 ["can"] = Kern.Inertia.Inertia.Can(new Dictionary<string, string>(StringComparer.Ordinal)
                 {
                     ["create"] = TaskPolicies.Create,

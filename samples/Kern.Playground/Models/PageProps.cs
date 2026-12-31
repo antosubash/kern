@@ -1,4 +1,5 @@
 using Kern.Core.Pagination;
+using Kern.Core.Search;
 using Kern.Inertia;
 
 namespace Kern.Playground.Models;
@@ -37,4 +38,6 @@ public sealed record TasksPageProps(
     IReadOnlyList<string>? Tips,
     string? Summary,
     [property: KernCan("create")] IReadOnlyDictionary<string, bool> Can,
-    IReadOnlyDictionary<string, TaskCapabilities> TaskCan);
+    IReadOnlyDictionary<string, TaskCapabilities> TaskCan,
+    string? SearchQuery,
+    Paginated<SearchHit<TaskItem>>? SearchResults);

@@ -139,6 +139,17 @@ export interface RouteHighlight {
   readonly summary: string;
 }
 
+export interface SearchHeadlineSegment {
+  readonly text: string;
+  readonly isMatch: boolean;
+}
+
+export interface SearchHit<T> {
+  readonly item: T;
+  readonly rank: number;
+  readonly headline: readonly SearchHeadlineSegment[];
+}
+
 export interface TaskCapabilities {
   readonly edit: boolean;
   readonly delete: boolean;
@@ -176,4 +187,6 @@ export interface TasksPageProps {
   readonly summary: string | null;
   readonly can: { readonly create: boolean };
   readonly taskCan: Readonly<Record<string, TaskCapabilities>>;
+  readonly searchQuery: string | null;
+  readonly searchResults: Paginated<SearchHit<TaskItem>> | null;
 }

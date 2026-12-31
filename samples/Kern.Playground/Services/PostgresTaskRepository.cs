@@ -1,6 +1,8 @@
 using Kern.Core;
 using Kern.Core.Pagination;
+using Kern.Core.Search;
 using Kern.Data.Pagination;
+using Kern.Data.Search;
 using Kern.Playground.Data;
 using Kern.Playground.Models;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +57,26 @@ public sealed class PostgresTaskRepository : ITaskRepository
         return await ordered
             .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt, task.OwnerId))
             .PaginateAsync(query, cancellationToken);
+    }
+
+    public Task<Paginated<SearchHit<TaskItem>>> SearchAsync(
+        SearchQuery searchQuery,
+        PageQuery pageQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(searchQuery);
+        ArgumentNullException.ThrowIfNull(pageQuery);
+
+        return _dbContext.Tasks
+            .AsNoTracking()
+            .PaginateSearchAsync(
+                static task => task.SearchVector,
+                static task => task.Title + " — " + task.Notes,
+                static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt, task.OwnerId),
+                static task => task.Id,
+                searchQuery,
+                pageQuery,
+                cancellationToken: cancellationToken);
     }
 
     public async Task<CursorPage<TaskItem>> GetCursorPageAsync(

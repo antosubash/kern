@@ -1,0 +1,26 @@
+@using Kern.Notes.Models
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Notes</title>
+</head>
+<body>
+    <main>
+        <h1>Latest public notes</h1>
+        <ul id="notes">
+            @foreach (PublicNoteResponse note in Notes)
+            {
+                <li><strong>@note.Title</strong> by <span>@note.Author.Name</span></li>
+            }
+        </ul>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public IReadOnlyList<PublicNoteResponse> Notes { get; set; } = [];
+}

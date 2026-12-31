@@ -66,17 +66,16 @@ public sealed class KernApiTokenManager : IKernApiTokenManager
         return new IssuedApiToken(summary, plaintextToken);
     }
 
-    public async Task<ApiTokenSummary?> AuthenticateAsync(
+    public Task<ApiTokenSummary?> AuthenticateAsync(
         string plaintextToken,
         CancellationToken cancellationToken = default)
     {
         if (!IsWellFormedPlaintextToken(plaintextToken))
         {
-            return null;
+            return Task.FromResult<ApiTokenSummary?>(null);
         }
 
-        await _store.EnsureSchemaAsync(cancellationToken);
-        return await _store.ValidateAndTouchByHashAsync(HashToken(plaintextToken), cancellationToken);
+        return _store.ValidateAndTouchByHashAsync(HashToken(plaintextToken), cancellationToken);
     }
 
     public async Task<bool> RevokeTokenAsync(
@@ -142,7 +141,16 @@ public sealed class KernApiTokenManager : IKernApiTokenManager
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(plaintextToken);
 
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(plaintextToken));
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        if (plaintextToken.Length <= 128)
+        {
+            Span<byte> utf8 = stackalloc byte[Encoding.UTF8.GetMaxByteCount(plaintextToken.Length)];
+            int written = Encoding.UTF8.GetBytes(plaintextToken.AsSpan(), utf8);
+            SHA256.HashData(utf8[..written], hash);
+            return Convert.ToHexStringLower(hash);
+        }
+
+        SHA256.HashData(Encoding.UTF8.GetBytes(plaintextToken), hash);
         return Convert.ToHexStringLower(hash);
     }
 

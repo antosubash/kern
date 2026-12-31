@@ -120,6 +120,7 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
     private readonly NpgsqlDataSource _dataSource;
     private readonly TimeProvider _timeProvider;
     private readonly bool _useClientClock;
+    private readonly bool _ownsDataSource;
     private int _disposed;
     private volatile bool _schemaEnsured;
 
@@ -128,9 +129,25 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(timeProvider);
         KernPostgresValidator.Validate(new KernPostgresOptions { ConnectionString = connectionString });
 
-        _dataSource = NpgsqlDataSource.Create(connectionString);
+        _dataSource = NpgsqlDataSource.Create(KernDataExtensions.ApplyDefaultPerformanceSettings(connectionString));
         _timeProvider = timeProvider;
         _useClientClock = useClientClock;
+        _ownsDataSource = true;
+    }
+
+    internal PostgresApiTokenStore(
+        NpgsqlDataSource dataSource,
+        TimeProvider timeProvider,
+        bool useClientClock = false,
+        bool ownsDataSource = false)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _dataSource = dataSource;
+        _timeProvider = timeProvider;
+        _useClientClock = useClientClock;
+        _ownsDataSource = ownsDataSource;
     }
 
     public async Task EnsureSchemaAsync(CancellationToken cancellationToken = default)
@@ -175,7 +192,7 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
             throw new InvalidOperationException("Failed to read newly inserted API token row.");
         }
 
-        return await ReadSummaryAsync(reader, cancellationToken);
+        return ReadSummary(reader);
     }
 
     public async Task<ApiTokenSummary?> ValidateAndTouchByHashAsync(
@@ -196,13 +213,15 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
                 _validateAndTouchClientClockSql,
                 ("hash", NpgsqlDbType.Text, tokenHash));
 
-            await using NpgsqlDataReader clientReader = await clientCommand.ExecuteReaderAsync(cancellationToken);
+            await using NpgsqlDataReader clientReader = await clientCommand.ExecuteReaderAsync(
+                System.Data.CommandBehavior.SingleRow,
+                cancellationToken);
             if (!await clientReader.ReadAsync(cancellationToken))
             {
                 return null;
             }
 
-            return await ReadSummaryAsync(clientReader, cancellationToken);
+            return ReadSummary(clientReader);
         }
 
         ApiTokenSummary summary;
@@ -213,13 +232,15 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
             _selectActiveByHashDbClockSql,
             ("hash", NpgsqlDbType.Text, tokenHash)))
         {
-            await using NpgsqlDataReader reader = await selectCommand.ExecuteReaderAsync(cancellationToken);
+            await using NpgsqlDataReader reader = await selectCommand.ExecuteReaderAsync(
+                System.Data.CommandBehavior.SingleRow,
+                cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
             {
                 return null;
             }
 
-            summary = await ReadSummaryAsync(reader, cancellationToken);
+            summary = ReadSummary(reader);
             shouldTouch = reader.GetBoolean(8);
         }
 
@@ -309,7 +330,7 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
         await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            summaries.Add(await ReadSummaryAsync(reader, cancellationToken));
+            summaries.Add(ReadSummary(reader));
         }
 
         return summaries;
@@ -331,7 +352,7 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _ownsDataSource)
         {
             await _dataSource.DisposeAsync();
         }
@@ -348,21 +369,19 @@ public sealed class PostgresApiTokenStore : IApiTokenStore, IAsyncDisposable
         _schemaEnsured = true;
     }
 
-    private static async Task<ApiTokenSummary> ReadSummaryAsync(
-        NpgsqlDataReader reader,
-        CancellationToken cancellationToken)
+    private static ApiTokenSummary ReadSummary(NpgsqlDataReader reader)
     {
-        string[] scopes = await reader.GetFieldValueAsync<string[]>(3, cancellationToken);
-        DateTimeOffset createdAt = await reader.GetFieldValueAsync<DateTimeOffset>(4, cancellationToken);
-        DateTimeOffset? lastUsedAt = await reader.IsDBNullAsync(5, cancellationToken)
+        string[] scopes = reader.GetFieldValue<string[]>(3);
+        DateTimeOffset createdAt = reader.GetFieldValue<DateTimeOffset>(4);
+        DateTimeOffset? lastUsedAt = reader.IsDBNull(5)
             ? null
-            : await reader.GetFieldValueAsync<DateTimeOffset>(5, cancellationToken);
-        DateTimeOffset? expiresAt = await reader.IsDBNullAsync(6, cancellationToken)
+            : reader.GetFieldValue<DateTimeOffset>(5);
+        DateTimeOffset? expiresAt = reader.IsDBNull(6)
             ? null
-            : await reader.GetFieldValueAsync<DateTimeOffset>(6, cancellationToken);
-        DateTimeOffset? revokedAt = await reader.IsDBNullAsync(7, cancellationToken)
+            : reader.GetFieldValue<DateTimeOffset>(6);
+        DateTimeOffset? revokedAt = reader.IsDBNull(7)
             ? null
-            : await reader.GetFieldValueAsync<DateTimeOffset>(7, cancellationToken);
+            : reader.GetFieldValue<DateTimeOffset>(7);
 
         return new ApiTokenSummary(
             reader.GetGuid(0),

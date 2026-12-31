@@ -144,6 +144,7 @@ public sealed class PostgresAuthSessionStore : IAuthSessionStore, IAsyncDisposab
     private readonly NpgsqlDataSource _dataSource;
     private readonly TimeProvider _timeProvider;
     private readonly bool _useClientClock;
+    private readonly bool _ownsDataSource;
     private int _disposed;
     private volatile bool _schemaEnsured;
 
@@ -152,9 +153,25 @@ public sealed class PostgresAuthSessionStore : IAuthSessionStore, IAsyncDisposab
         ArgumentNullException.ThrowIfNull(timeProvider);
         KernPostgresValidator.Validate(new KernPostgresOptions { ConnectionString = connectionString });
 
-        _dataSource = NpgsqlDataSource.Create(connectionString);
+        _dataSource = NpgsqlDataSource.Create(KernDataExtensions.ApplyDefaultPerformanceSettings(connectionString));
         _timeProvider = timeProvider;
         _useClientClock = useClientClock;
+        _ownsDataSource = true;
+    }
+
+    internal PostgresAuthSessionStore(
+        NpgsqlDataSource dataSource,
+        TimeProvider timeProvider,
+        bool useClientClock = false,
+        bool ownsDataSource = false)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _dataSource = dataSource;
+        _timeProvider = timeProvider;
+        _useClientClock = useClientClock;
+        _ownsDataSource = ownsDataSource;
     }
 
     public async Task EnsureSchemaAsync(CancellationToken cancellationToken = default)
@@ -207,23 +224,30 @@ public sealed class PostgresAuthSessionStore : IAuthSessionStore, IAsyncDisposab
             _selectActiveByKeyHashClientClockSql,
             ("hash", NpgsqlDbType.Text, sessionKeyHash));
 
-        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(
+            System.Data.CommandBehavior.SingleRow,
+            cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
         {
             return null;
         }
 
-        DateTimeOffset? revokedAt = await reader.IsDBNullAsync(6, cancellationToken)
+        return ReadSessionRecord(reader);
+    }
+
+    private static AuthSessionRecord ReadSessionRecord(NpgsqlDataReader reader)
+    {
+        DateTimeOffset? revokedAt = reader.IsDBNull(6)
             ? null
-            : await reader.GetFieldValueAsync<DateTimeOffset>(6, cancellationToken);
+            : reader.GetFieldValue<DateTimeOffset>(6);
 
         return new AuthSessionRecord(
             reader.GetGuid(0),
             reader.GetString(1),
-            await reader.GetFieldValueAsync<byte[]>(2, cancellationToken),
-            await reader.GetFieldValueAsync<DateTimeOffset>(3, cancellationToken),
-            await reader.GetFieldValueAsync<DateTimeOffset>(4, cancellationToken),
-            await reader.GetFieldValueAsync<DateTimeOffset>(5, cancellationToken),
+            reader.GetFieldValue<byte[]>(2),
+            reader.GetFieldValue<DateTimeOffset>(3),
+            reader.GetFieldValue<DateTimeOffset>(4),
+            reader.GetFieldValue<DateTimeOffset>(5),
             revokedAt);
     }
 
@@ -409,7 +433,7 @@ public sealed class PostgresAuthSessionStore : IAuthSessionStore, IAsyncDisposab
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _ownsDataSource)
         {
             await _dataSource.DisposeAsync();
         }

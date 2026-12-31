@@ -33,47 +33,51 @@ public static class KernAuthExtensions
 
         if (options.PostgresConnectionString is not null)
         {
-            string connectionString = options.PostgresConnectionString;
+            string normalizedConnectionString = Kern.Data.KernDataExtensions.ApplyDefaultPerformanceSettings(options.PostgresConnectionString);
             bool useClientClock = options.UseClientClock;
+
+            services.AddSingleton(_ => new KernAuthPostgresDataSource(normalizedConnectionString));
 
             services.AddSingleton<IAuthSessionStore>(sp =>
                 new PostgresAuthSessionStore(
-                    connectionString,
+                    sp.GetRequiredService<KernAuthPostgresDataSource>().DataSource,
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
             services.AddSingleton<IApiTokenStore>(sp =>
                 new PostgresApiTokenStore(
-                    connectionString,
+                    sp.GetRequiredService<KernAuthPostgresDataSource>().DataSource,
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
             services.AddSingleton<IAuthTokenStore>(sp =>
                 new PostgresAuthTokenStore(
-                    connectionString,
+                    sp.GetRequiredService<KernAuthPostgresDataSource>().DataSource,
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
             services.AddSingleton<ITwoFactorStore>(sp =>
                 new PostgresTwoFactorStore(
-                    connectionString,
+                    normalizedConnectionString,
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
             services.AddSingleton<IPasskeyStore>(sp =>
                 new PostgresPasskeyStore(
-                    connectionString,
+                    normalizedConnectionString,
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
             services.AddSingleton<IPasskeyChallengeStore>(sp =>
                 new PostgresPasskeyChallengeStore(
-                    connectionString,
+                    normalizedConnectionString,
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
-            services.AddSingleton<IXmlRepository>(
-                _ => new PostgresDataProtectionKeyRepository(connectionString));
+            services.AddSingleton<IXmlRepository>(sp =>
+                new PostgresDataProtectionKeyRepository(
+                    sp.GetRequiredService<KernAuthPostgresDataSource>().DataSource,
+                    sp.GetRequiredService<TimeProvider>()));
         }
         else
         {
@@ -289,5 +293,14 @@ public static class KernAuthExtensions
         }
 
         return values.Count == 1 && string.Equals(values[0], "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class KernAuthPostgresDataSource(string connectionString) : IDisposable, IAsyncDisposable
+    {
+        public Npgsql.NpgsqlDataSource DataSource { get; } = Npgsql.NpgsqlDataSource.Create(connectionString);
+
+        public void Dispose() => DataSource.Dispose();
+
+        public ValueTask DisposeAsync() => DataSource.DisposeAsync();
     }
 }

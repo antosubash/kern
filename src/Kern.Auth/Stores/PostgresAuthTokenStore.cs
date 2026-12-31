@@ -70,6 +70,7 @@ public sealed class PostgresAuthTokenStore : IAuthTokenStore, IAsyncDisposable
     private readonly NpgsqlDataSource _dataSource;
     private readonly TimeProvider _timeProvider;
     private readonly bool _useClientClock;
+    private readonly bool _ownsDataSource;
     private int _disposed;
     private volatile bool _schemaEnsured;
 
@@ -78,9 +79,25 @@ public sealed class PostgresAuthTokenStore : IAuthTokenStore, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(timeProvider);
         KernPostgresValidator.Validate(new KernPostgresOptions { ConnectionString = connectionString });
 
-        _dataSource = NpgsqlDataSource.Create(connectionString);
+        _dataSource = NpgsqlDataSource.Create(KernDataExtensions.ApplyDefaultPerformanceSettings(connectionString));
         _timeProvider = timeProvider;
         _useClientClock = useClientClock;
+        _ownsDataSource = true;
+    }
+
+    internal PostgresAuthTokenStore(
+        NpgsqlDataSource dataSource,
+        TimeProvider timeProvider,
+        bool useClientClock = false,
+        bool ownsDataSource = false)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _dataSource = dataSource;
+        _timeProvider = timeProvider;
+        _useClientClock = useClientClock;
+        _ownsDataSource = ownsDataSource;
     }
 
     public async Task EnsureSchemaAsync(CancellationToken cancellationToken = default)
@@ -192,7 +209,7 @@ public sealed class PostgresAuthTokenStore : IAuthTokenStore, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _ownsDataSource)
         {
             await _dataSource.DisposeAsync();
         }

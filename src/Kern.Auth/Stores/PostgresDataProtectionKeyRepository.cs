@@ -23,6 +23,7 @@ public sealed class PostgresDataProtectionKeyRepository : IXmlRepository, IDispo
 
     private readonly NpgsqlDataSource _dataSource;
     private readonly TimeProvider _timeProvider;
+    private readonly bool _ownsDataSource;
     private int _disposed;
     private volatile bool _schemaEnsured;
 
@@ -30,8 +31,21 @@ public sealed class PostgresDataProtectionKeyRepository : IXmlRepository, IDispo
     {
         KernPostgresValidator.Validate(new KernPostgresOptions { ConnectionString = connectionString });
 
-        _dataSource = NpgsqlDataSource.Create(connectionString);
+        _dataSource = NpgsqlDataSource.Create(KernDataExtensions.ApplyDefaultPerformanceSettings(connectionString));
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _ownsDataSource = true;
+    }
+
+    internal PostgresDataProtectionKeyRepository(
+        NpgsqlDataSource dataSource,
+        TimeProvider? timeProvider = null,
+        bool ownsDataSource = false)
+    {
+        ArgumentNullException.ThrowIfNull(dataSource);
+
+        _dataSource = dataSource;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _ownsDataSource = ownsDataSource;
     }
 
     public IReadOnlyCollection<XElement> GetAllElements()
@@ -74,7 +88,7 @@ public sealed class PostgresDataProtectionKeyRepository : IXmlRepository, IDispo
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _ownsDataSource)
         {
             _dataSource.Dispose();
         }

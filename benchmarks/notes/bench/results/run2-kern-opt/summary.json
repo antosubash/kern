@@ -1,0 +1,233 @@
+{
+  "config": {
+    "app_cpus": "0,1",
+    "pg_cpus": "2",
+    "load_cpus": "3",
+    "nodb_load_cpus": "2,3",
+    "duration": 10,
+    "warmup": 3,
+    "concurrency": 64,
+    "out": "/home/antigravity/antosubash/kern/benchmarks/notes/bench/results/run2-kern-opt",
+    "skip_build": true
+  },
+  "machine": {
+    "nproc": 4,
+    "kernel": "6.18.65"
+  },
+  "apps": {
+    "kern": {
+      "info": {
+        "startup_seconds": 0.9679860520000148,
+        "database": "notes_bench_kern",
+        "idle_rss_kb": 132708,
+        "final_rss_kb": 247896
+      },
+      "scenarios": {
+        "health": {
+          "rps": 25802.4,
+          "requests": 258024,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 258024
+          },
+          "p50_ms": 1.538144,
+          "p90_ms": 5.653715,
+          "p99_ms": 11.739949,
+          "avg_ms": 2.4782652454306304,
+          "app_cpu_cores": 1.85,
+          "pg_cpu_cores": 0.00031890000000203147,
+          "peak_rss_mb": 175.44921875,
+          "concurrency": 64
+        },
+        "public-list": {
+          "rps": 1720.2,
+          "requests": 17202,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 17202
+          },
+          "p50_ms": 34.01621,
+          "p90_ms": 53.236818,
+          "p99_ms": 78.629032,
+          "avg_ms": 37.124669968201594,
+          "app_cpu_cores": 1.546,
+          "pg_cpu_cores": 0.9728412999999989,
+          "peak_rss_mb": 204.2578125,
+          "concurrency": 64
+        },
+        "public-show": {
+          "rps": 2105.9,
+          "requests": 21059,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 21059
+          },
+          "p50_ms": 28.155824,
+          "p90_ms": 44.481958,
+          "p99_ms": 66.587742,
+          "avg_ms": 30.32646806814196,
+          "app_cpu_cores": 1.1989999999999994,
+          "pg_cpu_cores": 0.9923734999999965,
+          "peak_rss_mb": 198.84765625,
+          "concurrency": 64
+        },
+        "html-home": {
+          "rps": 1890.5,
+          "requests": 18905,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 18905
+          },
+          "p50_ms": 31.653854000000003,
+          "p90_ms": 50.529129999999995,
+          "p99_ms": 70.786237,
+          "avg_ms": 33.77793470140166,
+          "app_cpu_cores": 1.3290000000000006,
+          "pg_cpu_cores": 0.9882432999999992,
+          "peak_rss_mb": 225.5546875,
+          "concurrency": 64
+        },
+        "me-session": {
+          "rps": 4520.6,
+          "requests": 45206,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 45206
+          },
+          "p50_ms": 13.332416,
+          "p90_ms": 18.652695,
+          "p99_ms": 27.960112,
+          "avg_ms": 14.144583011547088,
+          "app_cpu_cores": 1.2959999999999994,
+          "pg_cpu_cores": 0.9918324999999981,
+          "peak_rss_mb": 210.70703125,
+          "concurrency": 64
+        },
+        "notes-list-session": {
+          "rps": 1726.3,
+          "requests": 17263,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 17263
+          },
+          "p50_ms": 35.232375000000005,
+          "p90_ms": 52.115866,
+          "p99_ms": 76.414304,
+          "avg_ms": 37.0003865970569,
+          "app_cpu_cores": 1.3810000000000002,
+          "pg_cpu_cores": 0.991274199999998,
+          "peak_rss_mb": 236.09375,
+          "concurrency": 64
+        },
+        "note-show-session": {
+          "rps": 1857.7,
+          "requests": 18577,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 18577
+          },
+          "p50_ms": 32.80102,
+          "p90_ms": 49.027012,
+          "p99_ms": 69.701573,
+          "avg_ms": 34.368936763201916,
+          "app_cpu_cores": 1.3070000000000008,
+          "pg_cpu_cores": 0.9952961999999956,
+          "peak_rss_mb": 224.15234375,
+          "concurrency": 64
+        },
+        "me-bearer": {
+          "rps": 1748.2,
+          "requests": 17482,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 17482
+          },
+          "p50_ms": 34.242549,
+          "p90_ms": 50.648933,
+          "p99_ms": 75.37235100000001,
+          "avg_ms": 36.5396462393889,
+          "app_cpu_cores": 1.223999999999998,
+          "pg_cpu_cores": 0.9751192000000003,
+          "peak_rss_mb": 214.90234375,
+          "concurrency": 64
+        },
+        "notes-list-bearer": {
+          "rps": 1645.5,
+          "requests": 16455,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 16455
+          },
+          "p50_ms": 36.687389,
+          "p90_ms": 56.027100000000004,
+          "p99_ms": 81.269885,
+          "avg_ms": 38.80338353497385,
+          "app_cpu_cores": 1.2859999999999985,
+          "pg_cpu_cores": 0.9991582999999992,
+          "peak_rss_mb": 222.94140625,
+          "concurrency": 64
+        },
+        "note-patch-session": {
+          "rps": 265.3,
+          "requests": 2653,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 2653
+          },
+          "p50_ms": 69.92669699999999,
+          "p90_ms": 369.879842,
+          "p99_ms": 1216.636552,
+          "avg_ms": 146.7584470388241,
+          "app_cpu_cores": 0.3789999999999992,
+          "pg_cpu_cores": 0.29981920000000173,
+          "peak_rss_mb": 235.984375,
+          "concurrency": 64
+        },
+        "note-create-session": {
+          "rps": 88.2,
+          "requests": 882,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "201": 882
+          },
+          "p50_ms": 64.82048999999999,
+          "p90_ms": 2429.038538,
+          "p99_ms": 6184.105837,
+          "avg_ms": 723.3619577913834,
+          "app_cpu_cores": 0.1759999999999991,
+          "pg_cpu_cores": 0.10467970000000264,
+          "peak_rss_mb": 238.51171875,
+          "concurrency": 64
+        },
+        "login": {
+          "rps": 16.2,
+          "requests": 162,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 162
+          },
+          "p50_ms": 782.9855369999999,
+          "p90_ms": 1547.1052859999998,
+          "p99_ms": 1835.303293,
+          "avg_ms": 936.2978318395059,
+          "app_cpu_cores": 1.9880000000000024,
+          "pg_cpu_cores": 0.020275300000002973,
+          "peak_rss_mb": 242.75390625,
+          "concurrency": 16
+        }
+      }
+    }
+  }
+}

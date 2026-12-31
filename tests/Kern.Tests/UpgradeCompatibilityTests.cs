@@ -547,6 +547,16 @@ public sealed partial class UpgradeCompatibilityTests
             mfaCredentialId,
             mfaChallengeHash,
             cancellationToken);
+
+        await UpgradeCompatibilityFeatureFlagChecks.SeedAsync(
+            database.ConnectionString,
+            timeProvider,
+            _fixedNow,
+            cancellationToken);
+        await UpgradeCompatibilityFeatureFlagChecks.VerifyAsync(
+            database.ConnectionString,
+            timeProvider,
+            cancellationToken);
     }
 
     private static PlaygroundDbContext CreateDbContext(string connectionString)

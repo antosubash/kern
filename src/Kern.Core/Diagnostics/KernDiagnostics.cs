@@ -24,6 +24,7 @@ public static class KernDiagnostics
     public const string IdempotencyName = "Kern.Idempotency";
     public const string NotificationsName = "Kern.Notifications";
     public const string WebhooksName = "Kern.Webhooks";
+    public const string FeaturesName = "Kern.Features";
 
     public const string Version = "1.0.0";
 
@@ -43,6 +44,7 @@ public static class KernDiagnostics
         IdempotencyName,
         NotificationsName,
         WebhooksName,
+        FeaturesName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -61,6 +63,7 @@ public static class KernDiagnostics
         IdempotencyName,
         NotificationsName,
         WebhooksName,
+        FeaturesName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -91,6 +94,8 @@ public static class KernDiagnostics
 
     public static ActivitySource WebhooksSource { get; } = new(WebhooksName, Version);
 
+    public static ActivitySource FeaturesSource { get; } = new(FeaturesName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -118,6 +123,8 @@ public static class KernDiagnostics
     public static Meter NotificationsMeter { get; } = new(NotificationsName, Version);
 
     public static Meter WebhooksMeter { get; } = new(WebhooksName, Version);
+
+    public static Meter FeaturesMeter { get; } = new(FeaturesName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -243,6 +250,11 @@ public static class KernDiagnostics
         "kern.webhook.delivery.duration",
         unit: "ms",
         description: "Duration of outgoing webhook HTTP delivery attempts in milliseconds.");
+
+    public static Counter<long> FeatureEvaluations { get; } = FeaturesMeter.CreateCounter<long>(
+        "kern.features.evaluations",
+        unit: "{evaluation}",
+        description: "Number of feature flag evaluations performed by Kern.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

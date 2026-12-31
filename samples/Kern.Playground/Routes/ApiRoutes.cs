@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using Kern.AI;
 using Kern.Auth;
+using Kern.Core.Features;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Handlers.Auth;
 using Kern.Playground.Models;
@@ -21,6 +22,9 @@ public static class ApiRoutes
         ArgumentNullException.ThrowIfNull(routes);
 
         routes.MapGet("/ping", static () => "pong").WithName("api.ping");
+        routes.MapGet("/features/status", static () => TypedResults.Ok(new { enabled = true }))
+            .RequireFeature("api.experimental-status")
+            .WithName("api.features.status");
         MapAuthRoutes(routes);
         AuthAccountRoutes.Map(routes);
         AuthSecurityRoutes.Map(routes);

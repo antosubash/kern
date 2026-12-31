@@ -213,7 +213,12 @@ public static class KernApp
             options.Routes.Api?.Invoke(apiGroup);
         }
 
-        Authorization.KernAuthorizationStartupValidator.Validate(app, options.Authorization);
+        List<string> postRouteErrors = [.. Authorization.KernAuthorizationStartupValidator.CollectErrors(app, options.Authorization)];
+        postRouteErrors.AddRange(Features.KernFeatureFlagsStartupValidator.CollectErrors(app));
+        if (postRouteErrors.Count > 0)
+        {
+            throw new KernStartupException(postRouteErrors);
+        }
 
         return app;
     }

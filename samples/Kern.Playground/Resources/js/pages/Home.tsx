@@ -1,5 +1,8 @@
 import { Head, Link, usePage } from "@inertiajs/react";
-import type { HomePageProps as GeneratedHomePageProps } from "../types/kern.generated";
+import type {
+  FeatureFlagsSharedProps,
+  HomePageProps as GeneratedHomePageProps,
+} from "../types/kern.generated";
 
 interface AuthUser {
   readonly id: string;
@@ -14,14 +17,15 @@ interface SharedAuthProps {
   };
 }
 
-interface HomePageProps extends GeneratedHomePageProps {
+interface HomePageProps extends GeneratedHomePageProps, Partial<FeatureFlagsSharedProps> {
   readonly auth?: SharedAuthProps;
   [key: string]: unknown;
 }
 
 export default function Home() {
   const { props } = usePage<HomePageProps>();
-  const { appName, description, highlights, taskCount, links } = props;
+  const { appName, description, highlights, taskCount, links, features } = props;
+  const showBetaBanner = features?.includes("tasks.beta-banner") ?? false;
 
   return (
     <>
@@ -97,9 +101,16 @@ export default function Home() {
             aria-labelledby="home-heading"
             className="rounded-xl border border-slate-300 bg-white p-5 dark:border-slate-700 dark:bg-slate-900 md:p-7"
           >
-            <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-              Inertia v3 · React 19 · .NET 11
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                Inertia v3 · React 19 · .NET 11
+              </p>
+              {showBetaBanner && (
+                <span className="inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-200">
+                  Feature flags active
+                </span>
+              )}
+            </div>
             <h1
               id="home-heading"
               className="mt-2 text-2xl font-bold leading-tight text-slate-900 dark:text-slate-100 md:text-3xl"

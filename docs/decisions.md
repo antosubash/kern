@@ -61,7 +61,8 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Microsoft.Playwright` | `1.66.1` | MIT | Headless Chromium UI verification across viewports and themes (`Kern.Verify`) |
 | `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
 | `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
-| `Microsoft.Extensions.Caching.Hybrid` | `11.1.0` | MIT | L1 + L2 `HybridCache` with stampede protection, serialization, and tag invalidation (`Kern.Cache`) |
+| `Microsoft.Extensions.Caching.Hybrid` | `11.1.0` | MIT | L1 + L2 `HybridCache` with stampede protection, serialization, and tag invalidation (`Kern.Cache`, `Kern.Core.Features`) |
+| `Microsoft.FeatureManagement` | `4.8.0` | MIT | Official Microsoft feature flag evaluation (`IFeatureManager`, `IVariantFeatureManager`, `IFeatureDefinitionProvider`, `TargetingFilter`, `PercentageFilter`) (`Kern.Core.Features`, `Kern.Data.Features`) |
 | `ModelContextProtocol.Core` | `2.5.0` | MIT | Official MCP C# SDK client transports and `McpClientTool` discovery (`Kern.AI`) |
 | `Npgsql.OpenTelemetry` | `11.0.0` | PostgreSQL | PostgreSQL command tracing for Npgsql (`Kern.Observability`) |
 | `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `1.22.0` | Apache-2.0 | Standard OTLP trace, metric, and log exporter (`Kern.Observability`) |
@@ -315,6 +316,16 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Returning raw `ts_headline` HTML strings for `dangerouslySetInnerHTML` / `MarkupString`:* `ts_headline` does not HTML-escape document text, exposing callers to stored XSS (Rule 14).
   - *Using `to_tsquery` directly on untrusted user input:* Fails with PostgreSQL syntax errors on punctuation or unbalanced quotes; `websearch_to_tsquery` safely parses natural user queries (`"phrase"`, `OR`, `-negation`).
   - *Wrapping EF Core in a custom search repository base class:* Duplicates `IQueryable<T>` and violates Rules 5 & 8.
+
+### 40. Multi-Node Feature Flags on `Microsoft.FeatureManagement` & `HybridCache` (`Kern.Core.Features`, `Kern.Data.Features`, `Kern.Inertia`) (Rules 5, 6, 8, 9, 10, 11, 14 & 19)
+- **Decision:** Build multi-node feature flags directly on official **`Microsoft.FeatureManagement` `4.8.0`** (MIT license, actively released, `net10.0`-compatible with `net11.0`) and already-approved `Microsoft.Extensions.Caching.Hybrid` `11.1.0` with **zero new packable projects**. Use `Microsoft.FeatureManagement`'s own API (`IFeatureManager`, `IVariantFeatureManager`, `IFeatureDefinitionProvider`, `TargetingFilter`, `ContextualTargetingFilter`, `PercentageFilter`) directly without wrapping or renaming it (Rule 8).
+  1. **Core (`src/Kern.Core/Features/`):** Define `IFeatureFlagStore`, `InMemoryFeatureFlagStore` fake, `FeatureFlagDefinition`, `KernFeatureFlagsOptions` (explicit `DeclareFlag(...)` registry and `CacheTtl`), `KernFeatureFlagValidation`, `KernFeatureDefinitionProvider` (read-through caching JSON-serializable `FeatureFlagDefinition` entries in `HybridCache` with tag `"kern:features"` so L2 stores serialize cleanly without `FeatureDefinition` graphs), `KernTargetingContextAccessor` (opaque `ClaimTypes.NameIdentifier` + `ClaimTypes.Role`, never email), `.RequireFeature(...)` endpoint metadata/filter returning `404` when disabled, `KernFeatureFlagsStartupValidator` (aggregated in `KernApp.BuildFromPrepared` alongside `KernAuthorizationStartupValidator`), and `feature:list` / `feature:enable` / `feature:disable` CLI commands.
+  2. **PostgreSQL driver & package (`src/Kern.Data/Features/`):** Persist definitions in `kern_feature_flags` (`PostgresFeatureFlagSchema` with lock-free `to_regclass` fast-path and advisory lock `739182660`, `PostgresFeatureFlagStore` using authoritative DB `now()` by default or `useClientClock: true` for tests), wrapped in `KernFeatureFlagsPackage` / `AddKernFeatureFlags` / `KernFeatureFlagsValidator`.
+  3. **Inertia & telemetry (`src/Kern.Inertia/InertiaFeatures.cs`, `KernDiagnostics`):** Expose `GetEnabledAsync`, `GetStatesAsync`, and `registrar.ShareFeatureFlags()` for Inertia pages. Emit `KernDiagnostics.FeaturesSource` / `FeaturesMeter` / `kern.features.evaluations` tagged only with declared `kern.feature.name` (or `"undeclared"`) and `kern.feature.outcome`; never log or echo raw user IDs, emails, or roles in telemetry or CLI output (Rule 14).
+- **Rejected ideas:**
+  - *Custom feature-flag evaluation engine or renaming wrapper around `IFeatureManager`:* Duplicates `Microsoft.FeatureManagement` and violates Rules 5 & 8.
+  - *Allowing undeclared flag names silently to return `false`:* Hides typos across routes, CLI commands, and configs (Rule 11); startup validation and CLI commands fail loudly on undeclared flags.
+  - *Creating a new `Kern.Features` packable NuGet package:* Adds unnecessary packaging overhead when core abstractions belong in `Kern.Core` and the PostgreSQL driver belongs in `Kern.Data`.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

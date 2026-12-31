@@ -1,0 +1,6 @@
+- Added multi-node feature flags built on `Microsoft.FeatureManagement` (`4.8.0`), `HybridCache`, and PostgreSQL (`kern_feature_flags`, advisory lock `739182660`) without adding any new packable projects:
+  - Added core abstractions (`IFeatureFlagStore`, `InMemoryFeatureFlagStore`, `FeatureFlagDefinition`, `KernFeatureFlagsOptions`, `KernFeatureFlagValidation`, `KernFeatureDefinitionProvider`, `KernTargetingContextAccessor`), endpoint gating (`.RequireFeature(...)`), startup validation (`KernFeatureFlagsStartupValidator`), and CLI commands (`feature:list`, `feature:enable`, `feature:disable`) in `Kern.Core/Features/`.
+  - Added `PostgresFeatureFlagStore`, `PostgresFeatureFlagSchema`, `KernFeatureFlagsValidator`, `AddKernFeatureFlags`, and `KernFeatureFlagsPackage` in `Kern.Data/Features/`.
+  - Added `InertiaFeatures` (`GetEnabledAsync`, `GetStatesAsync`, `ShareFeatureFlags`) in `Kern.Inertia/`.
+  - Added redacted `KernDiagnostics.FeaturesSource` / `FeaturesMeter` / `FeatureEvaluations` telemetry (declared flag names and outcomes only; never raw user IDs, emails, or roles).
+  - Wired `KernFeatureFlagsPackage`, shared Inertia `features` prop, generated `FeatureFlagsSharedProps` TypeScript type, and feature-gated `GET /api/features/status` into `samples/Kern.Playground`.

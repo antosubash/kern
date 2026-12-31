@@ -51,6 +51,7 @@ public static partial class KernAdminValidator
         ValidateLimit(options.MaxWorkflowRuns, nameof(KernAdminOptions.MaxWorkflowRuns), errors);
         ValidateLimit(options.MaxSessions, nameof(KernAdminOptions.MaxSessions), errors);
         ValidateLimit(options.MaxRateLimitWindows, nameof(KernAdminOptions.MaxRateLimitWindows), errors);
+        ValidateLimit(options.MaxAuditEvents, nameof(KernAdminOptions.MaxAuditEvents), errors);
 
         for (int index = 0; index < options.QueueNames.Count; index++)
         {

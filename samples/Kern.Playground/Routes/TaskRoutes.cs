@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Claims;
+using Kern.Core.Audit;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
@@ -113,12 +115,24 @@ public static class TaskRoutes
                 HttpContext httpContext,
                 CreateTaskRequest request,
                 ITaskOutboxWriter taskWriter,
+                IKernAuditLog auditLog,
                 CancellationToken cancellationToken) =>
             {
                 string? ownerId = httpContext.User.Identity?.IsAuthenticated == true
                     ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
                     : null;
                 TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken, ownerId);
+                await auditLog.RecordAsync(
+                    new AuditEventInput
+                    {
+                        Action = "task.created",
+                        ActorType = ownerId is null ? AuditActorType.Anonymous : AuditActorType.User,
+                        ActorId = ownerId,
+                        ResourceType = "task",
+                        ResourceId = task.Id.ToString(CultureInfo.InvariantCulture),
+                        Outcome = AuditOutcome.Success,
+                    },
+                    cancellationToken);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .RequireIdempotency()

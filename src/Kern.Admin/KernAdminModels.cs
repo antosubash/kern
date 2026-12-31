@@ -17,7 +17,8 @@ public sealed record AdminDashboardSnapshot(
     AdminRateLimitSnapshot RateLimits,
     AdminVerifySnapshot Verify,
     AdminPermissionsSnapshot? Permissions = null,
-    AdminSettingsSnapshot? Settings = null);
+    AdminSettingsSnapshot? Settings = null,
+    AdminAuditSnapshot? Audit = null);
 
 public sealed record AdminRouteSummary(
     IReadOnlyList<string> Methods,
@@ -138,3 +139,21 @@ public sealed record AdminSettingsSnapshot(
     int DeclaredCount,
     int SecretCount,
     int GlobalOverrideCount);
+
+public sealed record AdminAuditSnapshot(
+    bool Available,
+    string? DriverName,
+    long TotalCount,
+    long Last24HoursCount,
+    long DeniedLast24HoursCount,
+    long FailureLast24HoursCount,
+    IReadOnlyList<AdminAuditEventItem> RecentEvents);
+
+public sealed record AdminAuditEventItem(
+    long Id,
+    DateTimeOffset OccurredAt,
+    string Action,
+    string Outcome,
+    string Actor,
+    string Resource,
+    string? TraceId);

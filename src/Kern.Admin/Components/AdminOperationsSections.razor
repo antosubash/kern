@@ -267,6 +267,72 @@
     }
 </section>
 
+<section id="audit" class="kern-card" aria-labelledby="audit-heading">
+    <div class="kern-card-header">
+        <h2 id="audit-heading" class="admin-section-title">Audit trail</h2>
+        <span class="kern-muted">@(Snapshot.Audit?.Available == true ? $"{Snapshot.Audit.TotalCount} total · identifiers hashed" : "not registered")</span>
+    </div>
+    @if (Snapshot.Audit is null || !Snapshot.Audit.Available)
+    {
+        <p class="kern-empty-state">Audit trail (<code>IKernAuditLog</code>) is not registered.</p>
+    }
+    else
+    {
+        <dl class="admin-stats-grid">
+            <div class="admin-stat-box">
+                <dt>Driver</dt>
+                <dd>@(Snapshot.Audit.DriverName ?? "unknown")</dd>
+            </div>
+            <div class="admin-stat-box">
+                <dt>Events (24h)</dt>
+                <dd>@Snapshot.Audit.Last24HoursCount</dd>
+            </div>
+            <div class="admin-stat-box">
+                <dt>Denied (24h)</dt>
+                <dd>@Snapshot.Audit.DeniedLast24HoursCount</dd>
+            </div>
+            <div class="admin-stat-box">
+                <dt>Failures (24h)</dt>
+                <dd>@Snapshot.Audit.FailureLast24HoursCount</dd>
+            </div>
+        </dl>
+        @if (Snapshot.Audit.RecentEvents.Count == 0)
+        {
+            <p class="kern-empty-state">No audit events recorded yet.</p>
+        }
+        else
+        {
+            <div class="kern-table-wrapper" role="region" aria-label="Recent audit events" tabindex="0">
+                <table class="kern-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">ID</th>
+                            <th scope="col">Occurred (@UiContext.TimeZoneLabel)</th>
+                            <th scope="col">Action</th>
+                            <th scope="col">Outcome</th>
+                            <th scope="col">Actor</th>
+                            <th scope="col">Resource</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (AdminAuditEventItem evt in Snapshot.Audit.RecentEvents)
+                        {
+                            <tr>
+                                <td class="kern-nowrap">@evt.Id</td>
+                                <td class="kern-nowrap">@UiContext.FormatTimestamp(evt.OccurredAt)</td>
+                                <td class="kern-wrap kern-mono">@evt.Action</td>
+                                <td><span class="@AuditOutcomeBadgeClass(evt.Outcome)">@evt.Outcome</span></td>
+                                <td class="kern-wrap kern-mono admin-cell-limit">@evt.Actor</td>
+                                <td class="kern-wrap kern-mono admin-cell-limit">@evt.Resource</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</section>
+
 <section id="verify" class="kern-card" aria-labelledby="verify-heading">
     <div class="kern-card-header">
         <h2 id="verify-heading" class="admin-section-title">Latest Kern.Verify summary</h2>
@@ -417,5 +483,13 @@
         "Passed" => "kern-badge kern-badge-success",
         "Failed" => "kern-badge kern-badge-danger",
         _ => "kern-badge kern-badge-warning",
+    };
+
+    private static string AuditOutcomeBadgeClass(string outcome) => outcome switch
+    {
+        "success" => "kern-badge kern-badge-success",
+        "denied" => "kern-badge kern-badge-warning",
+        "failure" => "kern-badge kern-badge-danger",
+        _ => "kern-badge kern-badge-info",
     };
 }

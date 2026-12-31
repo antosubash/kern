@@ -2,6 +2,7 @@ using System.Globalization;
 using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
+using Kern.Core.Audit;
 using Kern.Jobs;
 using Kern.Jobs.Workflows;
 using Kern.RateLimiting;
@@ -48,6 +49,7 @@ public sealed class KernAdminSnapshotService
         AdminVerifySnapshot verify = ReadVerifySummary();
         AdminPermissionsSnapshot permissions = await ReadPermissionsAsync(cancellationToken);
         AdminSettingsSnapshot settings = await ReadSettingsAsync(cancellationToken);
+        AdminAuditSnapshot audit = await ReadAuditAsync(cancellationToken);
 
         return new AdminDashboardSnapshot(
             _options.Title,
@@ -61,7 +63,8 @@ public sealed class KernAdminSnapshotService
             rateLimits,
             verify,
             permissions,
-            settings);
+            settings,
+            audit);
     }
 
     private IReadOnlyList<AdminRouteSummary> ReadRoutes()
@@ -301,5 +304,65 @@ public sealed class KernAdminSnapshotService
             options.DeclaredSettings.Count,
             secretCount,
             globals.Count);
+    }
+
+    private async Task<AdminAuditSnapshot> ReadAuditAsync(CancellationToken cancellationToken)
+    {
+        IKernAuditLog? auditLog = _services.GetService<IKernAuditLog>();
+        if (auditLog is null)
+        {
+            return new AdminAuditSnapshot(false, null, 0, 0, 0, 0, []);
+        }
+
+        AuditStats stats = await auditLog.GetStatsAsync(cancellationToken);
+        IReadOnlyList<AuditEvent> recent = await auditLog.QueryAsync(
+            new AuditQuery { Limit = _options.MaxAuditEvents },
+            cancellationToken);
+
+        List<AdminAuditEventItem> items = [.. recent.Select(static entry => new AdminAuditEventItem(
+            entry.Id,
+            entry.OccurredAt,
+            entry.Action,
+            KernAuditRedactor.ToLowerString(entry.Outcome),
+            FormatAuditActor(entry),
+            FormatAuditResource(entry),
+            entry.TraceId))];
+
+        return new AdminAuditSnapshot(
+            true,
+            stats.DriverName,
+            stats.TotalCount,
+            stats.Last24HoursCount,
+            stats.DeniedLast24HoursCount,
+            stats.FailureLast24HoursCount,
+            items);
+    }
+
+    private static string FormatAuditActor(AuditEvent entry)
+    {
+        string actorType = KernAuditRedactor.ToSnakeCase(entry.ActorType);
+        return entry.ActorIdHash is null
+            ? actorType
+            : $"{actorType}:{KernAuditRedactor.ShortenHash(entry.ActorIdHash)}";
+    }
+
+    private static string FormatAuditResource(AuditEvent entry)
+    {
+        if (entry.ResourceType is null)
+        {
+            return "—";
+        }
+
+        if (entry.ResourceKey is not null)
+        {
+            return $"{entry.ResourceType}:{KernAdminRedactor.RedactDiagnostic(entry.ResourceKey)}";
+        }
+
+        if (entry.ResourceIdHash is not null)
+        {
+            return $"{entry.ResourceType}:{KernAuditRedactor.ShortenHash(entry.ResourceIdHash)}";
+        }
+
+        return entry.ResourceType;
     }
 }

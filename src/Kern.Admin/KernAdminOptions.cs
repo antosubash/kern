@@ -35,6 +35,8 @@ public sealed class KernAdminOptions
 
     public int MaxRateLimitWindows { get; set; } = 50;
 
+    public int MaxAuditEvents { get; set; } = 50;
+
     /// <summary>
     /// Additional queue names to inspect alongside the default queue from <c>KernJobsOptions</c>.
     /// </summary>

@@ -348,6 +348,23 @@ public sealed class DomainEventsTests
         await interceptor.TransactionRolledBackAsync(rolledBackTx, null!, ct);
         await interceptor.TransactionCommittedAsync(rolledBackTx, null!, ct);
         Assert.Equal(["committed-1", "committed-2"], trace);
+
+        // Abandoned transaction reused on pooled connector: TransactionStartedAsync clears stale callbacks.
+        using FakeDbTransaction reusedTx = new();
+        interceptor.EnqueueAfterCommit(reusedTx, "OrderPlaced", "StaleListener", _ =>
+        {
+            trace.Add("stale-leak");
+            return Task.CompletedTask;
+        });
+        _ = await interceptor.TransactionStartedAsync(null!, null!, reusedTx, ct);
+        await interceptor.TransactionCommittedAsync(reusedTx, null!, ct);
+        Assert.Equal(["committed-1", "committed-2"], trace);
+
+        // Synchronous Commit() with pending post-commit callbacks fails loudly and drains state.
+        using FakeDbTransaction syncCommitTx = new();
+        interceptor.EnqueueAfterCommit(syncCommitTx, "OrderPlaced", "SyncCommitListener", _ => Task.CompletedTask);
+        Assert.Throws<InvalidOperationException>(() => interceptor.TransactionCommitted(syncCommitTx, null!));
+        await interceptor.TransactionCommittedAsync(syncCommitTx, null!, ct);
     }
 
     [Fact]

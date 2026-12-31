@@ -51,6 +51,11 @@ public sealed class KernTransactionalEventDispatcher : IKernTransactionalEventDi
         ArgumentNullException.ThrowIfNull(@event);
         ArgumentNullException.ThrowIfNull(dbContext);
 
+        if (dedupKeyPrefix is not null && string.IsNullOrWhiteSpace(dedupKeyPrefix))
+        {
+            throw new ArgumentException("Deduplication key prefix must not be empty or whitespace when specified.", nameof(dedupKeyPrefix));
+        }
+
         if (_testInterceptor is not null && _testInterceptor.ShouldSuppress(@event))
         {
             return;
@@ -102,10 +107,7 @@ public sealed class KernTransactionalEventDispatcher : IKernTransactionalEventDi
                 _outboxStager is not null &&
                 _outbox is not null)
             {
-                string? dedupKey = string.IsNullOrWhiteSpace(dedupKeyPrefix)
-                    ? null
-                    : string.Format(CultureInfo.InvariantCulture, "{0}:{1}:{2}", dedupKeyPrefix, listener.ListenerName, index);
-
+                string? dedupKey = BuildOutboxDedupKey(dedupKeyPrefix, eventName, listener.ListenerName, index);
                 await _outboxStager.StageAsync(listener, @event, dbContext, dedupKey, cancellationToken);
                 continue;
             }
@@ -124,5 +126,33 @@ public sealed class KernTransactionalEventDispatcher : IKernTransactionalEventDi
                     capturedServices,
                     token));
         }
+    }
+
+    private static string? BuildOutboxDedupKey(
+        string? dedupKeyPrefix,
+        string eventName,
+        string listenerName,
+        int index)
+    {
+        if (dedupKeyPrefix is null)
+        {
+            return null;
+        }
+
+        string composed = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}:{1}:{2}:{3}",
+            dedupKeyPrefix,
+            eventName,
+            listenerName,
+            index);
+
+        if (composed.Length <= 256)
+        {
+            return composed;
+        }
+
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(composed));
+        return $"evt:{Convert.ToHexStringLower(hash)}";
     }
 }

@@ -40,6 +40,54 @@ public sealed partial class KernTransactionEventsInterceptor : DbTransactionInte
         }
     }
 
+    public override DbTransaction TransactionStarted(
+        DbConnection connection,
+        TransactionEndEventData eventData,
+        DbTransaction result)
+    {
+        _ = TakePending(result);
+        return result;
+    }
+
+    public override ValueTask<DbTransaction> TransactionStartedAsync(
+        DbConnection connection,
+        TransactionEndEventData eventData,
+        DbTransaction result,
+        CancellationToken cancellationToken = default)
+    {
+        _ = TakePending(result);
+        return ValueTask.FromResult(result);
+    }
+
+    public override DbTransaction TransactionUsed(
+        DbConnection connection,
+        TransactionEventData eventData,
+        DbTransaction result)
+    {
+        _ = TakePending(result);
+        return result;
+    }
+
+    public override ValueTask<DbTransaction> TransactionUsedAsync(
+        DbConnection connection,
+        TransactionEventData eventData,
+        DbTransaction result,
+        CancellationToken cancellationToken = default)
+    {
+        _ = TakePending(result);
+        return ValueTask.FromResult(result);
+    }
+
+    public override void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData)
+    {
+        List<PendingPostCommitCallback>? callbacks = TakePending(transaction);
+        if (callbacks is { Count: > 0 })
+        {
+            throw new InvalidOperationException(
+                "Synchronous DbTransaction.Commit() is not supported when post-commit domain event listeners are pending; use CommitAsync().");
+        }
+    }
+
     public override async Task TransactionCommittedAsync(
         DbTransaction transaction,
         TransactionEndEventData eventData,

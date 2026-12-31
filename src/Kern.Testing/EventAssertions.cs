@@ -28,6 +28,7 @@ public sealed class KernEventAssertions
     public void FakeOnly(params Type[] eventTypes)
     {
         ArgumentNullException.ThrowIfNull(eventTypes);
+        ValidateEventTypes(eventTypes);
         _state.SetSuppression(FakeEventSuppressionMode.Only, eventTypes);
     }
 
@@ -37,7 +38,19 @@ public sealed class KernEventAssertions
     public void FakeExcept(params Type[] eventTypes)
     {
         ArgumentNullException.ThrowIfNull(eventTypes);
+        ValidateEventTypes(eventTypes);
         _state.SetSuppression(FakeEventSuppressionMode.Except, eventTypes);
+    }
+
+    private static void ValidateEventTypes(Type[] eventTypes)
+    {
+        for (int index = 0; index < eventTypes.Length; index++)
+        {
+            if (eventTypes[index] is null)
+            {
+                throw new ArgumentNullException(nameof(eventTypes), $"Event type at index {index} must not be null.");
+            }
+        }
     }
 
     /// <summary>

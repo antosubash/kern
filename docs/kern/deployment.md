@@ -134,3 +134,7 @@ docker run -d --rm --name pg-worker --network host \
   -e DATABASE_URL="Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern" \
   kern-playground:local --role worker
 ```
+
+## See Also
+
+- [Local Multi-Node Cluster with .NET Aspire](local-cluster.md)

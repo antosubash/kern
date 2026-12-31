@@ -34,6 +34,7 @@ using Kern.Playground.Verify;
 using Kern.Playground.Workflows;
 using Kern.RateLimiting;
 using Kern.Realtime;
+using Kern.Redis;
 using Kern.Storage;
 using Kern.Storage.Uploads;
 using Kern.Verify;
@@ -46,10 +47,15 @@ namespace Kern.Playground.Bootstrap;
 
 public static class AppOptions
 {
-    public static KernOptions Create()
+    public static KernOptions Create() =>
+        Create(
+            Environment.GetEnvironmentVariable("DATABASE_URL"),
+            Environment.GetEnvironmentVariable("REDIS_URL"),
+            redisKeyPrefix: null);
+
+    public static KernOptions Create(string? databaseConnectionString, string? redisConnectionString, string? redisKeyPrefix)
     {
-        string? databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
-        bool usePostgres = !string.IsNullOrWhiteSpace(databaseUrl);
+        bool usePostgres = !string.IsNullOrWhiteSpace(databaseConnectionString);
 
         KernOptions options = new()
         {
@@ -100,14 +106,14 @@ public static class AppOptions
         if (usePostgres)
         {
             options.Packages.Add(new KernPostgresPackage<PlaygroundDbContext>(
-                postgres => postgres.ConnectionString = databaseUrl!));
+                postgres => postgres.ConnectionString = databaseConnectionString!));
         }
 
         options.Packages.Add(new KernOutboxPackage(outbox =>
         {
             if (usePostgres)
             {
-                outbox.PostgresConnectionString = databaseUrl;
+                outbox.PostgresConnectionString = databaseConnectionString;
             }
         }));
 
@@ -120,7 +126,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                cache.PostgresConnectionString = databaseUrl;
+                cache.PostgresConnectionString = databaseConnectionString;
             }
 
             cache.KeyPrefix = "playground";
@@ -130,7 +136,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                locks.PostgresConnectionString = databaseUrl;
+                locks.PostgresConnectionString = databaseConnectionString;
             }
         }));
 
@@ -138,7 +144,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                features.PostgresConnectionString = databaseUrl;
+                features.PostgresConnectionString = databaseConnectionString;
             }
 
             features.DeclareFlag(
@@ -157,7 +163,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                idempotency.PostgresConnectionString = databaseUrl;
+                idempotency.PostgresConnectionString = databaseConnectionString;
             }
         }));
 
@@ -165,7 +171,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                jobs.PostgresConnectionString = databaseUrl;
+                jobs.PostgresConnectionString = databaseConnectionString;
             }
 
             jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
@@ -193,7 +199,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                webhooks.PostgresConnectionString = databaseUrl;
+                webhooks.PostgresConnectionString = databaseConnectionString;
             }
 
             string? configuredWebhookSecret = Environment.GetEnvironmentVariable("WEBHOOK_SIGNING_SECRET");
@@ -218,7 +224,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                auth.PostgresConnectionString = databaseUrl;
+                auth.PostgresConnectionString = databaseConnectionString;
             }
 
             auth.ApplicationName = "Kern.Playground";
@@ -229,7 +235,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                rateLimiting.PostgresConnectionString = databaseUrl;
+                rateLimiting.PostgresConnectionString = databaseConnectionString;
             }
 
             rateLimiting.AddFixedWindow("auth-login", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
@@ -246,7 +252,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                realtime.PostgresConnectionString = databaseUrl;
+                realtime.PostgresConnectionString = databaseConnectionString;
             }
 
             realtime.AddPublicChannel("tasks");
@@ -265,7 +271,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                notifications.PostgresConnectionString = databaseUrl;
+                notifications.PostgresConnectionString = databaseConnectionString;
             }
 
             notifications.DefaultChannels =
@@ -280,7 +286,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                ai.PostgresConnectionString = databaseUrl;
+                ai.PostgresConnectionString = databaseConnectionString;
             }
 
             ai.ChatClientFactory = static _ => new PlaygroundTaskChatClient();
@@ -322,7 +328,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                storage.PostgresConnectionString = databaseUrl;
+                storage.PostgresConnectionString = databaseConnectionString;
             }
 
             storage.KeyPrefix = "playground";
@@ -371,6 +377,18 @@ public static class AppOptions
                 storage.UseInMemory();
             }
         }));
+
+        if (!string.IsNullOrWhiteSpace(redisConnectionString))
+        {
+            options.Packages.Add(new KernRedisPackage(redis =>
+            {
+                redis.ConnectionString = redisConnectionString;
+                if (!string.IsNullOrWhiteSpace(redisKeyPrefix))
+                {
+                    redis.KeyPrefix = redisKeyPrefix;
+                }
+            }));
+        }
 
         options.Packages.Add(new InspirePackage());
         options.Packages.Add(new KernUiPackage());

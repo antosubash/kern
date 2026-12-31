@@ -45,26 +45,27 @@ public sealed class QueueRetryCommand : IKernCommand
 
         if (args.Count == 0)
         {
-            error = "Missing argument. Specify a failed job ID or 'all'.";
+            error = "Missing argument. Specify a failed job ID or '--all'.";
             return false;
         }
 
         if (args.Count > 1)
         {
-            error = $"Unexpected argument '{args[1]}'. Usage: queue:retry <id|all>.";
+            error = $"Unexpected argument '{args[1]}'. Usage: queue:retry <id|--all>.";
             return false;
         }
 
         string target = args[0];
-        if (target.StartsWith('-', StringComparison.Ordinal))
-        {
-            error = $"Unknown option '{target}'. Usage: queue:retry <id|all>.";
-            return false;
-        }
-
-        if (string.Equals(target, "all", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(target, "--all", StringComparison.Ordinal)
+            || string.Equals(target, "all", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        if (target.StartsWith('-', StringComparison.Ordinal))
+        {
+            error = $"Unknown option '{target}'. Usage: queue:retry <id|--all>.";
+            return false;
         }
 
         if (long.TryParse(target, NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsed) && parsed > 0)
@@ -73,7 +74,7 @@ public sealed class QueueRetryCommand : IKernCommand
             return true;
         }
 
-        error = $"Invalid failed job identifier '{target}'. Expected a positive integer ID or 'all'.";
+        error = $"Invalid failed job identifier '{target}'. Expected a positive integer ID or '--all'.";
         return false;
     }
 }

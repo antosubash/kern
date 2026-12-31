@@ -120,6 +120,16 @@ public static class KernDiagnostics
         unit: "{trigger}",
         description: "Number of recurring schedule dispatch triggers processed by Kern.");
 
+    public static Counter<long> JobsDeduplicated { get; } = JobsMeter.CreateCounter<long>(
+        "kern.jobs.deduplicated",
+        unit: "{job}",
+        description: "Number of unique job dispatches rejected or merged because an identical job is active.");
+
+    public static Counter<long> JobBatchTransitions { get; } = JobsMeter.CreateCounter<long>(
+        "kern.job_batches.transitions",
+        unit: "{transition}",
+        description: "Number of durable job batch and chain lifecycle transitions.");
+
     public static Counter<long> WorkflowsAdvanced { get; } = WorkflowsMeter.CreateCounter<long>(
         "kern.workflows.advanced",
         unit: "{run}",

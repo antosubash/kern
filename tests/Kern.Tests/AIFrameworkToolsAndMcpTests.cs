@@ -431,12 +431,14 @@ public sealed class AIFrameworkToolsAndMcpTests
         public Task EnsureSchemaAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<int> PushBulkAsync(IReadOnlyList<QueueEnqueueItem> items, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<long?> FindByDeduplicationKeyAsync(string queue, string deduplicationKey, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<IReadOnlyList<ReservedJob>> ReserveBatchAsync(string queue, int batchSize, TimeSpan lease, string workerId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<int> ReapExpiredLeasesAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> RenewLeaseAsync(long jobId, Guid leaseToken, TimeSpan lease, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool> AckAsync(long jobId, Guid leaseToken, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<bool> ReleaseAsync(long jobId, Guid leaseToken, TimeSpan delay, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<bool> ReleaseAsync(long jobId, Guid leaseToken, TimeSpan delay, CancellationToken cancellationToken, bool preserveAttempt = false) => throw new NotSupportedException();
         public Task<bool> FailAsync(long jobId, Guid leaseToken, string exceptionType, string exceptionMessage, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<int> ForgetFailedAsync(long? failedJobId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<long> ClearAsync(string queue, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<QueueSizes> GetSizesAsync(string queue, CancellationToken cancellationToken) =>

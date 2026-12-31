@@ -81,22 +81,34 @@ public sealed class KernJobRegistry
 
     internal interface IJobInvoker
     {
+        object Deserialize(string payloadJson);
+
+        Task InvokeAsync(IServiceProvider services, object job, CancellationToken cancellationToken);
+
         Task InvokeAsync(IServiceProvider services, string payloadJson, CancellationToken cancellationToken);
     }
 
     private sealed class JobInvoker<TJob> : IJobInvoker
         where TJob : IKernJob
     {
-        public async Task InvokeAsync(IServiceProvider services, string payloadJson, CancellationToken cancellationToken)
+        public object Deserialize(string payloadJson)
         {
             TJob? job = JsonSerializer.Deserialize<TJob>(payloadJson, SerializerOptions);
-            if (job is null)
-            {
-                throw new JsonException("Job payload deserialized to null.");
-            }
+            return job is null
+                ? throw new JsonException("Job payload deserialized to null.")
+                : job;
+        }
 
+        public async Task InvokeAsync(IServiceProvider services, object job, CancellationToken cancellationToken)
+        {
             IKernJobHandler<TJob> handler = services.GetRequiredService<IKernJobHandler<TJob>>();
-            await handler.HandleAsync(job, cancellationToken);
+            await handler.HandleAsync((TJob)job, cancellationToken);
+        }
+
+        public Task InvokeAsync(IServiceProvider services, string payloadJson, CancellationToken cancellationToken)
+        {
+            object job = Deserialize(payloadJson);
+            return InvokeAsync(services, job, cancellationToken);
         }
     }
 }

@@ -80,6 +80,15 @@ public static class PlaygroundVerification
                 samplePath: "/api/tasks/999999/approval",
                 expectedStatus: StatusCodes.Status404NotFound);
             matrix.AllowAnonymous(
+                "POST",
+                "/api/tasks/summarize-batch",
+                expectedStatus: StatusCodes.Status202Accepted);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/batches/{batchId:guid}",
+                samplePath: $"/api/batches/{Guid.Empty}",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
                 "GET",
                 "/api/workflows/{runId:guid}",
                 samplePath: $"/api/workflows/{Guid.Empty}",

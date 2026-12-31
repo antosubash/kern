@@ -63,6 +63,17 @@ public static class AuthHandler
                 statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
+        Kern.Core.Permissions.IKernPermissionManager? permissionManager =
+            httpContext.RequestServices.GetService<Kern.Core.Permissions.IKernPermissionManager>();
+        if (permissionManager is not null)
+        {
+            await permissionManager.SyncDeclaredRolesAsync(cancellationToken);
+            Kern.Core.Permissions.KernRole assignedRole = string.Equals(user.Id, "admin-user", StringComparison.Ordinal)
+                ? Kern.Playground.Authorization.AppRoles.Admin
+                : Kern.Playground.Authorization.AppRoles.Member;
+            _ = await permissionManager.AssignRoleAsync(user.Id, assignedRole, cancellationToken);
+        }
+
         ClaimsPrincipal principal = CreatePrincipal(user);
         _ = await sessionManager.SignInAsync(httpContext, principal, cancellationToken: cancellationToken);
 

@@ -44,7 +44,7 @@ internal sealed class AuthMatrixSessionMinter
 
         if (!_cookieHeaderCache.TryGetValue(persona.Name, out string? cookieHeader))
         {
-            cookieHeader = await MintCookieHeaderAsync(services, persona);
+            cookieHeader = await MintCookieHeaderAsync(services, persona, cancellationToken);
             _cookieHeaderCache[persona.Name] = cookieHeader;
         }
 
@@ -54,7 +54,10 @@ internal sealed class AuthMatrixSessionMinter
         }
     }
 
-    private async Task<string> MintCookieHeaderAsync(IServiceProvider services, VerifyPersona persona)
+    private async Task<string> MintCookieHeaderAsync(
+        IServiceProvider services,
+        VerifyPersona persona,
+        CancellationToken cancellationToken)
     {
         IAuthenticationSchemeProvider? schemeProvider = services.GetService<IAuthenticationSchemeProvider>();
         if (schemeProvider is null)
@@ -81,6 +84,23 @@ internal sealed class AuthMatrixSessionMinter
         }
 
         await using AsyncServiceScope signInScope = services.CreateAsyncScope();
+
+        Kern.Core.Permissions.IKernPermissionManager? permissionManager =
+            signInScope.ServiceProvider.GetService<Kern.Core.Permissions.IKernPermissionManager>();
+        if (permissionManager is not null && !string.IsNullOrWhiteSpace(persona.UserId))
+        {
+            await permissionManager.SyncDeclaredRolesAsync(cancellationToken);
+            foreach (string roleName in persona.Roles)
+            {
+                if (Kern.Core.Permissions.KernPermissionValidation.TryValidateRoleName(roleName, out _))
+                {
+                    _ = await permissionManager.AssignRoleAsync(
+                        persona.UserId,
+                        new Kern.Core.Permissions.KernRole(roleName),
+                        cancellationToken);
+                }
+            }
+        }
 
         ClaimsPrincipal principal = persona.BuildPrincipal(scheme);
         CapturingHttpResponseFeature responseFeature = new();

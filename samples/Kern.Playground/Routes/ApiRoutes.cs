@@ -34,6 +34,8 @@ public static class ApiRoutes
         TaskBatchRoutes.Map(routes);
         NotificationRoutes.Map(routes);
         WebhookRoutes.Map(routes);
+        PermissionRoutes.Map(routes);
+        SettingsRoutes.Map(routes);
 
         routes.MapGet(
             "/me",

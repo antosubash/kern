@@ -25,6 +25,8 @@ public static class KernDiagnostics
     public const string NotificationsName = "Kern.Notifications";
     public const string WebhooksName = "Kern.Webhooks";
     public const string FeaturesName = "Kern.Features";
+    public const string PermissionsName = "Kern.Permissions";
+    public const string SettingsName = "Kern.Settings";
 
     public const string Version = "1.0.0";
 
@@ -45,6 +47,8 @@ public static class KernDiagnostics
         NotificationsName,
         WebhooksName,
         FeaturesName,
+        PermissionsName,
+        SettingsName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -64,6 +68,8 @@ public static class KernDiagnostics
         NotificationsName,
         WebhooksName,
         FeaturesName,
+        PermissionsName,
+        SettingsName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -96,6 +102,10 @@ public static class KernDiagnostics
 
     public static ActivitySource FeaturesSource { get; } = new(FeaturesName, Version);
 
+    public static ActivitySource PermissionsSource { get; } = new(PermissionsName, Version);
+
+    public static ActivitySource SettingsSource { get; } = new(SettingsName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -125,6 +135,10 @@ public static class KernDiagnostics
     public static Meter WebhooksMeter { get; } = new(WebhooksName, Version);
 
     public static Meter FeaturesMeter { get; } = new(FeaturesName, Version);
+
+    public static Meter PermissionsMeter { get; } = new(PermissionsName, Version);
+
+    public static Meter SettingsMeter { get; } = new(SettingsName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -255,6 +269,16 @@ public static class KernDiagnostics
         "kern.features.evaluations",
         unit: "{evaluation}",
         description: "Number of feature flag evaluations performed by Kern.");
+
+    public static Counter<long> PermissionEvaluations { get; } = PermissionsMeter.CreateCounter<long>(
+        "kern.permissions.evaluations",
+        unit: "{evaluation}",
+        description: "Number of permission evaluations performed by Kern.");
+
+    public static Counter<long> SettingOperations { get; } = SettingsMeter.CreateCounter<long>(
+        "kern.settings.operations",
+        unit: "{operation}",
+        description: "Number of runtime setting read, write, and reset operations performed by Kern.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

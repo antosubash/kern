@@ -303,6 +303,7 @@ public static class KernApp
 
         List<string> postRouteErrors = [.. Authorization.KernAuthorizationStartupValidator.CollectErrors(app, options.Authorization)];
         postRouteErrors.AddRange(Features.KernFeatureFlagsStartupValidator.CollectErrors(app));
+        postRouteErrors.AddRange(Permissions.KernPermissionsStartupValidator.CollectErrors(app));
         if (postRouteErrors.Count > 0)
         {
             throw new KernStartupException(postRouteErrors);

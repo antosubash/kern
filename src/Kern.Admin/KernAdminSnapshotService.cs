@@ -46,6 +46,8 @@ public sealed class KernAdminSnapshotService
         AdminCacheSnapshot cache = await ReadCacheAsync(cancellationToken);
         AdminRateLimitSnapshot rateLimits = await ReadRateLimitsAsync(cancellationToken);
         AdminVerifySnapshot verify = ReadVerifySummary();
+        AdminPermissionsSnapshot permissions = await ReadPermissionsAsync(cancellationToken);
+        AdminSettingsSnapshot settings = await ReadSettingsAsync(cancellationToken);
 
         return new AdminDashboardSnapshot(
             _options.Title,
@@ -57,7 +59,9 @@ public sealed class KernAdminSnapshotService
             sessions,
             cache,
             rateLimits,
-            verify);
+            verify,
+            permissions,
+            settings);
     }
 
     private IReadOnlyList<AdminRouteSummary> ReadRoutes()
@@ -251,5 +255,51 @@ public sealed class KernAdminSnapshotService
             report.Summary.Skipped,
             report.Summary.DurationMs,
             checks);
+    }
+
+    private async Task<AdminPermissionsSnapshot> ReadPermissionsAsync(CancellationToken cancellationToken)
+    {
+        Kern.Core.Permissions.IPermissionStore? store = _services.GetService<Kern.Core.Permissions.IPermissionStore>();
+        Kern.Core.Permissions.KernPermissionsOptions? options = _services.GetService<Kern.Core.Permissions.KernPermissionsOptions>();
+        if (store is null || options is null)
+        {
+            return new AdminPermissionsSnapshot(false, null, 0, []);
+        }
+
+        IReadOnlyList<Kern.Core.Permissions.KernRoleDefinition> roles = await store.ListRolesAsync(cancellationToken);
+        List<AdminRoleSummary> summaries = [.. roles.Select(static r => new AdminRoleSummary(
+            r.Role.Name,
+            r.IsSystem,
+            r.Permissions.Count,
+            r.UpdatedAt))];
+
+        return new AdminPermissionsSnapshot(
+            true,
+            store.DriverName,
+            options.DeclaredPermissions.Count,
+            summaries);
+    }
+
+    private async Task<AdminSettingsSnapshot> ReadSettingsAsync(CancellationToken cancellationToken)
+    {
+        Kern.Core.Settings.ISettingStore? store = _services.GetService<Kern.Core.Settings.ISettingStore>();
+        Kern.Core.Settings.KernSettingsOptions? options = _services.GetService<Kern.Core.Settings.KernSettingsOptions>();
+        if (store is null || options is null)
+        {
+            return new AdminSettingsSnapshot(false, null, 0, 0, 0);
+        }
+
+        IReadOnlyList<Kern.Core.Settings.SettingRecord> globals = await store.ListAsync(
+            Kern.Core.Settings.SettingScope.Global,
+            string.Empty,
+            cancellationToken);
+        int secretCount = options.DeclaredSettings.Values.Count(static d => d.IsSecret);
+
+        return new AdminSettingsSnapshot(
+            true,
+            store.DriverName,
+            options.DeclaredSettings.Count,
+            secretCount,
+            globals.Count);
     }
 }

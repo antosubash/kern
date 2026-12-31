@@ -16,6 +16,82 @@
         ],
         "type": "object"
       },
+      "AnonymousTypeOfAnonymousTypeOfstringAndstringAndAnonymousTypeOfstringAndstringAndbooleanAndArrayOfstring": {
+        "additionalProperties": false,
+        "properties": {
+          "declared": {
+            "items": {
+              "$ref": "#/components/schemas/AnonymousTypeOfstringAndstring"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/AnonymousTypeOfstringAndstringAndbooleanAndArrayOfstring"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "declared",
+          "roles"
+        ],
+        "type": "object"
+      },
+      "AnonymousTypeOfArrayOfObject": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "type": "object"
+      },
+      "AnonymousTypeOfArrayOfstring": {
+        "additionalProperties": false,
+        "properties": {
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "AnonymousTypeOfIReadOnlyDictionaryOfstringAndObject": {
+        "additionalProperties": false,
+        "properties": {
+          "settings": {
+            "type": [
+              "null",
+              "object"
+            ]
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "type": "object"
+      },
       "AnonymousTypeOfIReadOnlyListOfTaskAuditEntry": {
         "additionalProperties": false,
         "properties": {
@@ -43,6 +119,28 @@
         },
         "required": [
           "enabled"
+        ],
+        "type": "object"
+      },
+      "AnonymousTypeOfstringAndstring": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "description"
         ],
         "type": "object"
       },
@@ -75,6 +173,42 @@
           "id",
           "name",
           "roles"
+        ],
+        "type": "object"
+      },
+      "AnonymousTypeOfstringAndstringAndbooleanAndArrayOfstring": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "isSystem",
+          "permissions"
         ],
         "type": "object"
       },
@@ -708,6 +842,35 @@
         ],
         "type": "object"
       },
+      "UpdateGlobalSettingsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultPageSize": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
+          "siteName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "UpdateNotificationPreferenceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -721,6 +884,23 @@
         "required": [
           "channel"
         ],
+        "type": "object"
+      },
+      "UpdateUserSettingsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "compactMode": {
+            "type": "boolean"
+          },
+          "defaultPageSize": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "ValidationProblemDetails": {
@@ -917,6 +1097,110 @@
               }
             },
             "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized \u2014 authentication required."
+          },
+          "403": {
+            "description": "Forbidden \u2014 caller lacks required role, policy, or token scope."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "tags": [
+          "Kern.Playground"
+        ]
+      }
+    },
+    "/api/admin/permissions": {
+      "get": {
+        "operationId": "api.admin.permissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnonymousTypeOfAnonymousTypeOfstringAndstringAndAnonymousTypeOfstringAndstringAndbooleanAndArrayOfstring"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized \u2014 authentication required."
+          },
+          "403": {
+            "description": "Forbidden \u2014 caller lacks required role, policy, or token scope."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "tags": [
+          "Kern.Playground"
+        ]
+      }
+    },
+    "/api/admin/settings": {
+      "get": {
+        "operationId": "api.admin.settings.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnonymousTypeOfArrayOfObject"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized \u2014 authentication required."
+          },
+          "403": {
+            "description": "Forbidden \u2014 caller lacks required role, policy, or token scope."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "tags": [
+          "Kern.Playground"
+        ]
+      },
+      "patch": {
+        "operationId": "api.admin.settings.update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGlobalSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request \u2014 input failed validation."
           },
           "401": {
             "description": "Unauthorized \u2014 authentication required."
@@ -2864,6 +3148,34 @@
         ]
       }
     },
+    "/api/permissions/me": {
+      "get": {
+        "operationId": "api.permissions.me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnonymousTypeOfArrayOfstring"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized \u2014 authentication required."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "tags": [
+          "Kern.Playground"
+        ]
+      }
+    },
     "/api/ping": {
       "get": {
         "operationId": "api.ping",
@@ -2873,6 +3185,86 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Kern.Playground"
+        ]
+      }
+    },
+    "/api/settings/me": {
+      "get": {
+        "operationId": "api.settings.me.get",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized \u2014 authentication required."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "tags": [
+          "Kern.Playground"
+        ]
+      },
+      "patch": {
+        "operationId": "api.settings.me.update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request \u2014 input failed validation."
+          },
+          "401": {
+            "description": "Unauthorized \u2014 authentication required."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "tags": [
+          "Kern.Playground"
+        ]
+      }
+    },
+    "/api/settings/public": {
+      "get": {
+        "operationId": "api.settings.public",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnonymousTypeOfIReadOnlyDictionaryOfstringAndObject"
                 }
               }
             },

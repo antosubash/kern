@@ -49,9 +49,16 @@ public sealed class KernPostgresPackage<TContext> : IKernPackage
                 }
             });
         });
+        KernPostgresOptions configuredOptions = new();
+        _configure(configuredOptions);
+
         app.Commands(
             new DbMigrateCommand<TContext>(),
-            new DbStatusCommand<TContext>(),
-            new Seeding.DbSeedCommand());
+            new DbStatusCommand<TContext>());
+
+        if (configuredOptions.Seeders.SeederTypes.Count > 0)
+        {
+            app.Commands(new Seeding.DbSeedCommand());
+        }
     }
 }

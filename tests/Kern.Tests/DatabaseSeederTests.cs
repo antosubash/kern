@@ -174,6 +174,19 @@ public sealed class DatabaseSeederTests
         }
     }
 
+    [Fact]
+    public async Task KernPostgresPackage_WithKernSeedingPackage_DoesNotDuplicateDbSeedCommand()
+    {
+        KernOptions options = new() { EnableStaticAssets = false };
+        options.Packages.Add(new Kern.Data.KernPostgresPackage<Kern.Playground.Data.PlaygroundDbContext>(
+            static pg => pg.ConnectionString = "Host=127.0.0.1;Port=5432;Database=kern;Username=kern;Password=kern"));
+        options.Packages.Add(new KernSeedingPackage(static s => s.AddSeeder<FirstSeeder>()));
+        options.ConfigureServices = static s => s.AddSingleton(new List<string>());
+
+        await using var app = KernApp.Build([], options);
+        Assert.NotNull(app);
+    }
+
     private sealed class AlphaZeroSeeder(List<string> log) : IKernSeeder
     {
         public string Name => "alpha.zero";

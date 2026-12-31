@@ -26,7 +26,12 @@ function ensureInitialPageScript(id: string): void {
 
 ensureInitialPageScript("app");
 
+// In ES modules document.currentScript is null, and browsers clear the nonce attribute string
+// while preserving the IDL property .nonce on the parsed script element.
+const cspNonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce || undefined;
+
 void createInertiaApp({
+  nonce: cspNonce,
   resolve(name) {
     const module = pages[`./pages/${name}.tsx`];
     if (!module) {

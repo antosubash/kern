@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
+using Kern.Core.Search;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Authorization;
 using Kern.Playground.Models;
@@ -61,6 +62,29 @@ public static class TaskRoutes
                 return TypedResults.Ok(paginated);
             })
             .WithName("api.tasks.index");
+
+        routes.MapGet(
+            "/tasks/search",
+            static async (
+                HttpContext httpContext,
+                ITaskRepository repository,
+                CancellationToken cancellationToken) =>
+            {
+                SearchParseResult<PagedSearchQuery> parsed = SearchQueryParser.ParsePaged(
+                    httpContext.Request.Query,
+                    TaskSearch.CreateSearchOptions());
+                if (!parsed.IsValid || parsed.Value is null)
+                {
+                    return parsed.ToProblemResult();
+                }
+
+                Paginated<SearchHit<TaskItem>> results = await repository.SearchAsync(
+                    parsed.Value.Search,
+                    parsed.Value.Page,
+                    cancellationToken);
+                return TypedResults.Ok(results);
+            })
+            .WithName("api.tasks.search");
 
         routes.MapGet(
             "/tasks/stats",

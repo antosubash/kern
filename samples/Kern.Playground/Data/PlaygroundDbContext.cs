@@ -1,3 +1,5 @@
+using Kern.Core.Search;
+using Kern.Data.Search;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kern.Playground.Data;
@@ -47,6 +49,12 @@ public sealed class PlaygroundDbContext : DbContext
                 .HasMaxLength(128);
 
             entity.HasIndex(static task => task.CreatedAt);
+
+            entity.HasKernSearchVector(
+                static task => task.SearchVector,
+                static task => new { task.Title, task.Notes },
+                SearchDefaults.DefaultConfig,
+                "IX_Tasks_SearchVector");
         });
     }
 }

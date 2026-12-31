@@ -1,5 +1,6 @@
 using Kern.Core;
 using Kern.Core.Pagination;
+using Kern.Core.Search;
 using Kern.Playground.Models;
 
 namespace Kern.Playground.Services;
@@ -87,6 +88,33 @@ public sealed class InMemoryTaskRepository : ITaskRepository
         };
 
         return Task.FromResult(ordered.Paginate(query));
+    }
+
+    public Task<Paginated<SearchHit<TaskItem>>> SearchAsync(
+        SearchQuery searchQuery,
+        PageQuery pageQuery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(searchQuery);
+        ArgumentNullException.ThrowIfNull(pageQuery);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<Paginated<SearchHit<TaskItem>>>(cancellationToken);
+        }
+
+        TaskItem[] snapshot;
+        lock (_lock)
+        {
+            snapshot = [.. _tasks];
+        }
+
+        Paginated<SearchHit<TaskItem>> page = snapshot.SearchInMemory(
+            static task => string.IsNullOrEmpty(task.Notes) ? task.Title : $"{task.Title} — {task.Notes}",
+            static task => task.Id,
+            searchQuery,
+            pageQuery);
+
+        return Task.FromResult(page);
     }
 
     public Task<CursorPage<TaskItem>> GetCursorPageAsync(

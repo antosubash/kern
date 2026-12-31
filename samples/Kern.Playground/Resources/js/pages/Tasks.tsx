@@ -5,6 +5,7 @@ import {
   OffsetPaginationControls,
   TaskPaginationToolbar,
 } from "../components/PaginationControls";
+import { TaskSearchBar, TaskSearchResults } from "../components/TaskSearchPanel";
 import { TasksHeader } from "../components/TasksHeader";
 import { TaskTable } from "../components/TaskTable";
 import { EMPTY_ERRORS, type FormErrors, parseValidationErrors } from "../lib/taskValidationErrors";
@@ -48,10 +49,23 @@ const LIVE_STATUS_DISPLAY: Record<
 
 export default function Tasks() {
   const { props } = usePage<TasksPageProps>();
-  const { appName, taskCount, tasks, cursorTasks, query, stats, tips, summary, can, taskCan } =
-    props;
+  const {
+    appName,
+    taskCount,
+    tasks,
+    cursorTasks,
+    query,
+    searchQuery,
+    searchResults,
+    stats,
+    tips,
+    summary,
+    can,
+    taskCan,
+  } = props;
   const liveStatus = useKernLive();
   const liveBadge = liveStatus === "idle" ? null : LIVE_STATUS_DISPLAY[liveStatus];
+  const isSearchMode = Boolean(searchQuery && searchResults);
   const visibleTasks = query.mode === "cursor" ? (cursorTasks?.items ?? []) : (tasks?.items ?? []);
 
   const [title, setTitle] = useState("");
@@ -119,7 +133,9 @@ export default function Tasks() {
       setTitle("");
       setNotes("");
       setStatusMessage("Task added.");
-      router.reload({ only: ["tasks", "cursorTasks", "stats", "summary", "taskCount"] });
+      router.reload({
+        only: ["tasks", "cursorTasks", "searchResults", "stats", "summary", "taskCount"],
+      });
     } catch {
       setErrors({
         title: null,
@@ -175,7 +191,7 @@ export default function Tasks() {
 
       setStatusMessage(task.done ? "Task reopened." : "Task completed.");
       router.reload({
-        only: ["tasks", "cursorTasks", "taskCan", "stats", "summary", "taskCount"],
+        only: ["tasks", "cursorTasks", "searchResults", "taskCan", "stats", "summary", "taskCount"],
       });
     } catch {
       setActionError("Network error while updating task. Please try again.");
@@ -211,7 +227,7 @@ export default function Tasks() {
 
       setStatusMessage("Task deleted.");
       router.reload({
-        only: ["tasks", "cursorTasks", "taskCan", "stats", "summary", "taskCount"],
+        only: ["tasks", "cursorTasks", "searchResults", "taskCan", "stats", "summary", "taskCount"],
       });
     } catch {
       setActionError("Network error while deleting task. Please try again.");
@@ -462,10 +478,12 @@ export default function Tasks() {
                   id="task-list-heading"
                   className="text-lg font-bold text-slate-900 dark:text-slate-100"
                 >
-                  Task list
+                  {isSearchMode ? "Search results" : "Task list"}
                 </h2>
                 <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                  {visibleTasks.length} shown
+                  {isSearchMode && searchResults
+                    ? `${searchResults.items.length} shown`
+                    : `${visibleTasks.length} shown`}
                 </span>
               </div>
 
@@ -478,21 +496,33 @@ export default function Tasks() {
                 </div>
               ) : null}
 
-              <TaskPaginationToolbar query={query} onChange={handleQueryChange} />
-
-              <TaskTable
-                tasks={visibleTasks}
-                taskCan={taskCan}
-                busyTaskId={busyTaskId}
-                onToggleDone={handleToggleDone}
-                onDelete={handleDelete}
+              <TaskSearchBar
+                key={searchQuery ?? ""}
+                activeQuery={searchQuery}
+                perPage={query.perPage}
               />
 
-              {query.mode === "cursor" && cursorTasks ? (
-                <CursorPaginationControls page={cursorTasks} query={query} />
-              ) : tasks ? (
-                <OffsetPaginationControls page={tasks} query={query} />
-              ) : null}
+              {isSearchMode && searchQuery && searchResults ? (
+                <TaskSearchResults query={searchQuery} results={searchResults} />
+              ) : (
+                <>
+                  <TaskPaginationToolbar query={query} onChange={handleQueryChange} />
+
+                  <TaskTable
+                    tasks={visibleTasks}
+                    taskCan={taskCan}
+                    busyTaskId={busyTaskId}
+                    onToggleDone={handleToggleDone}
+                    onDelete={handleDelete}
+                  />
+
+                  {query.mode === "cursor" && cursorTasks ? (
+                    <CursorPaginationControls page={cursorTasks} query={query} />
+                  ) : tasks ? (
+                    <OffsetPaginationControls page={tasks} query={query} />
+                  ) : null}
+                </>
+              )}
             </section>
           </div>
         </main>

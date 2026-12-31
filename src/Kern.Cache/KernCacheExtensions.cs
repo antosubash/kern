@@ -53,6 +53,16 @@ public static class KernCacheExtensions
             options.ConfigureHybridCache?.Invoke(hybrid);
         });
 
+        if (options.EnableOutputCache)
+        {
+            services.AddOutputCache(outputCache =>
+            {
+                outputCache.MaximumBodySize = options.MaximumPayloadBytes;
+                options.ConfigureOutputCache?.Invoke(outputCache);
+            });
+            services.Replace(ServiceDescriptor.Singleton<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore, OutputCache.KernOutputCacheStore>());
+        }
+
         return services;
     }
 }

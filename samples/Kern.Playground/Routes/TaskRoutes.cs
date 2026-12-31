@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Kern.Core.Audit;
+using Kern.Core.Http;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
@@ -106,6 +107,8 @@ public static class TaskRoutes
                 ITaskRepository repository,
                 CancellationToken cancellationToken) =>
                 TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
+            .CacheOutput(static policy => policy.Expire(TimeSpan.FromSeconds(30)).Tag("task-stats"))
+            .WithWeakETag()
             .WithName("api.tasks.stats")
             .WithTags("Tasks")
             .WithSummary("Get cached task statistics")
@@ -124,6 +127,13 @@ public static class TaskRoutes
                     ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
                     : null;
                 TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken, ownerId);
+                Microsoft.AspNetCore.OutputCaching.IOutputCacheStore? outputCache =
+                    httpContext.RequestServices.GetService<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>();
+                if (outputCache is not null)
+                {
+                    await outputCache.EvictByTagAsync("task-stats", cancellationToken);
+                }
+
                 await auditLog.RecordAsync(
                     new AuditEventInput
                     {
@@ -185,6 +195,11 @@ public static class TaskRoutes
                 }
 
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
+                if (httpContext.RequestServices.GetService<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>() is { } patchOutputCache)
+                {
+                    await patchOutputCache.EvictByTagAsync("task-stats", cancellationToken);
+                }
+
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
 
                 if (!existing.Done && updated.Done)
@@ -241,6 +256,11 @@ public static class TaskRoutes
                 }
 
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
+                if (httpContext.RequestServices.GetService<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>() is { } deleteOutputCache)
+                {
+                    await deleteOutputCache.EvictByTagAsync("task-stats", cancellationToken);
+                }
+
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
                 return TypedResults.NoContent();
             })

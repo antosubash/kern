@@ -41,7 +41,13 @@ public static class KernApp
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(options);
 
-        KernAppRoleResolver.ExtractCliRole(args, out KernAppRole? cliRole, out string[] remainingArgs, out IReadOnlyList<string> roleErrors);
+        KernAppRole? cliRole = null;
+        string[] remainingArgs = args;
+        IReadOnlyList<string> roleErrors = [];
+        if (ShouldStartServer(args))
+        {
+            KernAppRoleResolver.ExtractCliRole(args, out cliRole, out remainingArgs, out roleErrors);
+        }
 
         if (ShouldStartServer(remainingArgs))
         {

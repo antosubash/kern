@@ -225,6 +225,33 @@ public sealed class AppRoleTests
         Assert.Equal(["--urls", "http://0.0.0.0:8080", "--", "--role", "ignored"], remaining);
     }
 
+    [Fact]
+    public async Task ConsoleCommandWithOwnRoleOption_DoesNotCollideWithHostRoleFlag()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        List<string> capturedArgs = [];
+        KernOptions options = CreateOptions();
+        options.Commands.Add(new EchoArgsCommand(capturedArgs));
+
+        int exitCode = await KernApp.RunAsync(["test:echo", "--role", "Beta"], options, ct);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(["--role", "Beta"], capturedArgs);
+    }
+
+    private sealed class EchoArgsCommand(List<string> capturedArgs) : IKernCommand
+    {
+        public string Name => "test:echo";
+
+        public string Description => "Captures raw command arguments for tests.";
+
+        public Task<int> ExecuteAsync(KernCommandContext context, CancellationToken cancellationToken)
+        {
+            capturedArgs.AddRange(context.Arguments);
+            return Task.FromResult(0);
+        }
+    }
+
     private static KernOptions CreateOptions(TaskCompletionSource<string>? jobProcessed = null)
     {
         KernOptions options = new()

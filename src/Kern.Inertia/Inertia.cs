@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Http;
 namespace Kern.Inertia;
 
 [SuppressMessage("Naming", "CA1724:Type names should not match namespaces", Justification = "Inertia is the canonical static entry-point API in Kern.Inertia, matching Inertia.js and Laravel Go conventions.")]
-public static class Inertia
+public static partial class Inertia
 {
     private static readonly JsonSerializerOptions _propsSerializerOptions = CreateSerializerOptions();
 

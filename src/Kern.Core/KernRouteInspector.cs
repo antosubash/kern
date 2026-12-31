@@ -65,7 +65,7 @@ public static class KernRouteInspector
             .ThenBy(static route => string.Join(",", route.Methods), StringComparer.Ordinal)];
     }
 
-    private static IEnumerable<EndpointDataSource> EnumerateDataSources(
+    internal static IEnumerable<EndpointDataSource> EnumerateDataSources(
         IEnumerable<EndpointDataSource> roots)
     {
         HashSet<EndpointDataSource> visited = [];

@@ -120,6 +120,8 @@ public sealed class KernAuthMatrixOptions
 
     public IList<AuthMatrixRule> Rules { get; } = [];
 
+    public IList<ResourceAuthMatrixRule> ResourceRules { get; } = [];
+
     /// <summary>
     /// Optional custom hook for authenticating a persona's HTTP request (for example, JWT Bearer or API keys).
     /// When null, <see cref="Kern.Verify"/> automatically mints a cookie session using ASP.NET Core's
@@ -247,6 +249,30 @@ public sealed class KernAuthMatrixOptions
         }
 
         Rules.Add(rule);
+        Enabled = true;
+        return this;
+    }
+
+    public KernAuthMatrixOptions AddResourcePolicy(
+        string resource,
+        string action,
+        string policy,
+        Func<IServiceProvider, CancellationToken, Task<object?>> resourceFactory,
+        Action<IDictionary<string, bool>> expectations)
+    {
+        ArgumentNullException.ThrowIfNull(resourceFactory);
+        ArgumentNullException.ThrowIfNull(expectations);
+
+        ResourceAuthMatrixRule rule = new()
+        {
+            Resource = resource,
+            Action = action,
+            Policy = policy,
+            ResourceFactory = resourceFactory,
+        };
+
+        expectations(rule.PersonaExpectations);
+        ResourceRules.Add(rule);
         Enabled = true;
         return this;
     }

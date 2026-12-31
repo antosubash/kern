@@ -6,3 +6,4 @@
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 KERN001 | Kern.Generators | Error | DiagnosticDescriptors
+KERN002 | Kern.Generators | Error | DiagnosticDescriptors

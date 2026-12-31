@@ -7,6 +7,7 @@ namespace Kern.Generators;
 internal static class TypeScriptTypeMapper
 {
     internal const string KernPropsAttributeMetadataName = "Kern.Inertia.KernPropsAttribute";
+    internal const string KernCanAttributeMetadataName = "Kern.Inertia.KernCanAttribute";
     internal const string SometimesTypeMetadataName = "Kern.Core.Sometimes`1";
     internal const string PaginatedTypeMetadataName = "Kern.Core.Pagination.Paginated`1";
     internal const string CursorPageTypeMetadataName = "Kern.Core.Pagination.CursorPage`1";
@@ -148,6 +149,38 @@ internal static class TypeScriptTypeMapper
 
         innerType = symbol;
         return false;
+    }
+
+    internal static bool IsStringBooleanDictionary(ITypeSymbol symbol, out bool isNullable)
+    {
+        isNullable = false;
+        ITypeSymbol target = symbol;
+
+        if (target.IsReferenceType && target.NullableAnnotation == NullableAnnotation.Annotated)
+        {
+            isNullable = true;
+            target = target.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        }
+
+        if (target is not INamedTypeSymbol namedSymbol ||
+            !namedSymbol.IsGenericType ||
+            namedSymbol.TypeArguments.Length != 2)
+        {
+            return false;
+        }
+
+        string definitionName = GetFullMetadataName(namedSymbol.OriginalDefinition);
+        if (!_dictionaryDefinitions.Contains(definitionName))
+        {
+            return false;
+        }
+
+        ITypeSymbol keySymbol = namedSymbol.TypeArguments[0];
+        ITypeSymbol valueSymbol = namedSymbol.TypeArguments[1];
+
+        return keySymbol.SpecialType == SpecialType.System_String &&
+            keySymbol.NullableAnnotation != NullableAnnotation.Annotated &&
+            valueSymbol.SpecialType == SpecialType.System_Boolean;
     }
 
     internal static bool HasKernPropsAttribute(ITypeSymbol symbol)

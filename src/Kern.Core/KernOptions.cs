@@ -30,6 +30,8 @@ public sealed class KernOptions
 
     public KernRouteOptions Routes { get; } = new();
 
+    public Authorization.KernAuthorizationOptions Authorization { get; } = new();
+
     public IList<IKernCommand> Commands { get; } = [];
 
     public TimeProvider? TimeProvider { get; set; }

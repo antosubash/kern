@@ -9,6 +9,7 @@ namespace Kern.LoadTest;
 public static class LoadTestReportWriter
 {
     private const int _maxRedactedLength = 500;
+    private static readonly UTF8Encoding _utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -165,13 +166,13 @@ public static class LoadTestReportWriter
         if (!string.IsNullOrWhiteSpace(markdownOutPath))
         {
             EnsureParentDirectory(markdownOutPath);
-            await File.WriteAllTextAsync(markdownOutPath, ToMarkdown(report), Encoding.UTF8, cancellationToken);
+            await File.WriteAllTextAsync(markdownOutPath, ToMarkdown(report), _utf8NoBom, cancellationToken);
         }
 
         if (!string.IsNullOrWhiteSpace(jsonOutPath))
         {
             EnsureParentDirectory(jsonOutPath);
-            await File.WriteAllTextAsync(jsonOutPath, ToJson(report), Encoding.UTF8, cancellationToken);
+            await File.WriteAllTextAsync(jsonOutPath, ToJson(report), _utf8NoBom, cancellationToken);
         }
     }
 

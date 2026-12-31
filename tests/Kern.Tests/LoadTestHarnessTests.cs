@@ -252,6 +252,8 @@ public sealed class LoadTestHarnessTests
             LoadTestScenarioResult realtime = Assert.Single(report.Scenarios, static s => s.Name == "realtime-fanout");
             Assert.Equal(1.0, realtime.DeliveryRatio);
 
+            byte[] markdownBytes = await File.ReadAllBytesAsync(mdPath, ct);
+            Assert.False(markdownBytes.Length >= 3 && markdownBytes[0] == 0xEF && markdownBytes[1] == 0xBB && markdownBytes[2] == 0xBF);
             string markdown = await File.ReadAllTextAsync(mdPath, ct);
             Assert.Contains("| Scenario | Status | Ops | Throughput | p50 | p95 | p99 | Errors | Notes |", markdown, StringComparison.Ordinal);
             Assert.Contains("`page-loads`", markdown, StringComparison.Ordinal);
@@ -259,6 +261,8 @@ public sealed class LoadTestHarnessTests
             Assert.Contains("`queue-throughput`", markdown, StringComparison.Ordinal);
             Assert.Contains("`realtime-fanout`", markdown, StringComparison.Ordinal);
 
+            byte[] jsonBytes = await File.ReadAllBytesAsync(jsonPath, ct);
+            Assert.False(jsonBytes.Length >= 3 && jsonBytes[0] == 0xEF && jsonBytes[1] == 0xBB && jsonBytes[2] == 0xBF);
             string json = await File.ReadAllTextAsync(jsonPath, ct);
             using JsonDocument doc = JsonDocument.Parse(json);
             Assert.Equal(1, doc.RootElement.GetProperty("schemaVersion").GetInt32());

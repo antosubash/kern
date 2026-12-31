@@ -64,3 +64,12 @@ Use `KernConflictProblem.Create(...)` to return standardized HTTP `409 Conflict`
 
 - `samples/Kern.Playground` (`/ssr` page and `wwwroot/css/kern.css` alias `--kern-*` tokens and use `KernUiContext`).
 - `src/Kern.Admin` (`/_kern/admin` dashboard and access-denied page load `/vendor/kern-ui/kern-ui.css` and format timestamps with `KernUiContext`).
+
+## Stateless Multi-Node Flash Messages (`IKernFlash` & `KernFlashBanner`)
+
+`AddKernUi()` registers scoped `IKernFlash` (`CookieKernFlash`), backed by a Data Protection–encrypted (`Kern.UI.Flash.v1`), `HttpOnly`, `SameSite=Lax`, size-capped (`2 KB`, max 5 messages) cookie (`__Kern.Flash`) so Post → Redirect → Get status messages survive redirects across any web node without sticky sessions or database round-trips:
+
+- **Queue before redirecting:** `flash.Success("Task created."); return Results.Redirect("/tasks");`
+- **Blazor SSR:** Consume via `flash.Consume()` and render `<KernFlashBanner Messages="@FlashMessages" />` styled with `/vendor/kern-ui/kern-ui.css` alert tokens (`role="status"` / `role="alert"`).
+- **Inertia v3:** Register `registrar.ShareFlash()` in `Bootstrap/AppOptions.cs` to expose consumed messages under `props.flash`.
+- **Tampered/expired cookies:** Cleared safely on read without throwing unhandled exceptions (Rule 20).

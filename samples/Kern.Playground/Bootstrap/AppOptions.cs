@@ -203,7 +203,8 @@ public static class AppOptions
         options.Register = static registrar => registrar
             .ShareFeatureFlags()
             .SharePermissions()
-            .SharePublicSettings();
+            .SharePublicSettings()
+            .ShareFlash();
 
         options.Packages.Add(new KernIdempotencyPackage(idempotency =>
         {

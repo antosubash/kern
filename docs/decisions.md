@@ -405,6 +405,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Runtime reflection route scanning (`Assembly.GetTypes()` / dynamic route manifest endpoints):* Violates Rule 10 explicit wiring, adds runtime startup overhead, and loses compile-time TypeScript/C# safety.
   - *Silently emitting `any` or untyped `string` for unknown route parameter constraints:* Violates Rule 11; unknown constraints fail compile time with `KERN005`.
 
+### 50. Stateless Multi-Node Flash Messages (`Kern.Core.UI` & `Kern.Inertia`) (Rules 5, 8, 9, 11, 14, 16 & 20)
+- **Decision:** Add `IKernFlash`, `CookieKernFlash`, `KernFlashMessage`, `KernFlashLevel`, `KernFlashOptions`, `KernFlashValidation`, and the pure C# zero-JS Blazor SSR `KernFlashBanner` component inside `src/Kern.Core/UI/` (registered automatically by opt-in `AddKernUi()`), plus `InertiaFlash.ShareFlash()` in `src/Kern.Inertia/` with **zero new NuGet or npm packages** and **zero new packable projects**. Back flash messages with a Data Protection–encrypted (`Kern.UI.Flash.v1`), `HttpOnly`, `SameSite=Lax`, size-capped (`2 KB`, max 5 messages) cookie (`__Kern.Flash`) so messages survive Post → Redirect → Get flows across any web node without sticky sessions or database round-trips (Rule 9). Reject invalid levels, blank/oversized/control-char text, and overflow at queue time (Rule 11), and safely clear tampered, malformed, or expired cookies on read without throwing unhandled exceptions (Rule 20).
+- **Rejected ideas:**
+  - *Session-backed `ITempDataProvider`:* Requires server-side session state or sticky sessions, adding database round-trips for ephemeral redirect messages.
+  - *Query-string `?msg=...` status messages:* Spoofable via crafted links, leaked into server access logs and browser history, and replayed on reload (Rule 14).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

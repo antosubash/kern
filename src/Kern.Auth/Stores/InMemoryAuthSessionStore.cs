@@ -219,6 +219,47 @@ public sealed class InMemoryAuthSessionStore : IAuthSessionStore
         }
     }
 
+    public Task<IReadOnlyList<Guid>> RevokeOtherForUserAsync(
+        string userId,
+        Guid exceptSessionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (exceptSessionId == Guid.Empty)
+        {
+            return RevokeAllForUserAsync(userId, cancellationToken);
+        }
+
+        lock (_gate)
+        {
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            List<string> keysToRevoke = [];
+            List<Guid> revokedIds = [];
+
+            foreach (KeyValuePair<string, AuthSessionRecord> entry in _sessions)
+            {
+                AuthSessionRecord record = entry.Value;
+                if (string.Equals(record.UserId, userId, StringComparison.Ordinal)
+                    && record.SessionId != exceptSessionId
+                    && record.RevokedAt is null
+                    && record.ExpiresAt > now)
+                {
+                    keysToRevoke.Add(entry.Key);
+                    revokedIds.Add(record.SessionId);
+                }
+            }
+
+            foreach (string key in keysToRevoke)
+            {
+                _sessions[key] = _sessions[key] with { RevokedAt = now };
+            }
+
+            return Task.FromResult<IReadOnlyList<Guid>>(revokedIds);
+        }
+    }
+
     public Task<IReadOnlyList<AuthSessionSummary>> ListActiveAsync(
         string? userId = null,
         int limit = 50,

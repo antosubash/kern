@@ -24,6 +24,16 @@ public interface IKernSessionManager
         string userId,
         CancellationToken cancellationToken = default);
 
+    Task<int> RevokeOtherForUserAsync(
+        string userId,
+        Guid exceptSessionId,
+        CancellationToken cancellationToken = default);
+
+    Task<Guid> ElevateSessionAsync(
+        HttpContext httpContext,
+        string authenticationMethod,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<AuthSessionSummary>> ListActiveSessionsAsync(
         string? userId = null,
         int limit = 50,

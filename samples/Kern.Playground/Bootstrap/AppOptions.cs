@@ -180,6 +180,7 @@ public static class AppOptions
             }
 
             auth.ApplicationName = "Kern.Playground";
+            auth.TotpIssuer = "Kern Playground";
         }));
 
         options.Packages.Add(new KernRateLimitingPackage(rateLimiting =>
@@ -190,6 +191,10 @@ public static class AppOptions
             }
 
             rateLimiting.AddFixedWindow("auth-login", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
+            rateLimiting.AddFixedWindow("auth-totp", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
+            rateLimiting.AddFixedWindow("auth-recovery", permitLimit: 5, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
+            rateLimiting.AddFixedWindow("auth-passkey", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
+            rateLimiting.AddFixedWindow("auth-passkey-manage", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
             rateLimiting.AddFixedWindow("auth-email-verify", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
             rateLimiting.AddFixedWindow("auth-password-reset", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
             rateLimiting.AddFixedWindow("assistant-runs", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);

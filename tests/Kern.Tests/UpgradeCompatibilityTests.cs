@@ -329,6 +329,8 @@ public sealed partial class UpgradeCompatibilityTests
         }
 
         Guid pendingUploadId = await SeedPendingUploadAsync(database.ConnectionString, timeProvider, cancellationToken);
+        (string mfaRecoveryHash, byte[] mfaCredentialId, string mfaChallengeHash) =
+            await SeedMfaAndPasskeyStoresAsync(database.ConnectionString, timeProvider, cancellationToken);
 
         // Phase 2: simulate upgraded nodes re-running migrations/schema init on the same database.
         await using (PlaygroundDbContext upgradedDbContext = CreateDbContext(database.ConnectionString))
@@ -536,6 +538,14 @@ public sealed partial class UpgradeCompatibilityTests
             pendingUploadId,
             notificationId,
             _sessionUserId,
+            cancellationToken);
+
+        await VerifyUpgradedMfaAndPasskeyStoresAsync(
+            database.ConnectionString,
+            timeProvider,
+            mfaRecoveryHash,
+            mfaCredentialId,
+            mfaChallengeHash,
             cancellationToken);
     }
 

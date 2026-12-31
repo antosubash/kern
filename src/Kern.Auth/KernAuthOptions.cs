@@ -29,6 +29,18 @@ public sealed class KernAuthOptions
 
     public TimeSpan PasswordResetTokenLifetime { get; set; } = TimeSpan.FromHours(1);
 
+    public string TotpIssuer { get; set; } = KernAuthDefaults.DefaultTotpIssuer;
+
+    public int TotpAllowedDriftSteps { get; set; } = KernAuthDefaults.DefaultTotpAllowedDriftSteps;
+
+    public int RecoveryCodeCount { get; set; } = KernAuthDefaults.DefaultRecoveryCodeCount;
+
+    public TimeSpan PasskeyChallengeLifetime { get; set; } = KernAuthDefaults.DefaultPasskeyChallengeLifetime;
+
+    public string? PasskeyServerDomain { get; set; }
+
+    public Action<Microsoft.AspNetCore.Identity.IdentityPasskeyOptions>? ConfigurePasskeys { get; set; }
+
     public bool SlidingExpiration { get; set; } = true;
 
     public bool RequireHttpsCookie { get; set; }

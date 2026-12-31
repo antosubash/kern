@@ -255,6 +255,7 @@ public static class PlaygroundVerification
             matrix.RequireAuthenticated("POST", "/notifications/read-all", expectedStatus: StatusCodes.Status302Found);
             matrix.RequireAuthenticated("POST", "/notifications/preferences", expectedStatus: StatusCodes.Status302Found);
             matrix.RequireRoles("GET", "/api/admin/audit", ["Admin"], expectedStatus: StatusCodes.Status200OK);
+            AuthSecurityVerification.ConfigureAuthMatrix(matrix);
 
             // Keep session-revoking routes last so persona cookies remain valid for earlier checks.
             matrix.RequireAuthenticated("POST", "/api/auth/sessions/revoke-all", expectedStatus: StatusCodes.Status200OK);

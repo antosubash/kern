@@ -24,6 +24,9 @@ public sealed record TaskStats(int Total, int Completed, int Pending);
 public sealed record TaskListQueryProps(string Mode, string Sort, string Dir, int PerPage);
 
 [KernProps]
+public sealed record TaskCapabilities(bool Edit, bool Delete);
+
+[KernProps]
 public sealed record TasksPageProps(
     string AppName,
     int TaskCount,
@@ -32,4 +35,6 @@ public sealed record TasksPageProps(
     TaskListQueryProps Query,
     TaskStats? Stats,
     IReadOnlyList<string>? Tips,
-    string? Summary);
+    string? Summary,
+    [property: KernCan("create")] IReadOnlyDictionary<string, bool> Can,
+    IReadOnlyDictionary<string, TaskCapabilities> TaskCan);

@@ -6,6 +6,7 @@ using Kern.AI.Tools;
 using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
+using Kern.Core.Authorization;
 using Kern.Core.Pagination;
 using Kern.Core.UI;
 using Kern.Data;
@@ -70,9 +71,25 @@ public static class AppOptions
                 services.AddSingleton<ITaskAttachmentStore, InMemoryTaskAttachmentStore>();
                 services.AddSingleton<IPlaygroundUserStore, PlaygroundUserStore>();
                 services.AddAuthorizationBuilder()
-                    .AddPolicy("KernAdmin", static policy => policy.RequireRole("Admin"));
+                    .AddPolicy("KernAdmin", static policy => policy.RequireRole("Admin"))
+                    .AddPolicy(Kern.Playground.Authorization.TaskPolicies.Create, static policy => policy.RequireAssertion(static _ => true));
+                services.AddKernResourcePolicy<
+                    Microsoft.AspNetCore.Authorization.Infrastructure.OperationAuthorizationRequirement,
+                    Kern.Playground.Authorization.TaskItemAuthorizationHandler>(
+                    Kern.Playground.Authorization.TaskPolicies.Edit,
+                    Kern.Playground.Authorization.TaskPolicies.EditOperation);
+                services.AddKernResourcePolicy<
+                    Microsoft.AspNetCore.Authorization.Infrastructure.OperationAuthorizationRequirement,
+                    Kern.Playground.Authorization.TaskItemAuthorizationHandler>(
+                    Kern.Playground.Authorization.TaskPolicies.Delete,
+                    Kern.Playground.Authorization.TaskPolicies.DeleteOperation);
             },
         };
+
+        options.Authorization.RequirePolicies(
+            Kern.Playground.Authorization.TaskPolicies.Create,
+            Kern.Playground.Authorization.TaskPolicies.Edit,
+            Kern.Playground.Authorization.TaskPolicies.Delete);
 
         if (usePostgres)
         {

@@ -59,9 +59,11 @@ public interface ITaskRepository
         IKernCursorCodec cursorCodec,
         CancellationToken cancellationToken);
 
+    Task<TaskItem?> GetByIdAsync(int id, CancellationToken cancellationToken);
+
     Task<int> CountAsync(CancellationToken cancellationToken);
 
-    Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken);
+    Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken, string? ownerId = null);
 
     Task<TaskItem?> PatchAsync(
         int id,
@@ -71,4 +73,6 @@ public interface ITaskRepository
         CancellationToken cancellationToken);
 
     Task<bool> ToggleAsync(int id, CancellationToken cancellationToken);
+
+    Task<bool> DeleteAsync(int id, CancellationToken cancellationToken);
 }

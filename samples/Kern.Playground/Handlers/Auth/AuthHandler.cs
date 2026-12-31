@@ -121,11 +121,13 @@ public static class AuthHandler
 
     internal static ClaimsPrincipal CreatePrincipal(PlaygroundUserRecord user)
     {
+        string role = string.Equals(user.Id, "admin-user", StringComparison.Ordinal) ? "Admin" : "Member";
         Claim[] claims =
         [
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Name, user.Name),
+            new(ClaimTypes.Role, role),
         ];
 
         ClaimsIdentity identity = new(claims, KernAuthDefaults.AuthenticationScheme);

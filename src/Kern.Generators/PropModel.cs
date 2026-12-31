@@ -174,12 +174,14 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
         string propertyName,
         string typeName,
         string unsupportedTypeName,
-        PropLocationInfo location)
+        PropLocationInfo location,
+        string diagnosticId = "KERN001")
     {
         PropertyName = propertyName;
         TypeName = typeName;
         UnsupportedTypeName = unsupportedTypeName;
         Location = location;
+        DiagnosticId = diagnosticId;
     }
 
     public string PropertyName { get; }
@@ -189,6 +191,8 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
     public string UnsupportedTypeName { get; }
 
     public PropLocationInfo Location { get; }
+
+    public string DiagnosticId { get; }
 
     public bool Equals(PropDiagnosticInfo? other)
     {
@@ -200,6 +204,7 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
         return string.Equals(PropertyName, other.PropertyName, StringComparison.Ordinal) &&
             string.Equals(TypeName, other.TypeName, StringComparison.Ordinal) &&
             string.Equals(UnsupportedTypeName, other.UnsupportedTypeName, StringComparison.Ordinal) &&
+            string.Equals(DiagnosticId, other.DiagnosticId, StringComparison.Ordinal) &&
             Location.Equals(other.Location);
     }
 
@@ -213,6 +218,7 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(PropertyName);
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(TypeName);
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(UnsupportedTypeName);
+            hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(DiagnosticId);
             hash = (hash * 31) + Location.GetHashCode();
             return hash;
         }

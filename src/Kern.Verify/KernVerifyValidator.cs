@@ -190,6 +190,60 @@ public static partial class KernVerifyValidator
                 errors.Add($"AuthMatrix rule '{key}' has invalid ExpectedAllowedStatus {rule.ExpectedAllowedStatus}.");
             }
         }
+
+        ValidateResourceRules(matrix.ResourceRules, personaNames, errors);
+    }
+
+    private static void ValidateResourceRules(
+        IList<ResourceAuthMatrixRule> resourceRules,
+        HashSet<string> personaNames,
+        List<string> errors)
+    {
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+
+        for (int index = 0; index < resourceRules.Count; index++)
+        {
+            ResourceAuthMatrixRule? rule = resourceRules[index];
+            if (rule is null)
+            {
+                errors.Add($"AuthMatrix.ResourceRules[{index}] must not be null.");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(rule.Resource) || rule.Resource.Length > 128 || rule.Resource.Any(char.IsControl))
+            {
+                errors.Add($"AuthMatrix.ResourceRules[{index}].Resource must be non-blank, <= 128 characters, and contain no control characters.");
+            }
+
+            if (string.IsNullOrWhiteSpace(rule.Action) || rule.Action.Length > 128 || rule.Action.Any(char.IsControl))
+            {
+                errors.Add($"AuthMatrix.ResourceRules[{index}].Action must be non-blank, <= 128 characters, and contain no control characters.");
+            }
+
+            if (!Kern.Core.Authorization.KernAuthorizationValidation.TryValidatePolicyName(rule.Policy, out string? policyError))
+            {
+                errors.Add($"AuthMatrix.ResourceRules[{index}].Policy: {policyError}");
+            }
+
+            if (rule.ResourceFactory is null)
+            {
+                errors.Add($"AuthMatrix.ResourceRules[{index}].ResourceFactory must not be null.");
+            }
+
+            string pairKey = $"{rule.Resource.Trim()}|{rule.Action.Trim()}";
+            if (!string.IsNullOrWhiteSpace(rule.Resource) && !string.IsNullOrWhiteSpace(rule.Action) && !seen.Add(pairKey))
+            {
+                errors.Add($"Duplicate AuthMatrix resource rule for '{rule.Resource}' action '{rule.Action}'.");
+            }
+
+            foreach (string personaName in rule.PersonaExpectations.Keys)
+            {
+                if (string.IsNullOrWhiteSpace(personaName) || !personaNames.Contains(personaName))
+                {
+                    errors.Add($"AuthMatrix resource rule '{rule.Resource}' [{rule.Action}] references unknown persona '{personaName}'.");
+                }
+            }
+        }
     }
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._:-]*\z", RegexOptions.CultureInvariant)]

@@ -18,7 +18,7 @@ namespace Kern.Playground.Services;
 
 public interface ITaskOutboxWriter
 {
-    Task<TaskItem> CreateAsync(string title, string? notes, CancellationToken cancellationToken);
+    Task<TaskItem> CreateAsync(string title, string? notes, CancellationToken cancellationToken, string? ownerId = null);
 }
 
 internal static partial class TaskOutboxStaging
@@ -142,7 +142,7 @@ public sealed class PostgresTaskOutboxWriter : ITaskOutboxWriter
         _logger = logger;
     }
 
-    public async Task<TaskItem> CreateAsync(string title, string? notes, CancellationToken cancellationToken)
+    public async Task<TaskItem> CreateAsync(string title, string? notes, CancellationToken cancellationToken, string? ownerId = null)
     {
         IExecutionStrategy strategy = _dbContext.Database.CreateExecutionStrategy();
         TaskItem task = await strategy.ExecuteAsync(
@@ -151,7 +151,7 @@ public sealed class PostgresTaskOutboxWriter : ITaskOutboxWriter
                 _dbContext.ChangeTracker.Clear();
                 await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(ct);
 
-                TaskItem created = await _repository.AddAsync(title, notes, ct);
+                TaskItem created = await _repository.AddAsync(title, notes, ct, ownerId);
                 await TaskOutboxStaging.StageSideEffectsAsync(
                     created,
                     _outbox,
@@ -221,10 +221,10 @@ public sealed class InMemoryTaskOutboxWriter : ITaskOutboxWriter
         _logger = logger;
     }
 
-    public async Task<TaskItem> CreateAsync(string title, string? notes, CancellationToken cancellationToken)
+    public async Task<TaskItem> CreateAsync(string title, string? notes, CancellationToken cancellationToken, string? ownerId = null)
     {
         await using InMemoryOutboxTransaction transaction = _outboxStore.BeginTransaction();
-        TaskItem task = await _repository.AddAsync(title, notes, cancellationToken);
+        TaskItem task = await _repository.AddAsync(title, notes, cancellationToken, ownerId);
         try
         {
             await TaskOutboxStaging.StageSideEffectsAsync(

@@ -140,7 +140,7 @@ public sealed class SometimesTests : IClassFixture<WebApplicationFactory<Program
     public async Task PatchTask_DistinguishesOmittedExplicitNullAndProvidedValues()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using HttpClient client = _factory.CreateClient();
+        using HttpClient client = await CreateAuthenticatedOwnerClientAsync(cancellationToken);
 
         using HttpResponseMessage createResponse = await client.PostAsJsonAsync(
             new Uri("/api/tasks", UriKind.Relative),
@@ -210,7 +210,7 @@ public sealed class SometimesTests : IClassFixture<WebApplicationFactory<Program
         string expectedErrorKey)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using HttpClient client = _factory.CreateClient();
+        using HttpClient client = await CreateAuthenticatedOwnerClientAsync(cancellationToken);
         int taskId = await CreateSeedTaskAsync(client, cancellationToken);
 
         using StringContent content = new(payload, Encoding.UTF8, "application/json");
@@ -232,7 +232,7 @@ public sealed class SometimesTests : IClassFixture<WebApplicationFactory<Program
     public async Task PatchTask_WithTooLongTitleOrNotes_ReturnsValidationProblem()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using HttpClient client = _factory.CreateClient();
+        using HttpClient client = await CreateAuthenticatedOwnerClientAsync(cancellationToken);
         int taskId = await CreateSeedTaskAsync(client, cancellationToken);
 
         using (StringContent longTitle = new(
@@ -269,7 +269,7 @@ public sealed class SometimesTests : IClassFixture<WebApplicationFactory<Program
     public async Task PatchTask_WithInvalidJsonTypesNullValueTypeOrUnknownField_ReturnsBadRequest(string payload)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using HttpClient client = _factory.CreateClient();
+        using HttpClient client = await CreateAuthenticatedOwnerClientAsync(cancellationToken);
         int taskId = await CreateSeedTaskAsync(client, cancellationToken);
 
         using StringContent content = new(payload, Encoding.UTF8, "application/json");
@@ -285,7 +285,7 @@ public sealed class SometimesTests : IClassFixture<WebApplicationFactory<Program
     public async Task PatchTask_WithMissingId_ReturnsNotFound()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using HttpClient client = _factory.CreateClient();
+        using HttpClient client = await CreateAuthenticatedOwnerClientAsync(cancellationToken);
 
         using StringContent content = new("""{"done":true}""", Encoding.UTF8, "application/json");
         using HttpResponseMessage response = await client.PatchAsync(
@@ -393,6 +393,25 @@ public sealed class SometimesTests : IClassFixture<WebApplicationFactory<Program
         Assert.IsType<SometimesValidatableInfoResolver>(validationOptions.Resolvers[0]);
 
         await app.StopAsync(cancellationToken);
+    }
+
+    private async Task<HttpClient> CreateAuthenticatedOwnerClientAsync(CancellationToken cancellationToken)
+    {
+        HttpClient client = _factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = true,
+            AllowAutoRedirect = false,
+        });
+
+        string? configuredSeed = Environment.GetEnvironmentVariable("PLAYGROUND_DEMO_PASSWORD");
+        string demoPassword = string.IsNullOrWhiteSpace(configuredSeed) ? "kern-demo-pass" : configuredSeed;
+
+        using HttpResponseMessage loginResponse = await client.PostAsJsonAsync(
+            new Uri("/api/auth/login", UriKind.Relative),
+            new { email = "demo@kern.dev", password = demoPassword },
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        return client;
     }
 
     private static async Task<int> CreateSeedTaskAsync(HttpClient client, CancellationToken cancellationToken)

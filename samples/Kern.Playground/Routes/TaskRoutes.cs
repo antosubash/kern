@@ -1,10 +1,13 @@
+using System.Security.Claims;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Jobs.Workflows;
+using Kern.Playground.Authorization;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
 using Kern.Realtime;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -71,11 +74,15 @@ public static class TaskRoutes
         routes.MapPost(
             "/tasks",
             static async (
+                HttpContext httpContext,
                 CreateTaskRequest request,
                 ITaskOutboxWriter taskWriter,
                 CancellationToken cancellationToken) =>
             {
-                TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken);
+                string? ownerId = httpContext.User.Identity?.IsAuthenticated == true
+                    ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    : null;
+                TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken, ownerId);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .RequireIdempotency()
@@ -86,11 +93,28 @@ public static class TaskRoutes
             static async (
                 int id,
                 PatchTaskRequest request,
+                HttpContext httpContext,
                 ITaskRepository repository,
+                IAuthorizationService authorizationService,
                 HybridCache cache,
                 IKernBroadcaster broadcaster,
                 CancellationToken cancellationToken) =>
             {
+                TaskItem? existing = await repository.GetByIdAsync(id, cancellationToken);
+                if (existing is null)
+                {
+                    return Results.NotFound();
+                }
+
+                AuthorizationResult authResult = await authorizationService.AuthorizeAsync(
+                    httpContext.User,
+                    existing,
+                    TaskPolicies.Edit);
+                if (!authResult.Succeeded)
+                {
+                    return Results.Forbid();
+                }
+
                 TaskItem? updated = await repository.PatchAsync(
                     id,
                     request.Title,
@@ -107,7 +131,47 @@ public static class TaskRoutes
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
                 return TypedResults.Ok(updated);
             })
+            .RequireAuthorization()
             .WithName("api.tasks.update");
+
+        routes.MapDelete(
+            "/tasks/{id:int}",
+            static async (
+                int id,
+                HttpContext httpContext,
+                ITaskRepository repository,
+                IAuthorizationService authorizationService,
+                HybridCache cache,
+                IKernBroadcaster broadcaster,
+                CancellationToken cancellationToken) =>
+            {
+                TaskItem? existing = await repository.GetByIdAsync(id, cancellationToken);
+                if (existing is null)
+                {
+                    return Results.NotFound();
+                }
+
+                AuthorizationResult authResult = await authorizationService.AuthorizeAsync(
+                    httpContext.User,
+                    existing,
+                    TaskPolicies.Delete);
+                if (!authResult.Succeeded)
+                {
+                    return Results.Forbid();
+                }
+
+                bool deleted = await repository.DeleteAsync(id, cancellationToken);
+                if (!deleted)
+                {
+                    return Results.NotFound();
+                }
+
+                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
+                await broadcaster.InvalidateAsync("tasks", cancellationToken);
+                return TypedResults.NoContent();
+            })
+            .RequireAuthorization()
+            .WithName("api.tasks.delete");
 
         routes.MapPost(
             "/tasks/{id:int}/approval",

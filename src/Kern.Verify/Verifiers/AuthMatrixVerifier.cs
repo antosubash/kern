@@ -127,12 +127,18 @@ public sealed class AuthMatrixVerifier : IKernVerifier
             }
         }
 
+        // 4. Execute fail-closed Persona x Resource x Action policy matrix.
+        List<VerifyAuthMatrixCellResult> resourceCells =
+            await ResourceAuthMatrixEvaluator.EvaluateAsync(context, matrix, personas, cancellationToken);
+        cells.AddRange(resourceCells);
+
         int failedCount = cells.Count(static cell => !cell.Passed);
         int passedCount = cells.Count - failedCount;
 
         context.Evidence
             .Add("discoveredEndpoints", endpoints.Count)
             .Add("matrixRules", matrix.Rules.Count)
+            .Add("resourceRules", matrix.ResourceRules.Count)
             .Add("personas", string.Join(", ", personas.Select(static p => p.Name)))
             .Add("cellsEvaluated", cells.Count)
             .Add("cellsFailed", failedCount);

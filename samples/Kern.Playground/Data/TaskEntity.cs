@@ -11,4 +11,6 @@ public sealed class TaskEntity
     public bool Done { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    public string? OwnerId { get; set; }
 }

@@ -71,7 +71,22 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
             string propName = GetJsonPropertyName(property) ?? ToCamelCase(property.Name);
             bool isOptional = TypeScriptTypeMapper.TryUnwrapSometimes(property.Type, out ITypeSymbol mappedType);
 
-            if (!TypeScriptTypeMapper.TryMap(mappedType, knownPropTypeNames, out string tsType, ref usesPaginated, ref usesCursorPage))
+            string tsType;
+            if (KernCanHelper.TryFindAttribute(property, out AttributeData? canAttribute) && canAttribute is not null)
+            {
+                if (!KernCanHelper.TryBuildTypeScriptType(canAttribute, mappedType, FormatTypeScriptPropertyName, out tsType, out string errorReason))
+                {
+                    Location location = property.Locations.Length > 0 ? property.Locations[0] : Location.None;
+                    diagnostics.Add(new PropDiagnosticInfo(
+                        property.Name,
+                        typeSymbol.Name,
+                        errorReason,
+                        PropLocationInfo.FromLocation(location),
+                        DiagnosticDescriptors.InvalidKernCanAttribute.Id));
+                    continue;
+                }
+            }
+            else if (!TypeScriptTypeMapper.TryMap(mappedType, knownPropTypeNames, out tsType, ref usesPaginated, ref usesCursorPage))
             {
                 Location location = property.Locations.Length > 0 ? property.Locations[0] : Location.None;
                 string unsupportedTypeName = property.Type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
@@ -160,8 +175,14 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
             for (int d = 0; d < result.Diagnostics.Count; d++)
             {
                 PropDiagnosticInfo diagnosticInfo = result.Diagnostics[d];
+                DiagnosticDescriptor descriptor = string.Equals(
+                    diagnosticInfo.DiagnosticId,
+                    DiagnosticDescriptors.InvalidKernCanAttribute.Id,
+                    StringComparison.Ordinal)
+                    ? DiagnosticDescriptors.InvalidKernCanAttribute
+                    : DiagnosticDescriptors.UnsupportedPropType;
                 productionContext.ReportDiagnostic(Diagnostic.Create(
-                    DiagnosticDescriptors.UnsupportedPropType,
+                    descriptor,
                     diagnosticInfo.Location.ToLocation(),
                     diagnosticInfo.PropertyName,
                     diagnosticInfo.TypeName,

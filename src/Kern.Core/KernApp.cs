@@ -213,6 +213,8 @@ public static class KernApp
             options.Routes.Api?.Invoke(apiGroup);
         }
 
+        Authorization.KernAuthorizationStartupValidator.Validate(app, options.Authorization);
+
         return app;
     }
 

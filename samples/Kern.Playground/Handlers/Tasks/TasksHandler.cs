@@ -1,10 +1,14 @@
+using System.Globalization;
+using System.Security.Claims;
 using Kern.Core.Pagination;
 using Kern.Inertia;
 using Kern.Jobs;
+using Kern.Playground.Authorization;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Realtime;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,11 +21,13 @@ public static class TasksHandler
         HttpContext httpContext,
         ITaskRepository repository,
         IKernCursorCodec cursorCodec,
+        IAuthorizationService authorizationService,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(cursorCodec);
+        ArgumentNullException.ThrowIfNull(authorizationService);
 
         if (!TaskListRequestParser.TryParse(
             httpContext.Request.Query,
@@ -46,6 +52,16 @@ public static class TasksHandler
             offsetPage = await repository.GetPageAsync(parsed.PageQuery, cancellationToken);
         }
 
+        IReadOnlyList<TaskItem> visibleItems = cursorPage?.Items ?? offsetPage?.Items ?? [];
+        Dictionary<string, TaskCapabilities> taskCan = new(visibleItems.Count, StringComparer.Ordinal);
+        foreach (TaskItem item in visibleItems)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            AuthorizationResult editResult = await authorizationService.AuthorizeAsync(httpContext.User, item, TaskPolicies.Edit);
+            AuthorizationResult deleteResult = await authorizationService.AuthorizeAsync(httpContext.User, item, TaskPolicies.Delete);
+            taskCan[item.Id.ToString(CultureInfo.InvariantCulture)] = new TaskCapabilities(editResult.Succeeded, deleteResult.Succeeded);
+        }
+
         TaskListQueryProps queryProps = new(
             parsed.Mode,
             parsed.Sort,
@@ -59,6 +75,11 @@ public static class TasksHandler
                 ["tasks"] = Kern.Inertia.Inertia.Always(offsetPage).Live("tasks"),
                 ["cursorTasks"] = Kern.Inertia.Inertia.Always(cursorPage).Live("tasks"),
                 ["query"] = queryProps,
+                ["can"] = Kern.Inertia.Inertia.Can(new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["create"] = TaskPolicies.Create,
+                }),
+                ["taskCan"] = taskCan,
                 ["stats"] = Kern.Inertia.Inertia.Defer(
                     static async (ctx, ct) =>
                     {
@@ -80,6 +101,7 @@ public static class TasksHandler
     // Input validation runs via ASP.NET Core AddValidation() + JsonUnmappedMemberHandling.Disallow
     // configured by KernApp.Build, returning HTTP 400 ValidationProblemDetails on invalid payloads.
     public static async Task<IResult> Store(
+        HttpContext httpContext,
         CreateTaskRequest request,
         ITaskRepository repository,
         HybridCache cache,
@@ -87,13 +109,17 @@ public static class TasksHandler
         IKernBroadcaster broadcaster,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(broadcaster);
 
-        TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
+        string? ownerId = httpContext.User.Identity?.IsAuthenticated == true
+            ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            : null;
+        TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken, ownerId);
         await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
         _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
         await broadcaster.InvalidateAsync("tasks", cancellationToken);

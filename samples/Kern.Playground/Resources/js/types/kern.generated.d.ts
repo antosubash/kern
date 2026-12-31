@@ -122,6 +122,11 @@ export interface RouteHighlight {
   readonly summary: string;
 }
 
+export interface TaskCapabilities {
+  readonly edit: boolean;
+  readonly delete: boolean;
+}
+
 export interface TaskItem {
   readonly id: number;
   readonly title: string;
@@ -152,4 +157,6 @@ export interface TasksPageProps {
   readonly stats: TaskStats | null;
   readonly tips: readonly string[] | null;
   readonly summary: string | null;
+  readonly can: { readonly create: boolean };
+  readonly taskCan: Readonly<Record<string, TaskCapabilities>>;
 }

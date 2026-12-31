@@ -53,6 +53,7 @@ public static partial class KernStartupValidator
 
         ValidateRoutePath(options.Routes.ApiPrefix, "Routes.ApiPrefix", errors);
         ValidateCommands(options.Commands, errors);
+        Authorization.KernAuthorizationStartupValidator.ValidateOptions(options.Authorization, errors);
 
         KernPackageRegistrationResult registration = KernPackagePipeline.Execute(options, configuration, environment);
         errors.AddRange(registration.Errors);

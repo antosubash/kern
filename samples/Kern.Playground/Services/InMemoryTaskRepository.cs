@@ -24,19 +24,22 @@ public sealed class InMemoryTaskRepository : ITaskRepository
                 "Review single-file wiring in Bootstrap/AppOptions.cs",
                 "Confirm startup validation, health endpoint, and middleware order.",
                 true,
-                seededAt.AddHours(-3)),
+                seededAt.AddHours(-3),
+                OwnerId: "demo-user"),
             new TaskItem(
                 2,
                 "Inspect Inertia v3 partial and deferred props",
                 "Reload optional tips and observe deferred statistics arriving after initial render.",
                 false,
-                seededAt.AddHours(-2)),
+                seededAt.AddHours(-2),
+                OwnerId: "admin-user"),
             new TaskItem(
                 3,
                 "Verify zero-script Blazor SSR page at /ssr",
                 "Check responsive table scrolling and light/dark theme contrast without JavaScript.",
                 false,
-                seededAt.AddHours(-1)),
+                seededAt.AddHours(-1),
+                OwnerId: "demo-user"),
         ];
         _nextId = _tasks.Count + 1;
     }
@@ -140,6 +143,19 @@ public sealed class InMemoryTaskRepository : ITaskRepository
         return Task.FromResult(page);
     }
 
+    public Task<TaskItem?> GetByIdAsync(int id, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TaskItem?>(cancellationToken);
+        }
+
+        lock (_lock)
+        {
+            return Task.FromResult(_tasks.FirstOrDefault(task => task.Id == id));
+        }
+    }
+
     public Task<int> CountAsync(CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
@@ -153,7 +169,7 @@ public sealed class InMemoryTaskRepository : ITaskRepository
         }
     }
 
-    public Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken)
+    public Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken, string? ownerId = null)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -164,6 +180,7 @@ public sealed class InMemoryTaskRepository : ITaskRepository
 
         string normalizedTitle = title.Trim();
         string normalizedNotes = string.IsNullOrWhiteSpace(notes) ? string.Empty : notes.Trim();
+        string? normalizedOwnerId = string.IsNullOrWhiteSpace(ownerId) ? null : ownerId.Trim();
 
         lock (_lock)
         {
@@ -172,7 +189,8 @@ public sealed class InMemoryTaskRepository : ITaskRepository
                 normalizedTitle,
                 normalizedNotes,
                 Done: false,
-                _timeProvider.GetUtcNow());
+                _timeProvider.GetUtcNow(),
+                normalizedOwnerId);
             _tasks.Add(item);
             return Task.FromResult(item);
         }
@@ -242,6 +260,16 @@ public sealed class InMemoryTaskRepository : ITaskRepository
             _tasks[index] = current with { Done = !current.Done };
             return Task.FromResult(true);
         }
+    }
+
+    public Task<bool> DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<bool>(cancellationToken);
+        }
+
+        return Task.FromResult(Remove(id));
     }
 
     internal bool Remove(int id)

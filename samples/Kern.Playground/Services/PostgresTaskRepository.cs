@@ -26,7 +26,7 @@ public sealed class PostgresTaskRepository : ITaskRepository
         List<TaskItem> tasks = await _dbContext.Tasks
             .AsNoTracking()
             .OrderBy(static task => task.Id)
-            .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt))
+            .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt, task.OwnerId))
             .ToListAsync(cancellationToken);
 
         return tasks;
@@ -53,7 +53,7 @@ public sealed class PostgresTaskRepository : ITaskRepository
         };
 
         return await ordered
-            .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt))
+            .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt, task.OwnerId))
             .PaginateAsync(query, cancellationToken);
     }
 
@@ -104,15 +104,22 @@ public sealed class PostgresTaskRepository : ITaskRepository
                 cancellationToken),
         };
 
-        return page.Map(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt));
+        return page.Map(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt, task.OwnerId));
     }
+
+    public Task<TaskItem?> GetByIdAsync(int id, CancellationToken cancellationToken) =>
+        _dbContext.Tasks
+            .AsNoTracking()
+            .Where(task => task.Id == id)
+            .Select(static task => new TaskItem(task.Id, task.Title, task.Notes, task.Done, task.CreatedAt, task.OwnerId))
+            .FirstOrDefaultAsync(cancellationToken);
 
     public Task<int> CountAsync(CancellationToken cancellationToken) =>
         _dbContext.Tasks
             .AsNoTracking()
             .CountAsync(cancellationToken);
 
-    public async Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken)
+    public async Task<TaskItem> AddAsync(string title, string? notes, CancellationToken cancellationToken, string? ownerId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(title);
 
@@ -122,12 +129,13 @@ public sealed class PostgresTaskRepository : ITaskRepository
             Notes = string.IsNullOrWhiteSpace(notes) ? string.Empty : notes.Trim(),
             Done = false,
             CreatedAt = _timeProvider.GetUtcNow(),
+            OwnerId = string.IsNullOrWhiteSpace(ownerId) ? null : ownerId.Trim(),
         };
 
         _dbContext.Tasks.Add(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return new TaskItem(entity.Id, entity.Title, entity.Notes, entity.Done, entity.CreatedAt);
+        return new TaskItem(entity.Id, entity.Title, entity.Notes, entity.Done, entity.CreatedAt, entity.OwnerId);
     }
 
     public async Task<TaskItem?> PatchAsync(
@@ -174,7 +182,7 @@ public sealed class PostgresTaskRepository : ITaskRepository
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return new TaskItem(entity.Id, entity.Title, entity.Notes, entity.Done, entity.CreatedAt);
+        return new TaskItem(entity.Id, entity.Title, entity.Notes, entity.Done, entity.CreatedAt, entity.OwnerId);
     }
 
     public async Task<bool> ToggleAsync(int id, CancellationToken cancellationToken)
@@ -188,6 +196,21 @@ public sealed class PostgresTaskRepository : ITaskRepository
         }
 
         entity.Done = !entity.Done;
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<bool> DeleteAsync(int id, CancellationToken cancellationToken)
+    {
+        TaskEntity? entity = await _dbContext.Tasks
+            .FirstOrDefaultAsync(task => task.Id == id, cancellationToken);
+
+        if (entity is null)
+        {
+            return false;
+        }
+
+        _dbContext.Tasks.Remove(entity);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }

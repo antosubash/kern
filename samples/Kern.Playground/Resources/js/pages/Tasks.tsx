@@ -5,9 +5,12 @@ import {
   OffsetPaginationControls,
   TaskPaginationToolbar,
 } from "../components/PaginationControls";
+import { TaskTable } from "../components/TaskTable";
+import { EMPTY_ERRORS, type FormErrors, parseValidationErrors } from "../lib/taskValidationErrors";
 import { type KernLiveStatus, useKernLive } from "../lib/useKernLive";
 import type {
   TasksPageProps as GeneratedTasksPageProps,
+  TaskItem,
   TaskListQueryProps,
 } from "../types/kern.generated";
 
@@ -16,95 +19,6 @@ interface TasksPageProps extends Omit<GeneratedTasksPageProps, "stats" | "tips" 
   readonly tips?: GeneratedTasksPageProps["tips"];
   readonly summary?: GeneratedTasksPageProps["summary"];
   [key: string]: unknown;
-}
-
-interface FormErrors {
-  title: string | null;
-  notes: string | null;
-  form: string | null;
-}
-
-const EMPTY_ERRORS: FormErrors = {
-  title: null,
-  notes: null,
-  form: null,
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function firstString(value: unknown): string | null {
-  if (typeof value === "string" && value.trim().length > 0) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    const first = value.find((entry): entry is string => typeof entry === "string");
-    return first ?? null;
-  }
-  return null;
-}
-
-function readProperty(obj: object, key: string): unknown {
-  for (const [entryKey, value] of Object.entries(obj)) {
-    if (entryKey === key) {
-      return value;
-    }
-  }
-  return undefined;
-}
-
-function parseValidationErrors(payload: unknown): FormErrors {
-  if (!isRecord(payload)) {
-    return {
-      title: null,
-      notes: null,
-      form: "Unable to create task. Please check your input and try again.",
-    };
-  }
-
-  let titleError: string | null = null;
-  let notesError: string | null = null;
-  let generalError: string | null = null;
-
-  const rawErrors = readProperty(payload, "errors");
-  if (isRecord(rawErrors)) {
-    for (const [key, value] of Object.entries(rawErrors)) {
-      const message = firstString(value);
-      if (!message) {
-        continue;
-      }
-      const normalized = key.toLowerCase();
-      if (normalized === "title" || normalized === "$.title") {
-        titleError = message;
-      } else if (normalized === "notes" || normalized === "$.notes") {
-        notesError = message;
-      } else {
-        generalError = generalError ? `${generalError} ${message}` : message;
-      }
-    }
-  }
-
-  if (!titleError && !notesError && !generalError) {
-    generalError =
-      firstString(readProperty(payload, "detail")) ??
-      firstString(readProperty(payload, "title")) ??
-      "Unable to create task. Please check your input and try again.";
-  }
-
-  return {
-    title: titleError,
-    notes: notesError,
-    form: generalError,
-  };
-}
-
-function formatUtcTimestamp(iso: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) {
-    return iso;
-  }
-  return parsed.toISOString().slice(0, 16).replace("T", " ");
 }
 
 const LIVE_STATUS_DISPLAY: Record<
@@ -133,7 +47,8 @@ const LIVE_STATUS_DISPLAY: Record<
 
 export default function Tasks() {
   const { props } = usePage<TasksPageProps>();
-  const { appName, taskCount, tasks, cursorTasks, query, stats, tips, summary } = props;
+  const { appName, taskCount, tasks, cursorTasks, query, stats, tips, summary, can, taskCan } =
+    props;
   const liveStatus = useKernLive();
   const liveBadge = liveStatus === "idle" ? null : LIVE_STATUS_DISPLAY[liveStatus];
   const visibleTasks = query.mode === "cursor" ? (cursorTasks?.items ?? []) : (tasks?.items ?? []);
@@ -142,6 +57,8 @@ export default function Tasks() {
   const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<FormErrors>(EMPTY_ERRORS);
   const [submitting, setSubmitting] = useState(false);
+  const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [loadingTips, setLoadingTips] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -224,6 +141,82 @@ export default function Tasks() {
         setLoadingTips(false);
       },
     });
+  }
+
+  async function handleToggleDone(task: TaskItem) {
+    if (busyTaskId !== null) {
+      return;
+    }
+
+    setBusyTaskId(task.id);
+    setActionError(null);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ done: !task.done }),
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        setActionError("You do not have permission to edit this task.");
+        return;
+      }
+
+      if (!response.ok) {
+        setActionError(`Unable to update task ${task.id} (HTTP ${response.status}).`);
+        return;
+      }
+
+      setStatusMessage(task.done ? "Task reopened." : "Task completed.");
+      router.reload({
+        only: ["tasks", "cursorTasks", "taskCan", "stats", "summary", "taskCount"],
+      });
+    } catch {
+      setActionError("Network error while updating task. Please try again.");
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  async function handleDelete(task: TaskItem) {
+    if (busyTaskId !== null) {
+      return;
+    }
+
+    setBusyTaskId(task.id);
+    setActionError(null);
+    setStatusMessage(null);
+
+    try {
+      const response = await fetch(`/api/tasks/${task.id}`, {
+        method: "DELETE",
+        headers: { Accept: "application/json" },
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        setActionError("You do not have permission to delete this task.");
+        return;
+      }
+
+      if (!response.ok) {
+        setActionError(`Unable to delete task ${task.id} (HTTP ${response.status}).`);
+        return;
+      }
+
+      setStatusMessage("Task deleted.");
+      router.reload({
+        only: ["tasks", "cursorTasks", "taskCan", "stats", "summary", "taskCount"],
+      });
+    } catch {
+      setActionError("Network error while deleting task. Please try again.");
+    } finally {
+      setBusyTaskId(null);
+    }
   }
 
   return (
@@ -456,7 +449,7 @@ export default function Tasks() {
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !can.create}
                   className="inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-blue-400 dark:text-slate-950 dark:hover:bg-blue-300"
                 >
                   {submitting ? "Saving…" : "Add task"}
@@ -509,67 +502,24 @@ export default function Tasks() {
                 </span>
               </div>
 
+              {actionError ? (
+                <div
+                  role="alert"
+                  className="mx-5 mt-4 rounded-lg border border-red-400 bg-red-50 px-3 py-2 text-sm font-medium text-red-900 dark:border-red-500 dark:bg-red-950 dark:text-red-100"
+                >
+                  {actionError}
+                </div>
+              ) : null}
+
               <TaskPaginationToolbar query={query} onChange={handleQueryChange} />
 
-              {visibleTasks.length === 0 ? (
-                <p className="p-5 text-sm text-slate-700 dark:text-slate-300">
-                  No tasks match this page. Adjust pagination or add a new task.
-                </p>
-              ) : (
-                <section className="w-full overflow-x-auto" aria-labelledby="task-list-heading">
-                  <table className="w-full min-w-[34rem] border-collapse text-left text-sm">
-                    <thead className="bg-slate-100 text-xs font-bold uppercase tracking-wider text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                      <tr>
-                        <th scope="col" className="px-4 py-3">
-                          ID
-                        </th>
-                        <th scope="col" className="px-4 py-3">
-                          Title
-                        </th>
-                        <th scope="col" className="px-4 py-3">
-                          Status
-                        </th>
-                        <th scope="col" className="px-4 py-3">
-                          Created (UTC)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                      {visibleTasks.map((task) => (
-                        <tr key={task.id} className="align-top">
-                          <td className="px-4 py-3 font-medium tabular-nums text-slate-800 dark:text-slate-200">
-                            {task.id}
-                          </td>
-                          <td className="max-w-md px-4 py-3 [overflow-wrap:anywhere]">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
-                              {task.title}
-                            </p>
-                            {task.notes ? (
-                              <p className="mt-1 text-slate-700 dark:text-slate-300">
-                                {task.notes}
-                              </p>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3">
-                            {task.done ? (
-                              <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
-                                Done
-                              </span>
-                            ) : (
-                              <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                                Pending
-                              </span>
-                            )}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700 dark:text-slate-300">
-                            {formatUtcTimestamp(task.createdAt)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-              )}
+              <TaskTable
+                tasks={visibleTasks}
+                taskCan={taskCan}
+                busyTaskId={busyTaskId}
+                onToggleDone={handleToggleDone}
+                onDelete={handleDelete}
+              />
 
               {query.mode === "cursor" && cursorTasks ? (
                 <CursorPaginationControls page={cursorTasks} query={query} />

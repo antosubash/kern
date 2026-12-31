@@ -43,6 +43,9 @@ public sealed class PlaygroundDbContext : DbContext
             entity.Property(static task => task.CreatedAt)
                 .IsRequired();
 
+            entity.Property(static task => task.OwnerId)
+                .HasMaxLength(128);
+
             entity.HasIndex(static task => task.CreatedAt);
         });
     }

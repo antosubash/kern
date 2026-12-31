@@ -205,6 +205,19 @@ public sealed class TaskRepositoryContractTests
             () => repository.AddAsync(null!, "notes", cancellationToken));
 
         Assert.Equal(initialCount + 3, await repository.CountAsync(cancellationToken));
+
+        TaskItem owned = await repository.AddAsync("Owned task", "notes", cancellationToken, ownerId: "  user-42  ");
+        Assert.Equal("user-42", owned.OwnerId);
+
+        TaskItem? loaded = await repository.GetByIdAsync(owned.Id, cancellationToken);
+        Assert.NotNull(loaded);
+        Assert.Equal("user-42", loaded.OwnerId);
+        Assert.Null(await repository.GetByIdAsync(999999, cancellationToken));
+
+        Assert.True(await repository.DeleteAsync(owned.Id, cancellationToken));
+        Assert.False(await repository.DeleteAsync(owned.Id, cancellationToken));
+        Assert.Null(await repository.GetByIdAsync(owned.Id, cancellationToken));
+        Assert.Equal(initialCount + 3, await repository.CountAsync(cancellationToken));
     }
 
     private static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken)

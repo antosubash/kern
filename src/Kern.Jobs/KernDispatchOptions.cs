@@ -9,4 +9,8 @@ public sealed class KernDispatchOptions
     public string? DeduplicationKey { get; set; }
 
     public KernUniqueBehavior? UniqueBehavior { get; set; }
+
+    public string? DebounceKey { get; set; }
+
+    public TimeSpan? DebounceWindow { get; set; }
 }

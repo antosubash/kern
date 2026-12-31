@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Kern.Core.Diagnostics;
 using Kern.Core.Locks;
 using Kern.Core.Maintenance;
+using Kern.Jobs.Middleware;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -424,7 +425,9 @@ public sealed class KernQueueWorker
 
                 try
                 {
-                    await invoker.InvokeAsync(scope.ServiceProvider, deserializedJob, jobCts.Token);
+                    await KernJobMiddlewarePipeline.InvokeAsync(
+                        _options.MiddlewareTypes, scope.ServiceProvider, job, deserializedJob,
+                        token => invoker.InvokeAsync(scope.ServiceProvider, deserializedJob, token), jobCts.Token);
                     if (execContext?.OverlapDeferredDelay is { } deferredDelay)
                     {
                         overlapDeferred = true;

@@ -91,6 +91,7 @@ public static partial class KernJobsValidator
 
         ValidatePostgresConnectionString(options.PostgresConnectionString, errors);
         ValidateJobs(options.Jobs, errors);
+        ValidateMiddleware(options.MiddlewareTypes, errors);
         ValidateWorkflows(options.Workflows, errors);
         ValidateSchedules(options.Schedules, options.Jobs, errors);
         ValidateTicks(options.Ticks, errors);
@@ -98,6 +99,30 @@ public static partial class KernJobsValidator
         if (errors.Count > 0)
         {
             throw new KernStartupException(errors);
+        }
+    }
+
+    private static void ValidateMiddleware(IList<Type> middlewareTypes, List<string> errors)
+    {
+        for (int i = 0; i < middlewareTypes.Count; i++)
+        {
+            Type? type = middlewareTypes[i];
+            if (type is null)
+            {
+                errors.Add($"MiddlewareTypes[{i}] must not be null.");
+                continue;
+            }
+
+            if (!typeof(Middleware.IKernJobMiddleware).IsAssignableFrom(type))
+            {
+                errors.Add($"MiddlewareTypes[{i}] '{type.FullName ?? type.Name}' must implement IKernJobMiddleware.");
+                continue;
+            }
+
+            if (type.IsInterface || type.IsAbstract || type.ContainsGenericParameters)
+            {
+                errors.Add($"MiddlewareTypes[{i}] '{type.FullName ?? type.Name}' must be a concrete, closed type.");
+            }
         }
     }
 

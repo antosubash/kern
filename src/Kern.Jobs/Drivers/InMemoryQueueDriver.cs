@@ -407,8 +407,19 @@ public sealed class InMemoryQueueDriver : IQueueDriver
         if (item.DeduplicationKey is not null)
         {
             KernJobsValidator.ValidateKey(item.DeduplicationKey, nameof(item.DeduplicationKey));
-            if (_dedupKeys.ContainsKey((item.Queue, item.DeduplicationKey)))
+            if (_dedupKeys.TryGetValue((item.Queue, item.DeduplicationKey), out long existingId))
             {
+                if (item.ReplaceExisting
+                    && _entries.TryGetValue(existingId, out Entry? existing)
+                    && existing.LeaseToken is null)
+                {
+                    existing.JobType = item.JobType;
+                    existing.PayloadJson = item.PayloadJson;
+                    existing.MaxAttempts = item.MaxAttempts;
+                    existing.AvailableAt = now + item.Delay;
+                    return new QueueEnqueueResult(true, existingId);
+                }
+
                 return new QueueEnqueueResult(false, null);
             }
         }
@@ -468,11 +479,11 @@ public sealed class InMemoryQueueDriver : IQueueDriver
 
         public string Queue { get; } = queue;
 
-        public string JobType { get; } = jobType;
+        public string JobType { get; set; } = jobType;
 
-        public string PayloadJson { get; } = payloadJson;
+        public string PayloadJson { get; set; } = payloadJson;
 
-        public int MaxAttempts { get; } = maxAttempts;
+        public int MaxAttempts { get; set; } = maxAttempts;
 
         public string? DeduplicationKey { get; } = deduplicationKey;
 

@@ -32,7 +32,7 @@ public sealed class KernQueue : IKernQueue
         ArgumentNullException.ThrowIfNull(job);
 
         KernJobRegistration registration = _registry.GetRequired(typeof(TJob));
-        (string queue, TimeSpan delay, string? explicitDedupKey, KernUniqueBehavior behavior) =
+        (string queue, TimeSpan delay, string? explicitDedupKey, KernUniqueBehavior behavior, bool replaceExisting) =
             ResolveAndValidate(registration, options);
 
         string payloadJson = JsonSerializer.Serialize(job, KernJobRegistry.SerializerOptions);
@@ -44,7 +44,8 @@ public sealed class KernQueue : IKernQueue
             payloadJson,
             registration.Options.MaxAttempts,
             delay,
-            effectiveDedupKey);
+            effectiveDedupKey,
+            replaceExisting);
 
         QueueEnqueueResult result = await _driver.PushAsync(item, cancellationToken);
         if (result.Enqueued || effectiveDedupKey is null)
@@ -73,7 +74,7 @@ public sealed class KernQueue : IKernQueue
         ArgumentNullException.ThrowIfNull(jobs);
 
         KernJobRegistration registration = _registry.GetRequired(typeof(TJob));
-        (string queue, TimeSpan delay, string? explicitDedupKey, KernUniqueBehavior behavior) =
+        (string queue, TimeSpan delay, string? explicitDedupKey, KernUniqueBehavior behavior, bool replaceExisting) =
             ResolveAndValidate(registration, options);
 
         List<QueueEnqueueItem> items = [];
@@ -90,7 +91,8 @@ public sealed class KernQueue : IKernQueue
                 payloadJson,
                 registration.Options.MaxAttempts,
                 delay,
-                effectiveDedupKey));
+                effectiveDedupKey,
+                replaceExisting));
         }
 
         if (items.Count == 0)
@@ -115,7 +117,7 @@ public sealed class KernQueue : IKernQueue
         return enqueued;
     }
 
-    private (string Queue, TimeSpan Delay, string? DeduplicationKey, KernUniqueBehavior Behavior) ResolveAndValidate(
+    private (string Queue, TimeSpan Delay, string? DeduplicationKey, KernUniqueBehavior Behavior, bool ReplaceExisting) ResolveAndValidate(
         KernJobRegistration registration,
         KernDispatchOptions? options)
     {
@@ -139,6 +141,48 @@ public sealed class KernQueue : IKernQueue
             KernJobsValidator.ValidateKey(deduplicationKey, nameof(KernDispatchOptions.DeduplicationKey));
         }
 
+        bool hasDebounceKey = options?.DebounceKey is not null;
+        bool hasDebounceWindow = options?.DebounceWindow is not null;
+        bool replaceExisting = false;
+
+        if (hasDebounceKey != hasDebounceWindow)
+        {
+            throw new ArgumentException(
+                "DebounceKey and DebounceWindow must both be specified when debouncing a job.",
+                nameof(options));
+        }
+
+        if (hasDebounceKey && hasDebounceWindow)
+        {
+            KernJobsValidator.ValidateKey(options!.DebounceKey, nameof(KernDispatchOptions.DebounceKey));
+
+            TimeSpan debounceWindow = options.DebounceWindow!.Value;
+            if (debounceWindow <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "DebounceWindow must be greater than zero.");
+            }
+
+            if (deduplicationKey is not null)
+            {
+                throw new ArgumentException(
+                    "DeduplicationKey and DebounceKey cannot both be specified.",
+                    nameof(options));
+            }
+
+            if (options.Delay is not null)
+            {
+                throw new ArgumentException(
+                    "Delay and DebounceWindow cannot both be specified.",
+                    nameof(options));
+            }
+
+            deduplicationKey = $"kern:debounce:{KernJobRedactor.ComputeKeyHash($"{registration.Name}\0{options.DebounceKey}")}";
+            delay = debounceWindow;
+            replaceExisting = true;
+        }
+
         KernUniqueBehavior behavior = options?.UniqueBehavior ?? registration.Options.UniqueBehavior;
         if (!Enum.IsDefined(behavior))
         {
@@ -147,7 +191,7 @@ public sealed class KernQueue : IKernQueue
                 $"UniqueBehavior value '{behavior}' is not supported.");
         }
 
-        return (queue, delay, deduplicationKey, behavior);
+        return (queue, delay, deduplicationKey, behavior, replaceExisting);
     }
 
     private static string? ResolveDeduplicationKey<TJob>(

@@ -8,6 +8,7 @@ import {
 import { TaskSearchBar, TaskSearchResults } from "../components/TaskSearchPanel";
 import { TasksHeader } from "../components/TasksHeader";
 import { TaskTable } from "../components/TaskTable";
+import { routes } from "../generated/routes";
 import { EMPTY_ERRORS, type FormErrors, parseValidationErrors } from "../lib/taskValidationErrors";
 import { type KernLiveStatus, useKernLive } from "../lib/useKernLive";
 import type {
@@ -170,8 +171,9 @@ export default function Tasks() {
     setStatusMessage(null);
 
     try {
-      const response = await fetch(`/api/tasks/${task.id}`, {
-        method: "PATCH",
+      const patchRoute = routes.apiTasksPatch(task.id);
+      const response = await fetch(patchRoute.url, {
+        method: patchRoute.method.toUpperCase(),
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
@@ -210,8 +212,9 @@ export default function Tasks() {
     setStatusMessage(null);
 
     try {
-      const response = await fetch(`/api/tasks/${task.id}`, {
-        method: "DELETE",
+      const deleteRoute = routes.apiTasksDelete(task.id);
+      const response = await fetch(deleteRoute.url, {
+        method: deleteRoute.method.toUpperCase(),
         headers: { Accept: "application/json" },
       });
 

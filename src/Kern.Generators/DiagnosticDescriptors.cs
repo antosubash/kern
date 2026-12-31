@@ -54,4 +54,16 @@ public static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "[KernSettings] classes must be partial, declare at least one strongly-typed setting key member, and use TypeScript-mappable types for public settings.");
+
+    /// <summary>
+    /// Diagnostic emitted when a <c>[KernRoutes]</c> or <c>[KernRoute]</c> declaration is invalid.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidKernRoute = new(
+        id: "KERN005",
+        title: "Invalid KernRoute declaration",
+        messageFormat: "Invalid [KernRoute] declaration on '{0}': {1}",
+        category: "Kern.Generators",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[KernRoutes] must be applied to a partial class with unique route names, valid HTTP methods, and valid route parameter templates.");
 }

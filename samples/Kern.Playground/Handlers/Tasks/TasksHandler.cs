@@ -155,7 +155,7 @@ public static class TasksHandler
         await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
         _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
         await broadcaster.InvalidateAsync("tasks", cancellationToken);
-        return Results.Redirect("/tasks");
+        return Results.Redirect(Kern.Playground.Routes.AppRoutes.TasksIndex());
     }
 
     private static string[] GetTips() =>

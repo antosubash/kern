@@ -46,6 +46,7 @@ public sealed class KernAdminSnapshotService
         AdminCacheSnapshot cache = await ReadCacheAsync(cancellationToken);
         AdminRateLimitSnapshot rateLimits = await ReadRateLimitsAsync(cancellationToken);
         AdminVerifySnapshot verify = ReadVerifySummary();
+        AdminPermissionsSnapshot permissions = await ReadPermissionsAsync(cancellationToken);
 
         return new AdminDashboardSnapshot(
             _options.Title,
@@ -57,7 +58,8 @@ public sealed class KernAdminSnapshotService
             sessions,
             cache,
             rateLimits,
-            verify);
+            verify,
+            permissions);
     }
 
     private IReadOnlyList<AdminRouteSummary> ReadRoutes()
@@ -251,5 +253,28 @@ public sealed class KernAdminSnapshotService
             report.Summary.Skipped,
             report.Summary.DurationMs,
             checks);
+    }
+
+    private async Task<AdminPermissionsSnapshot> ReadPermissionsAsync(CancellationToken cancellationToken)
+    {
+        Kern.Core.Permissions.IPermissionStore? store = _services.GetService<Kern.Core.Permissions.IPermissionStore>();
+        Kern.Core.Permissions.KernPermissionsOptions? options = _services.GetService<Kern.Core.Permissions.KernPermissionsOptions>();
+        if (store is null || options is null)
+        {
+            return new AdminPermissionsSnapshot(false, null, 0, []);
+        }
+
+        IReadOnlyList<Kern.Core.Permissions.KernRoleDefinition> roles = await store.ListRolesAsync(cancellationToken);
+        List<AdminRoleSummary> summaries = [.. roles.Select(static r => new AdminRoleSummary(
+            r.Role.Name,
+            r.IsSystem,
+            r.Permissions.Count,
+            r.UpdatedAt))];
+
+        return new AdminPermissionsSnapshot(
+            true,
+            store.DriverName,
+            options.DeclaredPermissions.Count,
+            summaries);
     }
 }

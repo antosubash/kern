@@ -157,7 +157,29 @@ public static class AppOptions
                 defaultEnabled: false);
         }));
 
-        options.Register = static registrar => registrar.ShareFeatureFlags();
+        options.Packages.Add(new Kern.Data.Permissions.KernPermissionsPackage(permissions =>
+        {
+            if (usePostgres)
+            {
+                permissions.PostgresConnectionString = databaseConnectionString;
+            }
+
+            permissions.Register(Kern.Playground.Authorization.AppPermissions.All);
+            permissions.DeclareRole(
+                Kern.Playground.Authorization.AppRoles.Admin,
+                static role => role.GrantAllDeclared(),
+                description: "Full administrative access.");
+            permissions.DeclareRole(
+                Kern.Playground.Authorization.AppRoles.Member,
+                static role => role.Grant(
+                    Kern.Playground.Authorization.AppPermissions.TasksRead,
+                    Kern.Playground.Authorization.AppPermissions.TasksWrite),
+                description: "Standard workspace member.");
+        }));
+
+        options.Register = static registrar => registrar
+            .ShareFeatureFlags()
+            .SharePermissions();
 
         options.Packages.Add(new KernIdempotencyPackage(idempotency =>
         {

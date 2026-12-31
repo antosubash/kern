@@ -319,18 +319,38 @@ public sealed class KernPermissionsGenerator : IIncrementalGenerator
         for (int i = 0; i < models.Count; i++)
         {
             PermissionEnumModel model = models[i];
-            ts.Append("export type ").Append(model.EnumName).Append(" = ");
+            StringBuilder singleLine = new();
+            singleLine.Append("export type ").Append(model.EnumName).Append(" = ");
             for (int m = 0; m < model.Members.Count; m++)
             {
                 if (m > 0)
                 {
-                    ts.Append(" | ");
+                    singleLine.Append(" | ");
                 }
 
-                ts.Append('"').Append(model.Members[m].Key).Append('"');
+                singleLine.Append('"').Append(model.Members[m].Key).Append('"');
             }
 
-            ts.AppendLine(";");
+            singleLine.Append(';');
+
+            if (singleLine.Length <= 100)
+            {
+                ts.AppendLine(singleLine.ToString());
+            }
+            else
+            {
+                ts.Append("export type ").Append(model.EnumName).AppendLine(" =");
+                for (int m = 0; m < model.Members.Count; m++)
+                {
+                    ts.Append("  | \"").Append(model.Members[m].Key).Append('"');
+                    if (m == model.Members.Count - 1)
+                    {
+                        ts.Append(';');
+                    }
+
+                    ts.AppendLine();
+                }
+            }
         }
 
         StringBuilder cs = new();

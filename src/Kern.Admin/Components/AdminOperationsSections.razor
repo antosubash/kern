@@ -334,6 +334,43 @@
     }
 </section>
 
+@if (Snapshot.Permissions is { Available: true } permissions)
+{
+    <section class="kern-card admin-section" id="permissions" aria-labelledby="admin-permissions-heading">
+        <div class="admin-section-header">
+            <h2 id="admin-permissions-heading">Permissions &amp; Roles</h2>
+            <span class="kern-badge kern-badge-info">@permissions.DriverName</span>
+        </div>
+        <p class="kern-muted">
+            @permissions.DeclaredPermissionCount declared permissions across @permissions.Roles.Count roles (user assignments omitted).
+        </p>
+        @if (permissions.Roles.Count > 0)
+        {
+            <div class="kern-table-wrap">
+                <table class="kern-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Role</th>
+                            <th scope="col">Kind</th>
+                            <th scope="col">Permissions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (AdminRoleSummary role in permissions.Roles)
+                        {
+                            <tr>
+                                <td class="kern-wrap kern-mono">@role.Name</td>
+                                <td class="kern-nowrap">@(role.IsSystem ? "System" : "Custom")</td>
+                                <td class="kern-nowrap">@role.PermissionCount</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+
 @code {
     [Parameter]
     public required AdminDashboardSnapshot Snapshot { get; set; }

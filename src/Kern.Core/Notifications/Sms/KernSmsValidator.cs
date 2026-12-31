@@ -15,7 +15,7 @@ public static partial class KernSmsValidator
     private const int _maxMetadataValueLength = 1024;
     private const int _maxMetadataEntries = 32;
 
-    [GeneratedRegex(@"\A\+[1-9]\d{1,14}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A\+[1-9][0-9]{1,14}\z", RegexOptions.CultureInvariant)]
     private static partial Regex E164Pattern();
 
     [GeneratedRegex(@"\A[A-Za-z0-9!#$%&'*+\-.^_`|~]+\z", RegexOptions.CultureInvariant)]
@@ -148,14 +148,18 @@ public static partial class KernSmsValidator
         {
             errors.Add("KernSmsOptions.HttpEndpoint is required when using the 'http-api' SMS driver.");
         }
-        else if (!options.HttpEndpoint.IsAbsoluteUri ||
-                 !string.Equals(options.HttpEndpoint.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        else
         {
-            errors.Add("KernSmsOptions.HttpEndpoint must be an absolute HTTPS URI.");
-        }
-        else if (!string.IsNullOrEmpty(options.HttpEndpoint.UserInfo))
-        {
-            errors.Add("KernSmsOptions.HttpEndpoint must not include embedded credentials.");
+            if (!options.HttpEndpoint.IsAbsoluteUri ||
+                !string.Equals(options.HttpEndpoint.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("KernSmsOptions.HttpEndpoint must be an absolute HTTPS URI.");
+            }
+
+            if (options.HttpEndpoint.IsAbsoluteUri && !string.IsNullOrEmpty(options.HttpEndpoint.UserInfo))
+            {
+                errors.Add("KernSmsOptions.HttpEndpoint must not include embedded credentials.");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(options.HttpApiKey))
@@ -171,12 +175,21 @@ public static partial class KernSmsValidator
         {
             errors.Add("KernSmsOptions.HttpAuthHeader must be a valid HTTP header name.");
         }
+        else if (IsDisallowedAuthHeader(options.HttpAuthHeader))
+        {
+            errors.Add("KernSmsOptions.HttpAuthHeader must not be a reserved content or transport header.");
+        }
 
         if (!string.IsNullOrEmpty(options.HttpAuthScheme) && !HttpTokenPattern().IsMatch(options.HttpAuthScheme))
         {
             errors.Add("KernSmsOptions.HttpAuthScheme must be a valid HTTP authentication scheme token.");
         }
     }
+
+    private static bool IsDisallowedAuthHeader(string headerName) =>
+        headerName.StartsWith("Content-", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(headerName, "Host", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(headerName, "Accept", StringComparison.OrdinalIgnoreCase);
 
     private static Dictionary<string, string>? ValidateAndCopyMetadata(IReadOnlyDictionary<string, string>? metadata)
     {

@@ -67,23 +67,22 @@ public sealed class HttpApiSmsTransport : ISmsTransport
         string authValue = string.IsNullOrWhiteSpace(_options.HttpAuthScheme)
             ? _options.HttpApiKey!
             : $"{_options.HttpAuthScheme} {_options.HttpApiKey}";
-        _ = request.Headers.TryAddWithoutValidation(_options.HttpAuthHeader, authValue);
+        if (!request.Headers.TryAddWithoutValidation(_options.HttpAuthHeader, authValue))
+        {
+            throw new InvalidOperationException(
+                "SMS HTTP transport failed to attach the configured authentication header.");
+        }
 
         using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(_options.Timeout);
 
-        HttpResponseMessage response;
         try
         {
-            response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
-        {
-            throw new TimeoutException($"SMS HTTP transport '{Name}' timed out.");
-        }
+            using HttpResponseMessage response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token);
 
-        using (response)
-        {
             if (!response.IsSuccessStatusCode)
             {
                 // Never echo phone numbers, message bodies, API keys, or response bodies (Rule 14).
@@ -104,6 +103,10 @@ public sealed class HttpApiSmsTransport : ISmsTransport
 
             return new SmsSendResult(messageId, Name);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            throw new TimeoutException($"SMS HTTP transport '{Name}' timed out.");
+        }
     }
 
     private static string SerializePayload(SmsMessage message)
@@ -121,12 +124,32 @@ public sealed class HttpApiSmsTransport : ISmsTransport
 
     private static async Task<string?> TryReadMessageIdAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
+        const int maxResponseBytes = 65_536;
         if (response.Content is null)
         {
             return null;
         }
 
-        string body = await response.Content.ReadAsStringAsync(cancellationToken);
+        await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        byte[] buffer = new byte[maxResponseBytes];
+        int totalRead = 0;
+        while (totalRead < maxResponseBytes)
+        {
+            int read = await stream.ReadAsync(buffer.AsMemory(totalRead, maxResponseBytes - totalRead), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            totalRead += read;
+        }
+
+        if (totalRead == 0)
+        {
+            return null;
+        }
+
+        string body = Encoding.UTF8.GetString(buffer, 0, totalRead);
         if (string.IsNullOrWhiteSpace(body))
         {
             return null;

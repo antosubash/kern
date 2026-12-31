@@ -70,7 +70,7 @@ public sealed class SmsNotificationTests
         };
 
         KernStartupException ex = Assert.Throws<KernStartupException>(() => KernSmsValidator.Validate(insecureOptions));
-        Assert.Equal(4, ex.Errors.Count);
+        Assert.Equal(5, ex.Errors.Count);
         Assert.DoesNotContain("secretpass", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("sms.example.test", ex.Message, StringComparison.Ordinal);
 

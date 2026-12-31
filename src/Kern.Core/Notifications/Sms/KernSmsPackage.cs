@@ -48,7 +48,8 @@ public static class KernSmsServiceCollectionExtensions
 
         if (string.Equals(options.Driver, KernSmsOptions.HttpApiDriver, StringComparison.OrdinalIgnoreCase))
         {
-            _ = services.AddHttpClient(HttpApiSmsTransport.HttpClientName);
+            _ = services.AddHttpClient(HttpApiSmsTransport.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler { AllowAutoRedirect = false });
             services.AddSingleton<ISmsTransport>(sp => new HttpApiSmsTransport(
                 options,
                 sp.GetRequiredService<IHttpClientFactory>(),

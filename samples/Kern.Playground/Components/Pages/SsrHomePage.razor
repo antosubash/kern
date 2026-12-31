@@ -38,6 +38,7 @@
     </header>
 
     <main id="main-content" class="container main-content">
+        <KernFlashBanner Messages="@FlashMessages" />
         <section class="hero" aria-labelledby="ssr-heading">
             <p class="eyebrow">Blazor SSR · Zero JavaScript</p>
             <h1 id="ssr-heading">Server-rendered tasks overview</h1>
@@ -326,6 +327,9 @@
 
     [Parameter]
     public long UnreadNotifications { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<KernFlashMessage>? FlashMessages { get; set; }
 
     private KernUiContext EffectiveUiContext => UiContext ?? KernUiContext.Default;
 

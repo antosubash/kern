@@ -1,0 +1,1 @@
+- Added stateless, multi-node flash messages (`IKernFlash`, `CookieKernFlash`, `KernFlashMessage`, `KernFlashLevel`, `KernFlashOptions`, `KernFlashValidation`, zero-JS Blazor SSR `KernFlashBanner`, and `InertiaFlash.ShareFlash()`) backed by a Data Protection–encrypted `__Kern.Flash` cookie with zero new NuGet or npm packages.

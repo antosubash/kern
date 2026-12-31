@@ -25,6 +25,7 @@ public static class SsrHandler
         ArgumentNullException.ThrowIfNull(cursorCodec);
 
         KernUiContext uiContext = KernUiContext.FromHttpContext(httpContext);
+        IReadOnlyList<KernFlashMessage> flashMessages = httpContext.RequestServices.GetService<IKernFlash>()?.Consume() ?? [];
         int totalTasks = await repository.CountAsync(cancellationToken);
         long unreadNotifications = 0;
         string? userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -68,6 +69,7 @@ public static class SsrHandler
                     SearchResults = searchResults,
                     UiContext = uiContext,
                     UnreadNotifications = unreadNotifications,
+                    FlashMessages = flashMessages,
                 });
         }
 
@@ -110,6 +112,7 @@ public static class SsrHandler
                 SearchResults = (Paginated<SearchHit<TaskItem>>?)null,
                 UiContext = uiContext,
                 UnreadNotifications = unreadNotifications,
+                FlashMessages = flashMessages,
             });
     }
 }

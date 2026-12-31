@@ -41,8 +41,12 @@ public static class KernUiExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddHttpContextAccessor();
+        services.AddDataProtection();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<KernFlashOptions>();
         services.TryAddScoped<IKernUiContextAccessor, KernUiContextAccessor>();
         services.TryAddScoped(static sp => sp.GetRequiredService<IKernUiContextAccessor>().Current);
+        services.TryAddScoped<IKernFlash, CookieKernFlash>();
         return services;
     }
 

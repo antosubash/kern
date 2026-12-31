@@ -139,6 +139,7 @@ public static class TasksHandler
         HybridCache cache,
         IKernQueue queue,
         IKernBroadcaster broadcaster,
+        Kern.Core.UI.IKernFlash flash,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
@@ -147,6 +148,7 @@ public static class TasksHandler
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(broadcaster);
+        ArgumentNullException.ThrowIfNull(flash);
 
         string? ownerId = httpContext.User.Identity?.IsAuthenticated == true
             ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -155,6 +157,7 @@ public static class TasksHandler
         await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
         _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
         await broadcaster.InvalidateAsync("tasks", cancellationToken);
+        flash.Success("Task created.");
         return Results.Redirect(Kern.Playground.Routes.AppRoutes.TasksIndex());
     }
 

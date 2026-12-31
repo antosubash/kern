@@ -424,6 +424,11 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Passing bypass secrets via CLI flag (`app:down --secret <value>`):* Leaks secrets into `ps` output, container logs, and shell history (Rule 14); `--secret-stdin` avoids argument exposure.
   - *Pausing background queue workers automatically on `app:down`:* Often breaks maintenance workflows, notification drains, or migration backfill jobs; workers stay running by default unless `--pause-workers` is explicitly passed.
 
+### 58. Interactive `Kern.Admin` Control Plane & Automatic `Kern.Auth` Audit Hooks (Rules 9, 11, 14 & 16)
+- **Decision:** Extend `Kern.Admin` (`KernAdminControlActions`) with fail-closed, CSRF-protected (`IAntiforgery`), strict-form-validated, zero-JS operational actions (`POST /_kern/admin/actions/maintenance/toggle`, `POST /_kern/admin/actions/features/toggle`) and automatically record redacted audit events (`admin.maintenance.*`, `admin.feature.toggle`, `admin.jobs.retry`, `admin.sessions.revoke`) in `IKernAuditLog` whenever registered. In `Kern.Auth`, add `KernAuthOptions.EnableAuditLogging = true` (default `true`) so `KernSessionManager` and `KernApiTokenManager` automatically emit redacted security audit events (`auth.session.sign_in`, `auth.session.sign_out`, `auth.session.revoke`, `auth.session.revoke_all`, `auth.api_token.create`, `auth.api_token.revoke`, `auth.api_token.revoke_all`) whenever `IKernAuditLog` is registered, never logging plaintext tokens, hashes, passwords, or session keys (Rule 14).
+- **Rejected ideas:**
+  - *Allowing bypass secrets to be viewed or set via Admin forms without redaction:* Risks leaking maintenance bypass secrets in browser history, DOM, or proxy logs (Rule 14); secrets remain `--secret-stdin`-only via CLI.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

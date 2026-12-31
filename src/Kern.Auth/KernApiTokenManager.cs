@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Kern.Core.Audit;
 using Kern.Core.Diagnostics;
 
 namespace Kern.Auth;
@@ -15,14 +17,19 @@ public sealed class KernApiTokenManager : IKernApiTokenManager
 
     private readonly IApiTokenStore _store;
     private readonly TimeProvider _timeProvider;
+    private readonly IKernAuditLog? _auditLog;
 
-    public KernApiTokenManager(IApiTokenStore store, TimeProvider timeProvider)
+    public KernApiTokenManager(
+        IApiTokenStore store,
+        TimeProvider timeProvider,
+        IKernAuditLog? auditLog = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         _store = store;
         _timeProvider = timeProvider;
+        _auditLog = auditLog;
     }
 
     public async Task<IssuedApiToken> CreateTokenAsync(
@@ -63,6 +70,13 @@ public sealed class KernApiTokenManager : IKernApiTokenManager
             cancellationToken);
 
         RecordAuthAction("token_create");
+        await RecordAuditAsync(
+            "auth.api_token.create",
+            actorId: userId,
+            resourceType: "api_token",
+            resourceId: tokenId.ToString("D", CultureInfo.InvariantCulture),
+            metadata: new Dictionary<string, string> { ["scopeCount"] = normalizedScopes.Count.ToString(CultureInfo.InvariantCulture) },
+            cancellationToken);
         return new IssuedApiToken(summary, plaintextToken);
     }
 
@@ -93,6 +107,13 @@ public sealed class KernApiTokenManager : IKernApiTokenManager
         if (revoked)
         {
             RecordAuthAction("token_revoke");
+            await RecordAuditAsync(
+                "auth.api_token.revoke",
+                actorId: null,
+                resourceType: "api_token",
+                resourceId: tokenId.ToString("D", CultureInfo.InvariantCulture),
+                metadata: null,
+                cancellationToken);
         }
 
         return revoked;
@@ -110,10 +131,39 @@ public sealed class KernApiTokenManager : IKernApiTokenManager
         if (count > 0)
         {
             RecordAuthAction("token_revoke_user");
+            await RecordAuditAsync(
+                "auth.api_token.revoke_all",
+                actorId: userId,
+                resourceType: "user",
+                resourceId: userId,
+                metadata: new Dictionary<string, string> { ["count"] = count.ToString(CultureInfo.InvariantCulture) },
+                cancellationToken);
         }
 
         return count;
     }
+
+    private Task RecordAuditAsync(
+        string action,
+        string? actorId,
+        string? resourceType,
+        string? resourceId,
+        IReadOnlyDictionary<string, string>? metadata,
+        CancellationToken cancellationToken) =>
+        _auditLog is null
+            ? Task.CompletedTask
+            : _auditLog.RecordAsync(
+                new AuditEventInput
+                {
+                    Action = action,
+                    ActorType = string.IsNullOrEmpty(actorId) ? AuditActorType.System : AuditActorType.User,
+                    Outcome = AuditOutcome.Success,
+                    ActorId = actorId,
+                    ResourceType = resourceType,
+                    ResourceId = resourceId,
+                    Metadata = metadata,
+                },
+                cancellationToken);
 
     public async Task<IReadOnlyList<ApiTokenSummary>> ListActiveTokensAsync(
         string? userId = null,

@@ -3544,6 +3544,34 @@
         ]
       }
     },
+    "/api/tasks/export.csv": {
+      "get": {
+        "operationId": "api.tasks.export.csv",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Stream all tasks as formula-safe CSV",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
+    "/api/tasks/export.ndjson": {
+      "get": {
+        "operationId": "api.tasks.export.ndjson",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Stream all tasks as NDJSON",
+        "tags": [
+          "Tasks"
+        ]
+      }
+    },
     "/api/tasks/search": {
       "get": {
         "operationId": "api.tasks.search",

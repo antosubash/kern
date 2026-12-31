@@ -19,6 +19,7 @@ using Kern.Data.Idempotency;
 using Kern.Data.Locks;
 using Kern.Data.Notifications;
 using Kern.Data.Outbox;
+using Kern.Data.Seeding;
 using Kern.Inertia;
 using Kern.Jobs;
 using Kern.Jobs.Audit;
@@ -27,6 +28,7 @@ using Kern.Mail;
 using Kern.Observability;
 using Kern.Playground.Commands;
 using Kern.Playground.Data;
+using Kern.Playground.Data.Seeders;
 using Kern.Playground.Handlers.Auth;
 using Kern.Playground.Jobs;
 using Kern.Playground.Models;
@@ -121,6 +123,11 @@ public static class AppOptions
             options.Packages.Add(new KernPostgresPackage<PlaygroundDbContext>(
                 postgres => postgres.ConnectionString = databaseConnectionString!));
         }
+
+        options.Packages.Add(new KernSeedingPackage(static seeders =>
+        {
+            seeders.AddSeeder<PlaygroundTaskSeeder>();
+        }));
 
         options.Packages.Add(new KernOutboxPackage(outbox =>
         {

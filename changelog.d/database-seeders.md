@@ -1,0 +1,1 @@
+- Added explicit, environment-gated database seeders (`IKernSeeder`, `IKernSeederRunner`, `KernSeederRunner`, `KernSeedingPackage`, `KernPostgresOptions.AddSeeder<TSeeder>()`, `db:seed [--seeder] [--allow-production] [--dry-run]`, `KernTestApp.SeedAsync`, and `kern make:seeder`) with zero new NuGet packages.

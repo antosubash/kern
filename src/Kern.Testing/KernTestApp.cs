@@ -185,6 +185,18 @@ public sealed class KernTestApp<TEntryPoint> : IAsyncDisposable
         return client;
     }
 
+    /// <summary>
+    /// Runs registered <c>IKernSeeder</c> implementations in this test app's isolated host.
+    /// </summary>
+    public Task<Kern.Data.Seeding.KernSeederResult> SeedAsync(
+        string? seederName = null,
+        CancellationToken cancellationToken = default)
+    {
+        Kern.Data.Seeding.IKernSeederRunner runner =
+            Services.GetRequiredService<Kern.Data.Seeding.IKernSeederRunner>();
+        return runner.RunAsync(seederName, allowProduction: false, dryRun: false, cancellationToken);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)

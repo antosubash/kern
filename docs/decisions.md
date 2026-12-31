@@ -411,6 +411,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Session-backed `ITempDataProvider`:* Requires server-side session state or sticky sessions, adding database round-trips for ephemeral redirect messages.
   - *Query-string `?msg=...` status messages:* Spoofable via crafted links, leaked into server access logs and browser history, and replayed on reload (Rule 14).
 
+### 51. Explicit Environment-Gated Database Seeders (`Kern.Data.Seeding`, `Kern.Testing`, `Kern.Cli`) (Rules 5, 9, 10, 11 & 20)
+- **Decision:** Add `IKernSeeder`, `KernSeederOptions`, `IKernSeederRunner`, `KernSeederRunner`, `DbSeedCommand` (`db:seed`), `KernSeedingExtensions`, and `KernSeedingPackage` inside `src/Kern.Data/Seeding/` (also wired via `KernPostgresOptions.AddSeeder<TSeeder>()`), `KernTestApp<TEntryPoint>.SeedAsync(...)` in `src/Kern.Testing/`, and `kern make:seeder` in `src/Kern.Cli/` with **zero new NuGet packages** and **zero new packable projects**. Require explicit `AddSeeder<TSeeder>()` registration (no reflection scanning, Rule 10), execute seeders in deterministic `(Order, Name)` order inside isolated DI scopes (Rule 9), and fail closed in `Production` (refusing any seeder with `AllowInProduction == false`, and requiring explicit `--allow-production` even for `AllowInProduction == true`, Rule 11).
+- **Rejected ideas:**
+  - *Reflection-based `Assembly.GetTypes()` discovery of `IKernSeeder`:* Violates explicit single-file wiring (Rule 10) and risks running unintended test/dev seeders.
+  - *Allowing `db:seed` in Production by default:* Risks corrupting production data with demo fixtures (Rule 11).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

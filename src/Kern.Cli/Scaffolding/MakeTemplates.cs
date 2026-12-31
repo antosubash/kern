@@ -321,4 +321,50 @@ internal static class MakeTemplates
 
         return (files, snippet);
     }
+
+    public static (IReadOnlyDictionary<string, string> Files, string Snippet) BuildSeeder(
+        string name,
+        string slug,
+        string rootNamespace)
+    {
+        string className = name.EndsWith("Seeder", StringComparison.Ordinal) ? name : $"{name}Seeder";
+        string seederPath = $"Data/Seeders/{className}.cs";
+        string content = $$"""
+            using Kern.Data.Seeding;
+
+            namespace {{rootNamespace}}.Data.Seeders;
+
+            /// <summary>
+            /// Idempotent database seeder (<c>db:seed --seeder app.{{slug}}</c>).
+            /// </summary>
+            public sealed class {{className}} : IKernSeeder
+            {
+                public string Name => "app.{{slug}}";
+
+                public int Order => 10;
+
+                public bool AllowInProduction => false;
+
+                public Task SeedAsync(CancellationToken cancellationToken = default)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    // Add idempotent seed logic here (check before inserting so repeated runs are safe).
+                    return Task.CompletedTask;
+                }
+            }
+
+            """;
+
+        string snippet = $$"""
+            // In Bootstrap/AppOptions.cs:
+            using {{rootNamespace}}.Data.Seeders;
+
+            options.Packages.Add(new KernSeedingPackage(static seeders =>
+            {
+                seeders.AddSeeder<{{className}}>();
+            }));
+            """;
+
+        return (new Dictionary<string, string>(StringComparer.Ordinal) { [seederPath] = content }, snippet);
+    }
 }

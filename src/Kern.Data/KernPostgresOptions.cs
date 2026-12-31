@@ -13,4 +13,13 @@ public sealed class KernPostgresOptions
     public int MaxRetryCount { get; set; } = 3;
 
     public bool CheckPendingMigrations { get; set; } = true;
+
+    public Seeding.KernSeederOptions Seeders { get; } = new();
+
+    public KernPostgresOptions AddSeeder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] TSeeder>()
+        where TSeeder : class, Seeding.IKernSeeder
+    {
+        Seeders.AddSeeder<TSeeder>();
+        return this;
+    }
 }

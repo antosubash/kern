@@ -41,7 +41,10 @@ public sealed class KernVite
 
     public bool HasManifest() => File.Exists(GetManifestFullPath());
 
-    public string RenderTags(params string[] entryPoints)
+    public string RenderTags(params string[] entryPoints) =>
+        RenderTagsWithNonce(cspNonce: null, entryPoints);
+
+    public string RenderTagsWithNonce(string? cspNonce, params string[] entryPoints)
     {
         string[] entries = entryPoints is { Length: > 0 }
             ? entryPoints
@@ -52,16 +55,20 @@ public sealed class KernVite
             ArgumentException.ThrowIfNullOrWhiteSpace(entries[i], nameof(entryPoints));
         }
 
+        string nonceAttr = string.IsNullOrWhiteSpace(cspNonce)
+            ? string.Empty
+            : $" nonce=\"{HtmlEncoder.Default.Encode(cspNonce)}\"";
+
         string hotPath = GetHotFileFullPath();
         if (File.Exists(hotPath))
         {
-            return RenderHotTags(hotPath, entries);
+            return RenderHotTags(hotPath, entries, nonceAttr);
         }
 
         string manifestPath = GetManifestFullPath();
         if (File.Exists(manifestPath))
         {
-            return RenderManifestTags(manifestPath, entries);
+            return RenderManifestTags(manifestPath, entries, nonceAttr);
         }
 
         throw new InvalidOperationException(
@@ -104,7 +111,7 @@ public sealed class KernVite
         }
     }
 
-    private string RenderHotTags(string hotPath, string[] entries)
+    private string RenderHotTags(string hotPath, string[] entries, string nonceAttr)
     {
         string rawUrl = File.ReadAllText(hotPath).Trim();
         if (string.IsNullOrWhiteSpace(rawUrl))
@@ -125,7 +132,7 @@ public sealed class KernVite
         if (_options.UseReactRefresh)
         {
             string jsUrl = JavaScriptEncoder.Default.Encode($"{devUrl}/@react-refresh");
-            builder.Append("<script type=\"module\">\n");
+            builder.Append("<script type=\"module\"").Append(nonceAttr).Append(">\n");
             builder.Append("import RefreshRuntime from '").Append(jsUrl).Append("'\n");
             builder.Append("RefreshRuntime.injectIntoGlobalHook(window)\n");
             builder.Append("window.$RefreshReg$ = () => {}\n");
@@ -135,7 +142,9 @@ public sealed class KernVite
         }
 
         string encodedDevUrl = HtmlEncoder.Default.Encode(devUrl);
-        builder.Append("<script type=\"module\" src=\"")
+        builder.Append("<script type=\"module\"")
+            .Append(nonceAttr)
+            .Append(" src=\"")
             .Append(encodedDevUrl)
             .Append("/@vite/client\"></script>");
 
@@ -143,7 +152,9 @@ public sealed class KernVite
         {
             string normalizedEntry = entry.TrimStart('/');
             string encodedEntry = HtmlEncoder.Default.Encode(normalizedEntry);
-            builder.Append("\n<script type=\"module\" src=\"")
+            builder.Append("\n<script type=\"module\"")
+                .Append(nonceAttr)
+                .Append(" src=\"")
                 .Append(encodedDevUrl)
                 .Append('/')
                 .Append(encodedEntry)
@@ -153,7 +164,7 @@ public sealed class KernVite
         return builder.ToString();
     }
 
-    private string RenderManifestTags(string manifestPath, string[] entries)
+    private string RenderManifestTags(string manifestPath, string[] entries, string nonceAttr)
     {
         Dictionary<string, ViteManifestEntry> manifest = LoadManifest(manifestPath);
         string basePath = _options.GetEffectiveBasePath();
@@ -203,7 +214,7 @@ public sealed class KernVite
             }
 
             string href = HtmlEncoder.Default.Encode($"{basePath}{cssFile.TrimStart('/')}");
-            builder.Append("<link rel=\"stylesheet\" href=\"").Append(href).Append("\" />");
+            builder.Append("<link rel=\"stylesheet\"").Append(nonceAttr).Append(" href=\"").Append(href).Append("\" />");
         }
 
         foreach (string scriptFile in scriptFiles)
@@ -214,7 +225,7 @@ public sealed class KernVite
             }
 
             string src = HtmlEncoder.Default.Encode($"{basePath}{scriptFile.TrimStart('/')}");
-            builder.Append("<script type=\"module\" src=\"").Append(src).Append("\"></script>");
+            builder.Append("<script type=\"module\"").Append(nonceAttr).Append(" src=\"").Append(src).Append("\"></script>");
         }
 
         return builder.ToString();

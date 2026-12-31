@@ -35,8 +35,8 @@
         <section class="kern-card" aria-labelledby="notifications-heading">
             <div class="kern-card-header">
                 <div>
-                    <h1 id="notifications-heading" style="margin:0;font-size:1.375rem;">Notifications</h1>
-                    <p class="kern-muted" style="margin:0.25rem 0 0;font-size:0.875rem;">
+                    <h1 id="notifications-heading" class="ssr-page-title">Notifications</h1>
+                    <p class="kern-muted ssr-page-subtitle">
                         @UnreadCount unread · @EffectiveUiContext.TimeZoneLabel
                     </p>
                 </div>
@@ -70,8 +70,8 @@
                             {
                                 <tr>
                                     <td class="kern-wrap">
-                                        <div style="font-weight:600;">@item.Title</div>
-                                        <div class="kern-muted" style="margin-top:0.25rem;">@item.Body</div>
+                                        <div class="ssr-item-title">@item.Title</div>
+                                        <div class="kern-muted ssr-item-body">@item.Body</div>
                                     </td>
                                     <td>
                                         @if (item.IsRead)
@@ -118,12 +118,12 @@
 
         <section class="kern-card" aria-labelledby="preferences-heading">
             <div class="kern-card-header">
-                <h2 id="preferences-heading" style="margin:0;font-size:1.125rem;">Channel preferences</h2>
+                <h2 id="preferences-heading" class="ssr-section-heading">Channel preferences</h2>
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:0.75rem;padding:1rem 1.25rem;">
+            <div class="ssr-prefs-list">
                 @foreach (KeyValuePair<string, bool> pref in ChannelPreferences)
                 {
-                    <form method="post" action="/notifications/preferences" style="display:inline-flex;align-items:center;gap:0.5rem;">
+                    <form method="post" action="/notifications/preferences" class="ssr-prefs-form">
                         <input type="hidden" name="channel" value="@pref.Key" />
                         <input type="hidden" name="enabled" value="@(pref.Value ? "false" : "true")" />
                         <button type="submit" class="kern-btn @(pref.Value ? "kern-btn-primary" : "kern-btn-secondary")">

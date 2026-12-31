@@ -53,8 +53,8 @@
         @if (Errors is { Count: > 0 })
         {
             <div class="kern-alert kern-alert-danger" role="alert">
-                <p style="margin: 0 0 0.5rem;">Upload rejected:</p>
-                <ul style="margin: 0; padding-left: 1.25rem; font-weight: 500;">
+                <p class="ssr-alert-title">Upload rejected:</p>
+                <ul class="ssr-alert-list">
                     @foreach ((string field, string[] messages) in Errors)
                     {
                         @foreach (string message in messages)
@@ -75,17 +75,17 @@
             <form method="post"
                   action="/ssr/attachments"
                   enctype="multipart/form-data"
-                  style="padding: 1.25rem; display: grid; gap: 1rem;">
+                  class="ssr-upload-form">
                 <input type="hidden" name="@AntiforgeryFieldName" value="@AntiforgeryToken" />
 
-                <div style="display: grid; gap: 0.375rem;">
-                    <label for="ssr-task-id" style="font-weight: 600;">Task</label>
+                <div class="ssr-field">
+                    <label for="ssr-task-id" class="ssr-label">Task</label>
                     <select id="ssr-task-id"
                             name="taskId"
                             required
                             aria-invalid="@(HasError("taskId") ? "true" : null)"
                             aria-describedby="ssr-task-hint"
-                            style="min-height: var(--kern-touch-target); padding: 0.5rem 0.75rem; border-radius: var(--kern-radius-sm); border: 1px solid var(--kern-border); background: var(--kern-surface); color: var(--kern-text); width: 100%; max-width: 28rem;">
+                            class="ssr-select">
                         @foreach (AssistantTaskSummary task in Tasks)
                         {
                             <option value="@task.Id" selected="@(SelectedTaskId == task.Id)">
@@ -93,13 +93,13 @@
                             </option>
                         }
                     </select>
-                    <span id="ssr-task-hint" class="kern-muted" style="font-size: 0.875rem;">
+                    <span id="ssr-task-hint" class="kern-muted ssr-hint">
                         Select the task that owns this attachment.
                     </span>
                 </div>
 
-                <div style="display: grid; gap: 0.375rem;">
-                    <label for="ssr-file" style="font-weight: 600;">File</label>
+                <div class="ssr-field">
+                    <label for="ssr-file" class="ssr-label">File</label>
                     <input id="ssr-file"
                            name="file"
                            type="file"
@@ -107,8 +107,8 @@
                            accept="@AcceptAttribute"
                            aria-invalid="@(HasError("file") ? "true" : null)"
                            aria-describedby="ssr-file-hint"
-                           style="min-height: var(--kern-touch-target); padding: 0.5rem; border-radius: var(--kern-radius-sm); border: 1px solid var(--kern-border); background: var(--kern-surface-subtle); color: var(--kern-text); width: 100%; max-width: 32rem;" />
-                    <span id="ssr-file-hint" class="kern-muted kern-wrap" style="font-size: 0.875rem;">
+                           class="ssr-file-input" />
+                    <span id="ssr-file-hint" class="kern-muted kern-wrap ssr-hint">
                         Allowed: @string.Join(", ", AllowedExtensions) · Max @FormatBytes(MaxUploadBytes)
                     </span>
                 </div>

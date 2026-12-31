@@ -1,0 +1,1 @@
+- Added `KernSecurityPackage` (`Kern.Core.Security`) providing fail-closed HTTP security headers, per-request 128-bit CSPRNG CSP nonces wired into `KernUiContext` (Blazor SSR) and `KernVite`/`InertiaResult` (Inertia v3), strict CORS startup validation (`KernCorsValidator`), and the built-in `framework:security-headers` verifier in `Kern.Verify` with zero new NuGet packages.

@@ -1,0 +1,1 @@
+- Added constant-memory streaming CSV and NDJSON data exports (`KernExportResults.Csv`, `KernExportResults.Ndjson`, `KernExportWriters`, and `KernStorageExportExtensions`) with compile-time column allowlists (`KernExportColumn<T>`), default spreadsheet formula-injection neutralization, and `IKernStorage` background export helpers.

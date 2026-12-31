@@ -15,6 +15,7 @@ public sealed class KernStorageOptions
     [
         "application/octet-stream",
         "application/json",
+        "application/x-ndjson",
         "application/pdf",
         "text/plain",
         "text/csv",

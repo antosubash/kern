@@ -424,6 +424,11 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Passing bypass secrets via CLI flag (`app:down --secret <value>`):* Leaks secrets into `ps` output, container logs, and shell history (Rule 14); `--secret-stdin` avoids argument exposure.
   - *Pausing background queue workers automatically on `app:down`:* Often breaks maintenance workflows, notification drains, or migration backfill jobs; workers stay running by default unless `--pause-workers` is explicitly passed.
 
+### 56. Safe Streaming Data Exports — CSV & NDJSON (`Kern.Core.Exports` & `Kern.Storage.Exports`) (Rules 5, 9, 11, 14 & 23)
+- **Decision:** Add constant-memory streaming CSV and NDJSON export writers (`KernExportWriters`, `KernExportResults`, `KernExportColumn<T>`, `KernCsvFormatter`) in `src/Kern.Core/Exports/` and background storage upload helpers (`ExportCsvToStorageAsync`, `ExportNdjsonToStorageAsync` streaming via `FileOptions.DeleteOnClose` temp files) in `src/Kern.Storage/Exports/` with zero new NuGet packages. Enforce compile-time column allowlists (`KernExportColumn<T>`) instead of reflection over entity properties, neutralize CSV formula-injection prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) by default, validate export filenames strictly, and set `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
+- **Rejected ideas:**
+  - *Adding `CsvHelper` or buffering entire `List<T>` payloads into `MemoryStream` before responding:* Reflection-based CSV mappers risk accidentally exporting PII/secret properties (Rule 14), and buffering large exports causes OOM crashes on web nodes.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

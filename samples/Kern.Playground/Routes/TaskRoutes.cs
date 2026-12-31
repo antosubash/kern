@@ -109,6 +109,38 @@ public static class TaskRoutes
             .WithSummary("Get cached task statistics")
             .Produces<TaskStats>(StatusCodes.Status200OK);
 
+        routes.MapGet(
+            "/tasks/export.csv",
+            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
+            {
+                IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
+                Kern.Core.Exports.KernExportColumn<TaskItem>[] columns =
+                [
+                    new("Id", static t => t.Id.ToString(CultureInfo.InvariantCulture)),
+                    new("Title", static t => t.Title),
+                    new("Notes", static t => t.Notes),
+                    new("Done", static t => t.Done ? "true" : "false"),
+                    new("CreatedAt", static t => t.CreatedAt.ToString("O", CultureInfo.InvariantCulture)),
+                ];
+                return Kern.Core.Exports.KernExportResults.Csv(tasks, columns, "tasks.csv");
+            })
+            .WithName("api.tasks.export.csv")
+            .WithTags("Tasks")
+            .WithSummary("Stream all tasks as formula-safe CSV")
+            .Produces(StatusCodes.Status200OK, contentType: "text/csv");
+
+        routes.MapGet(
+            "/tasks/export.ndjson",
+            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
+            {
+                IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
+                return Kern.Core.Exports.KernExportResults.Ndjson(tasks, "tasks.ndjson");
+            })
+            .WithName("api.tasks.export.ndjson")
+            .WithTags("Tasks")
+            .WithSummary("Stream all tasks as NDJSON")
+            .Produces(StatusCodes.Status200OK, contentType: "application/x-ndjson");
+
         routes.MapPost(
             "/tasks",
             static async (

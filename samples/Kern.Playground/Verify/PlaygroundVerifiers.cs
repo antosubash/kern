@@ -82,6 +82,8 @@ public static class PlaygroundVerification
                 samplePath: "/api/tasks/search?q=task",
                 expectedStatus: StatusCodes.Status200OK);
             matrix.AllowAnonymous("GET", "/api/tasks/stats", expectedStatus: StatusCodes.Status200OK);
+            matrix.AllowAnonymous("GET", "/api/tasks/export.csv", expectedStatus: StatusCodes.Status200OK);
+            matrix.AllowAnonymous("GET", "/api/tasks/export.ndjson", expectedStatus: StatusCodes.Status200OK);
             matrix.AllowAnonymous(
                 "POST",
                 "/api/tasks",

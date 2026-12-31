@@ -19,6 +19,7 @@ public static class WebRoutes
         routes.MapPost("/tasks", TasksHandler.Store).WithName("tasks.store");
         routes.MapGet("/assistant", AssistantHandler.Show).WithName("assistant.show");
         routes.MapGet("/ssr", SsrHandler.Show).WithName("ssr.home");
+        AttachmentRoutes.MapWeb(routes);
 
         routes.MapGet("/login", AuthHandler.ShowLogin).WithName("auth.login");
         routes.MapPost("/login", AuthHandler.Login).RequireRateLimiting("auth-login").WithName("auth.login.store");

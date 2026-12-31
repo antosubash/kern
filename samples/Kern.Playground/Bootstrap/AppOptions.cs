@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Kern.Admin;
 using Kern.AI;
 using Kern.AI.Tools;
@@ -28,6 +29,7 @@ using Kern.Playground.Workflows;
 using Kern.RateLimiting;
 using Kern.Realtime;
 using Kern.Storage;
+using Kern.Storage.Uploads;
 using Kern.Verify;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -65,6 +67,7 @@ public static class AppOptions
                 }
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
+                services.AddSingleton<ITaskAttachmentStore, InMemoryTaskAttachmentStore>();
                 services.AddSingleton<IPlaygroundUserStore, PlaygroundUserStore>();
                 services.AddAuthorizationBuilder()
                     .AddPolicy("KernAdmin", static policy => policy.RequireRole("Admin"));
@@ -135,6 +138,10 @@ public static class AppOptions
                 name: "playground.hourly-task-summary",
                 cronExpression: "0 * * * *",
                 factory: static _ => new SummarizeTasksJob("scheduled"),
+                timeZone: "UTC");
+            jobs.ScheduleOrphanUploadCleanup(
+                name: "playground.storage-orphan-cleanup",
+                cronExpression: "15 * * * *",
                 timeZone: "UTC");
             jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
@@ -219,10 +226,19 @@ public static class AppOptions
             };
         }));
 
-        options.Packages.Add(new KernStoragePackage(static storage =>
+        options.Packages.Add(new KernStoragePackage(storage =>
         {
+            if (usePostgres)
+            {
+                storage.PostgresConnectionString = databaseUrl;
+            }
+
             storage.KeyPrefix = "playground";
             storage.MaxUploadBytes = 5L * 1024 * 1024;
+            string? configuredSecret = Environment.GetEnvironmentVariable("STORAGE_SIGNING_SECRET");
+            storage.SigningSecret = !string.IsNullOrWhiteSpace(configuredSecret)
+                ? configuredSecret
+                : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
             string? s3Bucket = Environment.GetEnvironmentVariable("STORAGE_S3_BUCKET");
             string? localPath = Environment.GetEnvironmentVariable("STORAGE_LOCAL_PATH");

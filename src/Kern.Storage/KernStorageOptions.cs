@@ -45,6 +45,8 @@ public sealed class KernStorageOptions
 
     public TimeSpan MaxSignedUrlLifetime { get; set; } = TimeSpan.FromHours(24);
 
+    public string? PostgresConnectionString { get; set; }
+
     public bool RegisterHealthCheck { get; set; } = true;
 
     public KernStorageOptions UseS3(Action<KernS3StorageOptions> configure)

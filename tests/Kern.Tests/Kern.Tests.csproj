@@ -38,6 +38,7 @@
     <ProjectReference Include="..\..\src\Kern.Storage\Kern.Storage.csproj" />
     <ProjectReference Include="..\..\src\Kern.Testing\Kern.Testing.csproj" />
     <ProjectReference Include="..\..\src\Kern.Verify\Kern.Verify.csproj" />
+    <ProjectReference Include="..\..\tools\Kern.LoadTest\Kern.LoadTest.csproj" />
   </ItemGroup>
 
   <ItemGroup>

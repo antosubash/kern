@@ -170,12 +170,27 @@ jobs:
           fi
           echo "OK: packed $count packages for version $RELEASE_VERSION."
 
+      - name: Run multi-node load test
+        shell: bash
+        run: |
+          mkdir -p ./artifacts
+          bash scripts/run-load-test.sh \
+            --duration 8 \
+            --warmup 1 \
+            --concurrency 8 \
+            --realtime-clients 4 \
+            --queue-jobs 100 \
+            --markdown-out ./artifacts/load-test-report.md \
+            --json-out ./artifacts/load-test-report.json
+
       - name: Assemble release notes
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash scripts/assemble-changelog.sh --version "$RELEASE_VERSION" > ./artifacts/release-notes.md
+          printf '\n' >> ./artifacts/release-notes.md
+          cat ./artifacts/load-test-report.md >> ./artifacts/release-notes.md
 
       - name: NuGet login (Trusted Publishing via OIDC)
         id: nuget_login

@@ -54,7 +54,7 @@ public static partial class KernDoctorRedactor
     [GeneratedRegex(@"(kern_(?:pat|ev|pr)_)[A-Za-z0-9\-_]+", RegexOptions.CultureInvariant)]
     private static partial Regex KernTokenPrefixRegex();
 
-    [GeneratedRegex(@"\b(?:sk|pk|re|whsec|ghp|gho|ghs|xoxb|xoxp|AKIA)[-_A-Za-z0-9]{8,}\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:(?:sk|pk|re|whsec|ghp|gho|ghs|xoxb|xoxp)[-_][A-Za-z0-9\-_]{8,}|AKIA[0-9A-Z]{16})\b", RegexOptions.CultureInvariant)]
     private static partial Regex ProviderApiKeyRegex();
 
     [GeneratedRegex(@"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b", RegexOptions.CultureInvariant)]

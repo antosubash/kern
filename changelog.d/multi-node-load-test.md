@@ -1,0 +1,1 @@
+- Added `tools/Kern.LoadTest` and `scripts/run-load-test.sh`, a repeatable multi-node load test harness (page loads, API writes/reads, queue throughput, and cross-node SignalR fan-out) with zero new dependencies, Rule 14 redaction, and Markdown/JSON reporting attached to GitHub Release notes (without publishing extra assets).

@@ -8,6 +8,7 @@
     <AnalysisLevel>latest-all</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- Default dev/initial version; releases are tag-driven and override via -p:VersionPrefix=<semver>. -->
     <VersionPrefix>0.0.1</VersionPrefix>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Authors>Kern Contributors</Authors>

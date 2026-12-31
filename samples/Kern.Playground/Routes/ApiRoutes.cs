@@ -29,6 +29,7 @@ public static class ApiRoutes
         TaskRoutes.Map(routes);
         TaskBatchRoutes.Map(routes);
         NotificationRoutes.Map(routes);
+        WebhookRoutes.Map(routes);
 
         routes.MapGet(
             "/me",

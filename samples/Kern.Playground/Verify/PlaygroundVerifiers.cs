@@ -102,6 +102,7 @@ public static class PlaygroundVerification
 
             // Resource authorization matrix (Persona x Resource x Action, fail-closed)
             TaskAuthMatrixVerification.Configure(matrix);
+            WebhookVerification.ConfigureAuthMatrix(matrix);
             matrix.AllowAnonymous(
                 "POST",
                 "/api/tasks/summarize-batch",

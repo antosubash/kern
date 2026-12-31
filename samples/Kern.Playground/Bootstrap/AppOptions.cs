@@ -17,6 +17,7 @@ using Kern.Data.Notifications;
 using Kern.Data.Outbox;
 using Kern.Inertia;
 using Kern.Jobs;
+using Kern.Jobs.Webhooks;
 using Kern.Mail;
 using Kern.Observability;
 using Kern.Playground.Commands;
@@ -164,6 +165,25 @@ public static class AppOptions
                 timeZone: "UTC");
             jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
+        }));
+
+        options.Packages.Add(new KernWebhookPackage(webhooks =>
+        {
+            if (usePostgres)
+            {
+                webhooks.PostgresConnectionString = databaseUrl;
+            }
+
+            string? configuredWebhookSecret = Environment.GetEnvironmentVariable("WEBHOOK_SIGNING_SECRET");
+            string webhookSecret = !string.IsNullOrWhiteSpace(configuredWebhookSecret)
+                ? configuredWebhookSecret
+                : Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+            webhooks.AddScheme("playground", scheme =>
+            {
+                scheme.Secret = webhookSecret;
+                scheme.ReplayProtection = true;
+            });
         }));
 
         options.Packages.Add(new KernMailPackage(static mail =>

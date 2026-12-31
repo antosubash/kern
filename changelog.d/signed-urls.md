@@ -1,0 +1,1 @@
+- Added multi-node signed URLs and temporary action links (`KernSigningPackage`, `IKernUrlSigner`, `KernUrlSigner`, and `RequireValidSignature()` Minimal API endpoint filters) with zero-config Data Protection or explicit HMAC-SHA256 key rotation and optional `IIdempotencyStore` single-use replay protection.

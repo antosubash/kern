@@ -424,6 +424,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Passing bypass secrets via CLI flag (`app:down --secret <value>`):* Leaks secrets into `ps` output, container logs, and shell history (Rule 14); `--secret-stdin` avoids argument exposure.
   - *Pausing background queue workers automatically on `app:down`:* Often breaks maintenance workflows, notification drains, or migration backfill jobs; workers stay running by default unless `--pause-workers` is explicitly passed.
 
+### 53. Signed URLs & Temporary Action Links (`Kern.Core.Signing`) (Rules 5, 9, 11, 14 & 23)
+- **Decision:** Add general-purpose signed URL generation and verification directly in `src/Kern.Core/Signing/` (`KernSigningPackage`, `KernSigningOptions`, `KernSigningValidation`, `IKernUrlSigner`, `KernUrlSigner`, and `RequireValidSignature()` Minimal API endpoint filters) with zero new NuGet packages and zero new packable projects. Sign a canonical string (`METHOD\nPATH\nSORTED_QUERY\nEXPIRES_UNIX`) so query-parameter reordering never breaks valid URLs while any path, method, or parameter tampering invalidates the signature. Support two key modes: (1) zero-config ASP.NET Core Data Protection (automatically multi-node via `kern_data_protection_keys` with native key rotation, protecting the canonical SHA-256 digest and verifying in constant time), and (2) explicit `SigningKeys` (`HMACSHA256` with `kid` query parameter for compact 43-char signatures and zero-downtime key rotation). Support optional `singleUse: true` replay protection backed by `IIdempotencyStore` (PostgreSQL or Redis) keyed by SHA-256 signature digests (failing loudly if `IIdempotencyStore` is not registered — Rules 9 & 11). Return redacted RFC 7807 `403 Forbidden` responses without leaking raw signatures or keys (Rule 14).
+- **Rejected ideas:**
+  - *Process-local `ConcurrentDictionary` for single-use link tracking:* Breaks multi-node clusters where a second request lands on another web node (Rule 9); reusing `IIdempotencyStore` gives PostgreSQL and Redis single-use guarantees for free.
+  - *Signing raw un-sorted query strings:* Brittle when proxies or clients reorder query parameters; canonical sorting by `(Key, Value)` with percent-encoding makes signatures deterministic and tamper-proof.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

@@ -286,6 +286,8 @@ public static class AppOptions
             mail.DefaultFrom = new KernMailAddress("noreply@kern.playground.local", "Kern Playground");
         }));
 
+        options.Packages.Add(new Kern.Core.Signing.KernSigningPackage());
+
         // Register auth before rate limiting, realtime, and Inertia so HttpContext.User is populated before policies, hub auth, and shared props run.
         options.Packages.Add(new KernAuthPackage(auth =>
         {

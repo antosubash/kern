@@ -21,6 +21,8 @@ public sealed partial class CliScaffoldTests
         "Routes/ApiRoutes.cs",
         "Components/Pages/HomePage.razor",
         "wwwroot/css/kern.css",
+        "Dockerfile",
+        ".dockerignore",
         "AGENTS.md",
         "CLAUDE.md",
         "docs/kern/getting-started.md",
@@ -32,6 +34,7 @@ public sealed partial class CliScaffoldTests
         "docs/kern/cache.md",
         "docs/kern/rate-limiting.md",
         "docs/kern/verification.md",
+        "docs/kern/deployment.md",
     ];
 
     private static readonly string[] _expectedInertiaFiles =
@@ -52,6 +55,8 @@ public sealed partial class CliScaffoldTests
         "vite.config.ts",
         "tsconfig.json",
         "biome.json",
+        "Dockerfile",
+        ".dockerignore",
         "AGENTS.md",
         "CLAUDE.md",
         "docs/kern/getting-started.md",
@@ -63,6 +68,7 @@ public sealed partial class CliScaffoldTests
         "docs/kern/cache.md",
         "docs/kern/rate-limiting.md",
         "docs/kern/verification.md",
+        "docs/kern/deployment.md",
     ];
 
     [Fact]
@@ -195,6 +201,18 @@ public sealed partial class CliScaffoldTests
                 TestContext.Current.CancellationToken);
             Assert.Contains("export function useKernLive", useKernLive, StringComparison.Ordinal);
             Assert.Contains("@microsoft/signalr", useKernLive, StringComparison.Ordinal);
+
+            string dockerfile = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Dockerfile"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("node:22-alpine", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("wwwroot/build", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("wwwroot/build/.vite", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("Resources/views", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("mcr.microsoft.com/dotnet/sdk:11.0", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("USER $APP_UID", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("ENTRYPOINT [\"dotnet\", \"MyInertiaApp.dll\"]", dockerfile, StringComparison.Ordinal);
         }
         finally
         {

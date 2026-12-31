@@ -37,9 +37,27 @@ public static partial class KernStartupValidator
     internal static (KernPackageRegistrationResult Registration, List<string> Errors) CollectValidationErrors(
         KernOptions options,
         IConfiguration configuration,
-        IHostEnvironment? environment)
+        IHostEnvironment? environment,
+        KernAppRole? resolvedRole = null,
+        IReadOnlyList<string>? preErrors = null)
     {
         List<string> errors = [];
+        if (preErrors is { Count: > 0 })
+        {
+            errors.AddRange(preErrors);
+        }
+
+        if (!Enum.IsDefined(options.Role))
+        {
+            errors.Add($"Role value '{options.Role}' is invalid. Expected All, Web, or Worker.");
+        }
+
+        if (options.ShutdownTimeout is { } shutdownTimeout && shutdownTimeout < TimeSpan.Zero)
+        {
+            errors.Add("ShutdownTimeout must not be negative.");
+        }
+
+        KernAppRole effectiveRole = resolvedRole ?? (Enum.IsDefined(options.Role) ? options.Role : KernAppRole.All);
 
         if (string.IsNullOrWhiteSpace(options.AppName))
         {
@@ -55,7 +73,8 @@ public static partial class KernStartupValidator
         ValidateCommands(options.Commands, errors);
         Authorization.KernAuthorizationStartupValidator.ValidateOptions(options.Authorization, errors);
 
-        KernPackageRegistrationResult registration = KernPackagePipeline.Execute(options, configuration, environment);
+        KernPackageRegistrationResult registration =
+            KernPackagePipeline.Execute(options, configuration, environment, effectiveRole);
         errors.AddRange(registration.Errors);
 
         foreach (IKernCommand? command in options.Commands)

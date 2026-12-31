@@ -17,7 +17,14 @@ public static class KernJobsExtensions
 {
     public static IServiceCollection AddKernJobs(
         this IServiceCollection services,
-        Action<KernJobsOptions> configure)
+        Action<KernJobsOptions> configure) =>
+        AddKernJobsCore(services, configure, enableHostedServices: true, forceEmbeddedWorker: false);
+
+    internal static IServiceCollection AddKernJobsCore(
+        this IServiceCollection services,
+        Action<KernJobsOptions> configure,
+        bool enableHostedServices,
+        bool forceEmbeddedWorker)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
@@ -126,14 +133,22 @@ public static class KernJobsExtensions
         services.TryAddScoped<INotificationDispatcher, QueueNotificationDispatcher>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.JobOutboxHandler>());
 
-        if (options.Ticks.Count > 0)
+        if (enableHostedServices)
         {
-            services.AddHostedService<KernTickHostedService>();
-        }
+            if (options.EnableEmbeddedWorker || forceEmbeddedWorker)
+            {
+                services.AddHostedService<KernQueueWorkerHostedService>();
+            }
 
-        if (options.Schedules.Count > 0)
-        {
-            services.AddHostedService<KernSchedulerHostedService>();
+            if (options.Ticks.Count > 0)
+            {
+                services.AddHostedService<KernTickHostedService>();
+            }
+
+            if (options.Schedules.Count > 0)
+            {
+                services.AddHostedService<KernSchedulerHostedService>();
+            }
         }
 
         return services;

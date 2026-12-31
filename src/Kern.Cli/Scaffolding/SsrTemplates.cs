@@ -22,6 +22,8 @@ internal static class SsrTemplates
             ["Components/_Imports.razor"] = ImportsRazor(rootNamespace),
             ["Components/Pages/HomePage.razor"] = HomePageRazor(appName),
             ["wwwroot/css/kern.css"] = KernCss(),
+            ["Dockerfile"] = ContainerTemplates.SsrDockerfile(appName),
+            [".dockerignore"] = ContainerTemplates.DockerIgnore(),
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
         };

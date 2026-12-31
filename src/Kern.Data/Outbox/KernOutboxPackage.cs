@@ -30,7 +30,8 @@ public sealed class KernOutboxPackage : IKernPackage
             }
         });
 
-        app.ConfigureServices(services => services.AddKernOutbox(_configure));
+        bool runsWorkers = app.Role.RunsWorkers();
+        app.ConfigureServices(services => services.AddKernOutboxCore(_configure, enableBackgroundRelay: runsWorkers));
         app.Commands(
             new OutboxStatusCommand(),
             new OutboxRelayCommand());

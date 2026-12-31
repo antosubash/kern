@@ -35,17 +35,24 @@ public sealed class KernRealtimePackage : IKernPackage
             KernRealtimeValidator.Validate(options);
         });
 
-        app.ConfigureServices(services => services.AddKernRealtime(options =>
-        {
-            _configure?.Invoke(options);
+        bool runsWeb = app.Role.RunsWeb();
 
-            foreach (Action<KernRealtimeOptions> contributor in packageBuilder.Contributors)
+        app.ConfigureServices(services => services.AddKernRealtimeCore(
+            options =>
             {
-                contributor(options);
-            }
-        }));
+                _configure?.Invoke(options);
 
-        app.ConfigureMiddleware(static webApp => webApp.MapKernRealtime());
+                foreach (Action<KernRealtimeOptions> contributor in packageBuilder.Contributors)
+                {
+                    contributor(options);
+                }
+            },
+            enableBridgeService: runsWeb));
+
+        if (runsWeb)
+        {
+            app.ConfigureMiddleware(static webApp => webApp.MapKernRealtime());
+        }
     }
 }
 

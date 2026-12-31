@@ -20,11 +20,8 @@ public static class KernApp
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(options);
 
-        WebApplicationBuilder builder = CreateBuilder(args, options);
-        (KernPackageRegistrationResult registration, List<string> errors) =
-            KernStartupValidator.CollectValidationErrors(options, builder.Configuration, builder.Environment);
-
-        return BuildFromPrepared(builder, registration, errors, options);
+        KernAppRoleResolver.ExtractCliRole(args, out KernAppRole? cliRole, out string[] remainingArgs, out IReadOnlyList<string> roleErrors);
+        return BuildInternal(remainingArgs, options, cliRole, roleErrors);
     }
 
     public static IReadOnlyList<IKernCommand> GetAllCommands(KernOptions options)
@@ -44,13 +41,15 @@ public static class KernApp
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (ShouldStartServer(args))
-        {
-            string[] hostArgs = args.Length > 0 && string.Equals(args[0], "serve", StringComparison.OrdinalIgnoreCase)
-                ? args[1..]
-                : args;
+        KernAppRoleResolver.ExtractCliRole(args, out KernAppRole? cliRole, out string[] remainingArgs, out IReadOnlyList<string> roleErrors);
 
-            await using WebApplication serverApp = Build(hostArgs, options);
+        if (ShouldStartServer(remainingArgs))
+        {
+            string[] hostArgs = remainingArgs.Length > 0 && string.Equals(remainingArgs[0], "serve", StringComparison.OrdinalIgnoreCase)
+                ? remainingArgs[1..]
+                : remainingArgs;
+
+            await using WebApplication serverApp = BuildInternal(hostArgs, options, cliRole, roleErrors);
             await HostingAbstractionsHostExtensions.RunAsync(serverApp, cancellationToken);
             return 0;
         }
@@ -60,16 +59,29 @@ public static class KernApp
         builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Infrastructure", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", LogLevel.Warning);
 
+        List<string> allRoleErrors = [.. roleErrors];
+        KernAppRole resolvedRole = KernAppRoleResolver.Resolve(
+            cliRole,
+            builder.Configuration,
+            options.Role,
+            allRoleErrors,
+            hasCliRoleError: roleErrors.Count > 0);
+
         (KernPackageRegistrationResult registration, List<string> errors) =
-            KernStartupValidator.CollectValidationErrors(options, builder.Configuration, builder.Environment);
+            KernStartupValidator.CollectValidationErrors(
+                options,
+                builder.Configuration,
+                builder.Environment,
+                resolvedRole,
+                allRoleErrors);
 
         if (errors.Count > 0)
         {
             throw new KernStartupException(errors);
         }
 
-        string commandName = args[0];
-        string[] commandArgs = args[1..];
+        string commandName = remainingArgs[0];
+        string[] commandArgs = remainingArgs[1..];
         IAnsiConsole console = options.Console ?? AnsiConsole.Console;
         IReadOnlyList<IKernCommand> allCommands = MergeCommands(registration.Registrar, options);
 
@@ -82,7 +94,7 @@ public static class KernApp
             return 1;
         }
 
-        await using WebApplication app = BuildFromPrepared(builder, registration, errors, options);
+        await using WebApplication app = BuildFromPrepared(builder, registration, errors, options, resolvedRole);
 
         KernCommandContext context = new(
             app,
@@ -93,6 +105,32 @@ public static class KernApp
             options);
 
         return await command.ExecuteAsync(context, cancellationToken);
+    }
+
+    private static WebApplication BuildInternal(
+        string[] args,
+        KernOptions options,
+        KernAppRole? cliRole,
+        IReadOnlyList<string> roleErrors)
+    {
+        WebApplicationBuilder builder = CreateBuilder(args, options);
+        List<string> allRoleErrors = [.. roleErrors];
+        KernAppRole resolvedRole = KernAppRoleResolver.Resolve(
+            cliRole,
+            builder.Configuration,
+            options.Role,
+            allRoleErrors,
+            hasCliRoleError: roleErrors.Count > 0);
+
+        (KernPackageRegistrationResult registration, List<string> errors) =
+            KernStartupValidator.CollectValidationErrors(
+                options,
+                builder.Configuration,
+                builder.Environment,
+                resolvedRole,
+                allRoleErrors);
+
+        return BuildFromPrepared(builder, registration, errors, options, resolvedRole);
     }
 
     private static WebApplicationBuilder CreateBuilder(string[] args, KernOptions options)
@@ -110,7 +148,8 @@ public static class KernApp
         WebApplicationBuilder builder,
         KernPackageRegistrationResult registration,
         List<string> errors,
-        KernOptions options)
+        KernOptions options,
+        KernAppRole resolvedRole)
     {
         if (errors.Count > 0)
         {
@@ -118,9 +157,11 @@ public static class KernApp
         }
 
         KernPackageRegistrar registrar = registration.Registrar;
+        bool runsWeb = resolvedRole.RunsWeb();
 
         TimeProvider timeProvider = options.TimeProvider ?? TimeProvider.System;
         builder.Services.AddSingleton(timeProvider);
+        builder.Services.TryAddSingleton(new KernRuntimeRole(resolvedRole));
         builder.Services.AddHealthChecks();
         builder.Services.AddValidation();
         builder.Services.AddOptions<ValidationOptions>()
@@ -132,7 +173,12 @@ public static class KernApp
             SometimesJsonConverterFactory.Configure(jsonOptions.SerializerOptions);
         });
 
-        if (options.EnableRazorComponents)
+        if (options.ShutdownTimeout is { } shutdownTimeout)
+        {
+            builder.Services.Configure<HostOptions>(hostOptions => hostOptions.ShutdownTimeout = shutdownTimeout);
+        }
+
+        if (runsWeb && options.EnableRazorComponents)
         {
             builder.Services.AddRazorComponents();
         }
@@ -169,48 +215,54 @@ public static class KernApp
 
         WebApplication app = builder.Build();
 
-        if (options.EnableStaticAssets)
+        if (runsWeb)
         {
-            app.MapStaticAssets();
+            if (options.EnableStaticAssets)
+            {
+                app.MapStaticAssets();
+            }
+
+            app.UseKernPackageAssets(registrar.RegisteredAssets);
+
+            foreach (Action<WebApplication> configureMiddleware in registrar.MiddlewareCallbacks)
+            {
+                configureMiddleware(app);
+            }
+
+            options.ConfigureMiddleware?.Invoke(app);
         }
-
-        app.UseKernPackageAssets(registrar.RegisteredAssets);
-
-        foreach (Action<WebApplication> configureMiddleware in registrar.MiddlewareCallbacks)
-        {
-            configureMiddleware(app);
-        }
-
-        options.ConfigureMiddleware?.Invoke(app);
 
         if (options.HealthPath is not null)
         {
             app.MapHealthChecks(options.HealthPath);
         }
 
-        foreach (Action<IEndpointRouteBuilder> mapBare in registrar.BareRoutes)
+        if (runsWeb)
         {
-            mapBare(app);
-        }
-
-        options.Routes.Bare?.Invoke(app);
-
-        foreach (Action<IEndpointRouteBuilder> mapWeb in registrar.WebRoutes)
-        {
-            mapWeb(app);
-        }
-
-        options.Routes.Web?.Invoke(app);
-
-        if (registrar.ApiRoutes.Count > 0 || options.Routes.Api is not null)
-        {
-            RouteGroupBuilder apiGroup = app.MapGroup(options.Routes.ApiPrefix);
-            foreach (Action<IEndpointRouteBuilder> mapApi in registrar.ApiRoutes)
+            foreach (Action<IEndpointRouteBuilder> mapBare in registrar.BareRoutes)
             {
-                mapApi(apiGroup);
+                mapBare(app);
             }
 
-            options.Routes.Api?.Invoke(apiGroup);
+            options.Routes.Bare?.Invoke(app);
+
+            foreach (Action<IEndpointRouteBuilder> mapWeb in registrar.WebRoutes)
+            {
+                mapWeb(app);
+            }
+
+            options.Routes.Web?.Invoke(app);
+
+            if (registrar.ApiRoutes.Count > 0 || options.Routes.Api is not null)
+            {
+                RouteGroupBuilder apiGroup = app.MapGroup(options.Routes.ApiPrefix);
+                foreach (Action<IEndpointRouteBuilder> mapApi in registrar.ApiRoutes)
+                {
+                    mapApi(apiGroup);
+                }
+
+                options.Routes.Api?.Invoke(apiGroup);
+            }
         }
 
         List<string> postRouteErrors = [.. Authorization.KernAuthorizationStartupValidator.CollectErrors(app, options.Authorization)];

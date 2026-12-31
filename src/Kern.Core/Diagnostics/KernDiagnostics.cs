@@ -23,6 +23,7 @@ public static class KernDiagnostics
     public const string OutboxName = "Kern.Outbox";
     public const string IdempotencyName = "Kern.Idempotency";
     public const string NotificationsName = "Kern.Notifications";
+    public const string WebhooksName = "Kern.Webhooks";
 
     public const string Version = "1.0.0";
 
@@ -41,6 +42,7 @@ public static class KernDiagnostics
         OutboxName,
         IdempotencyName,
         NotificationsName,
+        WebhooksName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -58,6 +60,7 @@ public static class KernDiagnostics
         OutboxName,
         IdempotencyName,
         NotificationsName,
+        WebhooksName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -86,6 +89,8 @@ public static class KernDiagnostics
 
     public static ActivitySource NotificationsSource { get; } = new(NotificationsName, Version);
 
+    public static ActivitySource WebhooksSource { get; } = new(WebhooksName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -111,6 +116,8 @@ public static class KernDiagnostics
     public static Meter IdempotencyMeter { get; } = new(IdempotencyName, Version);
 
     public static Meter NotificationsMeter { get; } = new(NotificationsName, Version);
+
+    public static Meter WebhooksMeter { get; } = new(WebhooksName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -221,6 +228,21 @@ public static class KernDiagnostics
         "kern.notifications.duration",
         unit: "ms",
         description: "Duration of notification channel delivery in milliseconds.");
+
+    public static Counter<long> WebhooksVerified { get; } = WebhooksMeter.CreateCounter<long>(
+        "kern.webhooks.verified",
+        unit: "{request}",
+        description: "Number of incoming webhook signature verification attempts.");
+
+    public static Counter<long> WebhooksDelivered { get; } = WebhooksMeter.CreateCounter<long>(
+        "kern.webhooks.delivered",
+        unit: "{attempt}",
+        description: "Number of outgoing webhook HTTP delivery attempts.");
+
+    public static Histogram<double> WebhookDeliveryDurationMs { get; } = WebhooksMeter.CreateHistogram<double>(
+        "kern.webhook.delivery.duration",
+        unit: "ms",
+        description: "Duration of outgoing webhook HTTP delivery attempts in milliseconds.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

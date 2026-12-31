@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
+using Kern.Core.Webhooks;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Authorization;
 using Kern.Playground.Models;
@@ -122,6 +123,7 @@ public static class TaskRoutes
                 IAuthorizationService authorizationService,
                 HybridCache cache,
                 IKernBroadcaster broadcaster,
+                IKernWebhookDispatcher webhooks,
                 CancellationToken cancellationToken) =>
             {
                 TaskItem? existing = await repository.GetByIdAsync(id, cancellationToken);
@@ -153,6 +155,16 @@ public static class TaskRoutes
 
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
+
+                if (!existing.Done && updated.Done)
+                {
+                    _ = await webhooks.DispatchAsync(
+                        "task.completed",
+                        new { taskId = updated.Id, title = updated.Title, completed = true },
+                        dedupKey: $"task-completed:{updated.Id}",
+                        cancellationToken: cancellationToken);
+                }
+
                 return TypedResults.Ok(updated);
             })
             .RequireAuthorization()

@@ -2,13 +2,17 @@ using System.Text.Json;
 using Kern.Core.Idempotency;
 using Kern.Core.Locks;
 using Kern.Core.Notifications;
+using Kern.Core.Webhooks;
 using Kern.Data.Idempotency;
 using Kern.Data.Locks;
 using Kern.Data.Notifications;
 using Kern.Data.Outbox;
+using Kern.Data.Webhooks;
 using Kern.Jobs.Batches;
 using Kern.Storage;
 using Kern.Storage.Uploads;
+using Microsoft.AspNetCore.DataProtection;
+using Npgsql;
 
 namespace Kern.Tests;
 
@@ -200,6 +204,79 @@ public sealed partial class UpgradeCompatibilityTests
                 notificationRecipientId,
                 KernNotificationDefaults.MailChannel,
                 cancellationToken));
+        }
+
+        await VerifyWebhookStoreCompatibilityAsync(connectionString, timeProvider, cancellationToken);
+    }
+
+    private static async Task VerifyWebhookStoreCompatibilityAsync(
+        string connectionString,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        const string plaintextSecret = "whsec_upgrade_compat_secret_value";
+        EphemeralDataProtectionProvider dataProtection = new();
+
+        Guid endpointId;
+        Guid deliveryId = Guid.CreateVersion7();
+
+        await using (PostgresWebhookStore seedStore = new(
+            connectionString,
+            timeProvider,
+            dataProtection,
+            useClientClock: true))
+        {
+            await seedStore.EnsureSchemaAsync(cancellationToken);
+            WebhookEndpointRecord created = await seedStore.CreateEndpointAsync(
+                new WebhookEndpointRegistration(
+                    "https://hooks.example.com/upgrade",
+                    plaintextSecret,
+                    ["task.completed"]),
+                cancellationToken);
+            endpointId = created.Id;
+
+            _ = await seedStore.CreateDeliveryAsync(
+                new WebhookDeliveryWorkItem(deliveryId, endpointId, "task.completed", MaxAttempts: 5),
+                cancellationToken);
+            _ = await seedStore.RecordAttemptAsync(
+                deliveryId,
+                new WebhookDeliveryAttemptResult(200, 12.5, Succeeded: true, ErrorType: null),
+                nextAttemptAt: null,
+                markTerminalFailure: false,
+                autoDisableThreshold: 10,
+                cancellationToken);
+        }
+
+        await using (NpgsqlConnection conn = new(connectionString))
+        {
+            await conn.OpenAsync(cancellationToken);
+            await using NpgsqlCommand cmd = new(
+                "SELECT secret_protected FROM kern_webhook_endpoints WHERE id = @id;",
+                conn);
+            cmd.Parameters.AddWithValue("id", endpointId);
+            string? storedSecret = (string?)await cmd.ExecuteScalarAsync(cancellationToken);
+            Assert.NotNull(storedSecret);
+            Assert.NotEqual(plaintextSecret, storedSecret);
+            Assert.DoesNotContain(plaintextSecret, storedSecret, StringComparison.Ordinal);
+        }
+
+        await using (PostgresWebhookStore upgradedStore = new(
+            connectionString,
+            timeProvider,
+            dataProtection,
+            useClientClock: true))
+        {
+            await upgradedStore.EnsureSchemaAsync(cancellationToken);
+            WebhookEndpointWithSecret? loaded = await upgradedStore.GetEndpointWithSecretAsync(endpointId, cancellationToken);
+            Assert.NotNull(loaded);
+            Assert.Equal(plaintextSecret, loaded.Secret);
+            Assert.Equal(["task.completed"], loaded.Endpoint.EventTypes);
+
+            WebhookDeliveryRecord? delivery = await upgradedStore.GetDeliveryAsync(deliveryId, cancellationToken);
+            Assert.NotNull(delivery);
+            Assert.Equal(WebhookDeliveryStatus.Delivered, delivery.Status);
+            Assert.Equal(1, delivery.Attempts);
+            Assert.Equal(200, delivery.LastStatusCode);
         }
     }
 

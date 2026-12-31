@@ -134,6 +134,13 @@ internal static class VectorStoreValidation
                 "KeywordWeight must be a non-negative finite number.");
         }
 
+        if (!double.IsFinite(effective.VectorWeight + effective.KeywordWeight))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                "The sum of VectorWeight and KeywordWeight must be finite.");
+        }
+
         if (double.IsNaN(effective.MinScore))
         {
             throw new ArgumentOutOfRangeException(

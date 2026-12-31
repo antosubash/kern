@@ -76,13 +76,19 @@ public static class KernAIStreamingResults
         {
             ArgumentNullException.ThrowIfNull(httpContext);
 
+            if (_jsonOptions.WriteIndented)
+            {
+                throw new ArgumentException("SSE streaming requires non-indented JSON serializer options.", nameof(httpContext));
+            }
+
             CancellationToken ct = httpContext.RequestAborted;
             HttpResponse response = httpContext.Response;
+
+            httpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpResponseBodyFeature>()?.DisableBuffering();
 
             response.StatusCode = StatusCodes.Status200OK;
             response.ContentType = "text/event-stream; charset=utf-8";
             response.Headers.CacheControl = "no-cache";
-            response.Headers.Connection = "keep-alive";
             response.Headers["X-Accel-Buffering"] = "no";
             response.Headers.XContentTypeOptions = "nosniff";
 

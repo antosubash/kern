@@ -227,7 +227,11 @@ public sealed class AIDepthTests
     public async Task FailoverChatClient_PropagatesOperationCanceledExceptionWithoutFailover()
     {
         using CancellationTokenSource cts = new();
-        ThrowingChatClient primary = new(() => new OperationCanceledException(cts.Token));
+        ThrowingChatClient primary = new(() =>
+        {
+            cts.Cancel();
+            return new OperationCanceledException(cts.Token);
+        });
         ScriptedChatClient secondary = new ScriptedChatClient().EnqueueText("should-not-run");
 
         using KernFailoverChatClient failover = new(

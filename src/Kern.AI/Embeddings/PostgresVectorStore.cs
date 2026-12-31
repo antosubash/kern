@@ -13,7 +13,7 @@ namespace Kern.AI.Embeddings;
 /// </summary>
 public sealed class PostgresVectorStore : IKernVectorStore, IDisposable, IAsyncDisposable
 {
-    private const string _advisoryLockSql = "SELECT pg_advisory_xact_lock(739182653);";
+    private const string _advisoryLockSql = "SELECT pg_advisory_xact_lock(739182665);";
 
     private const string _createVectorsTableSql = """
         CREATE TABLE IF NOT EXISTS kern_ai_vectors (
@@ -113,7 +113,10 @@ public sealed class PostgresVectorStore : IKernVectorStore, IDisposable, IAsyncD
         """;
 
     private const string _searchHybridSql = """
-        WITH scored AS (
+        WITH query_ts AS (
+            SELECT plainto_tsquery('english', @keyword_query) AS q
+        ),
+        scored AS (
             SELECT
                 v.id,
                 v.content,
@@ -124,11 +127,13 @@ public sealed class PostgresVectorStore : IKernVectorStore, IDisposable, IAsyncD
                     / NULLIF(v.embedding_norm * @query_norm, 0.0),
                     0.0
                 ) AS vector_score,
-                COALESCE(
-                    ts_rank(v.search_vector, plainto_tsquery('english', @keyword_query)),
-                    0.0
-                )::double precision AS keyword_score
+                CASE
+                    WHEN numnode(qt.q) > 0 THEN COALESCE(ts_rank(v.search_vector, qt.q), 0.0)::double precision
+                    ELSE 0.0::double precision
+                END AS keyword_score,
+                numnode(qt.q) AS query_terms
             FROM kern_ai_vectors v
+            CROSS JOIN query_ts qt
             WHERE v.namespace = @namespace
               AND v.dimensions = @dimensions
         ),
@@ -141,7 +146,7 @@ public sealed class PostgresVectorStore : IKernVectorStore, IDisposable, IAsyncD
                 vector_score,
                 keyword_score,
                 CASE
-                    WHEN (@vector_weight + @keyword_weight) > 0
+                    WHEN query_terms > 0 AND (@vector_weight + @keyword_weight) > 0
                         THEN ((@vector_weight * vector_score) + (@keyword_weight * keyword_score)) / (@vector_weight + @keyword_weight)
                     ELSE vector_score
                 END AS score

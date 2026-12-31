@@ -75,6 +75,8 @@ public sealed class KernFailoverChatClient : IChatClient
 
         for (int i = 0; i < _providers.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             NamedChatClient provider = _providers[i];
             using Activity? activity = KernDiagnostics.AISource.StartActivity(
                 "kern.ai.chat.failover",
@@ -88,12 +90,12 @@ public sealed class KernFailoverChatClient : IChatClient
                 activity?.SetTag("kern.ai.outcome", "succeeded");
                 return response;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 activity?.SetTag("kern.ai.outcome", "canceled");
                 throw;
             }
-#pragma warning disable CA1031 // Failover intentionally catches provider failures to fall back to the next provider while propagating cancellation.
+#pragma warning disable CA1031 // Failover intentionally catches provider failures (including provider timeouts) to fall back to the next provider while propagating caller cancellation.
             catch (Exception ex)
             {
                 // Rule 14: never attach exception messages, prompts, or credentials to traces.
@@ -124,6 +126,8 @@ public sealed class KernFailoverChatClient : IChatClient
 
         for (int i = 0; i < _providers.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             NamedChatClient provider = _providers[i];
             using Activity? activity = KernDiagnostics.AISource.StartActivity(
                 "kern.ai.chat.failover.stream",
@@ -143,7 +147,7 @@ public sealed class KernFailoverChatClient : IChatClient
                         .GetStreamingResponseAsync(snapshot, options, cancellationToken)
                         .GetAsyncEnumerator(cancellationToken);
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     activity?.SetTag("kern.ai.outcome", "canceled");
                     throw;
@@ -171,7 +175,7 @@ public sealed class KernFailoverChatClient : IChatClient
                     {
                         movedNext = await enumerator.MoveNextAsync();
                     }
-                    catch (OperationCanceledException)
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         activity?.SetTag("kern.ai.outcome", "canceled");
                         throw;
@@ -246,7 +250,15 @@ public sealed class KernFailoverChatClient : IChatClient
         {
             foreach (NamedChatClient provider in _providers)
             {
-                provider.Client.Dispose();
+                try
+                {
+                    provider.Client.Dispose();
+                }
+#pragma warning disable CA1031 // Dispose must not throw and must attempt to dispose every inner client.
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                }
             }
         }
     }

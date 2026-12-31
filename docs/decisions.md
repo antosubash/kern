@@ -385,6 +385,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Caching decrypted secret values in `HybridCache` L2:* Risks storing plaintext secrets in shared PostgreSQL or Redis L2 caches (Rule 14); caching the encrypted `SettingRecord` keeps L2 ciphertext-only.
   - *Adding speculative tenant scoping before multi-tenancy is reopened:* Respects the deferred multi-tenancy decision while keeping `(key, scope, scope_id)` additive.
 
+### 47. HTTP Security Headers, Per-Request CSP Nonces & Strict CORS (`Kern.Core.Security`, `Kern.Inertia`, `Kern.Verify`) (Rules 5, 8, 9, 10, 11, 14 & 23)
+- **Decision:** Add `KernSecurityPackage`, `KernSecurityHeadersOptions`, `KernCspOptions`, `KernCorsPolicyOptions`, `KernCspNonce` / `IKernCspNonceAccessor`, `KernSecurityValidator`, `KernCorsValidator`, and `KernSecurityHeadersMiddleware` directly inside `src/Kern.Core/Security/` with **zero new NuGet packages** and **zero new packable projects**. Pre-build static header strings and CSP templates once at startup (splicing only the 128-bit CSPRNG Base64 nonce per request via `HttpContext.Items` — zero `AsyncLocal` overhead). Propagate per-request nonces into `KernUiContext.CspNonce` (Blazor SSR) and `KernVite.RenderTagsWithNonce` / `InertiaResult` (Inertia v3). Register validated CORS policies directly onto ASP.NET Core's built-in `AddCors()` / `UseCors()` (Rules 5 & 8) while refusing wildcard `*` + `AllowCredentials`, malformed/non-HTTP(S) origins, trailing slashes, and unacknowledged `'unsafe-eval'`/`*` CSP sources at startup (Rules 10 & 11). Add `SecurityHeadersVerifier` (`framework:security-headers`) to `Kern.Verify`.
+- **Rejected packages & ideas:**
+  - *Third-party security header packages (`NetEscapades.AspNetCore.SecurityHeaders`, `NWebsec`):* Unnecessary external dependency when a lean pre-compiled middleware plus ASP.NET Core's native `AddCors` covers headers, per-request nonces, and strict startup validation directly (Rule 5).
+  - *Custom CORS middleware:* Duplicates ASP.NET Core's battle-tested CORS middleware and endpoint metadata (`.RequireCors(...)`) (Rules 5 & 8).
+  - *Allowing `'unsafe-inline'` or `'unsafe-eval'` by default:* Weakens XSS protection; per-request 128-bit nonces cover Vite/Blazor script and style tags safely by default.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

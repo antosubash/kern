@@ -10,6 +10,7 @@ using Kern.Core.Authorization;
 using Kern.Core.Notifications;
 using Kern.Core.OpenApi;
 using Kern.Core.Pagination;
+using Kern.Core.Security;
 using Kern.Core.UI;
 using Kern.Data;
 using Kern.Data.Features;
@@ -102,6 +103,14 @@ public static class AppOptions
             Kern.Playground.Authorization.TaskPolicies.Create,
             Kern.Playground.Authorization.TaskPolicies.Edit,
             Kern.Playground.Authorization.TaskPolicies.Delete);
+
+        options.Packages.Add(new KernSecurityPackage(static security =>
+        {
+            security.ContentSecurityPolicy.DevelopmentExtraScriptSrc.Add("http://localhost:5173");
+            security.ContentSecurityPolicy.DevelopmentExtraStyleSrc.Add("http://localhost:5173");
+            security.ContentSecurityPolicy.DevelopmentExtraConnectSrc.Add("http://localhost:5173");
+            security.ContentSecurityPolicy.DevelopmentExtraConnectSrc.Add("ws://localhost:5173");
+        }));
 
         if (usePostgres)
         {

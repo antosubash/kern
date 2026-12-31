@@ -344,5 +344,6 @@ public sealed class KernVerifyRunner
         new AuthRegistrationVerifier(),
         new InertiaProtocolVerifier(),
         new OpenApiResponseVerifier(),
+        new SecurityHeadersVerifier(),
     ];
 }

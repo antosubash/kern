@@ -1,22 +1,24 @@
 using System.Globalization;
 using System.Security.Claims;
+using Kern.Core.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 
 namespace Kern.Core.UI;
 
 /// <summary>
-/// Immutable per-request UI localization and time zone context (Rule 9 &amp; Rule 16).
+/// Immutable per-request UI localization, time zone, and CSP nonce context (Rule 9 &amp; Rule 16).
 /// </summary>
 public sealed class KernUiContext
 {
-    public KernUiContext(CultureInfo culture, TimeZoneInfo timeZone)
+    public KernUiContext(CultureInfo culture, TimeZoneInfo timeZone, string? cspNonce = null)
     {
         ArgumentNullException.ThrowIfNull(culture);
         ArgumentNullException.ThrowIfNull(timeZone);
 
         Culture = culture;
         TimeZone = timeZone;
+        CspNonce = string.IsNullOrWhiteSpace(cspNonce) ? null : cspNonce;
     }
 
     public static KernUiContext Default => new(CultureInfo.CurrentUICulture, TimeZoneInfo.Utc);
@@ -24,6 +26,8 @@ public sealed class KernUiContext
     public CultureInfo Culture { get; }
 
     public TimeZoneInfo TimeZone { get; }
+
+    public string? CspNonce { get; }
 
     public string TimeZoneLabel => TimeZone.Id;
 
@@ -60,7 +64,7 @@ public sealed class KernUiContext
             httpContext.Request.Cookies,
             httpContext.Request.Headers);
 
-        return new KernUiContext(culture, timeZone);
+        return new KernUiContext(culture, timeZone, KernCspNonce.Get(httpContext));
     }
 
     public static TimeZoneInfo ResolveTimeZone(

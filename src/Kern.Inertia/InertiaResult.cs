@@ -143,7 +143,7 @@ internal sealed class InertiaResult(string component, InertiaProps props) : IRes
         }
 
         return state.Options.UseVite
-            ? state.Vite.RenderTags()
+            ? state.Vite.RenderTagsWithNonce(Kern.Core.Security.KernCspNonce.Get(httpContext))
             : string.Empty;
     }
 

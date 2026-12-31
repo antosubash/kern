@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -276,14 +277,14 @@ public sealed class TransactionalOutboxTests
         const string secretPayload = """{"email":"secret-user@example.com","token":"sk_live_SUPER_SECRET_123"}""";
         const string secretException = "SMTP rejected secret-user@example.com with sk_live_SUPER_SECRET_123";
 
-        List<Activity> activities = [];
-        List<(string Name, KeyValuePair<string, object?>[] Tags)> measurements = [];
+        ConcurrentQueue<Activity> activities = new();
+        ConcurrentQueue<(string Name, KeyValuePair<string, object?>[] Tags)> measurements = new();
 
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static source => source.Name == KernDiagnostics.OutboxName,
             Sample = static (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
@@ -297,7 +298,7 @@ public sealed class TransactionalOutboxTests
         };
         meterListener.SetMeasurementEventCallback<long>((instrument, _, tags, _) =>
         {
-            measurements.Add((instrument.Name, tags.ToArray()));
+            measurements.Enqueue((instrument.Name, tags.ToArray()));
         });
         meterListener.Start();
 

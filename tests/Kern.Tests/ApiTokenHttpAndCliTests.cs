@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -205,13 +206,13 @@ public sealed class ApiTokenHttpAndCliTests
     {
         CancellationToken ct = TestContext.Current.CancellationToken;
         FakeTimeProvider timeProvider = new(_fixedNow);
-        List<Activity> activities = [];
+        ConcurrentQueue<Activity> activities = new();
 
         using ActivityListener listener = new()
         {
             ShouldListenTo = static source => string.Equals(source.Name, KernDiagnostics.AuthName, StringComparison.Ordinal),
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(listener);
 

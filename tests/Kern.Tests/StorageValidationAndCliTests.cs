@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -139,14 +140,14 @@ public sealed class StorageValidationAndCliTests
     [Fact]
     public async Task TelemetryEmitsRedactedActivitiesAndMetricsWithoutKeysOrSecrets()
     {
-        List<Activity> activities = [];
-        List<(string Instrument, long Value, Dictionary<string, object?> Tags)> measurements = [];
+        ConcurrentQueue<Activity> activities = new();
+        ConcurrentQueue<(string Instrument, long Value, Dictionary<string, object?> Tags)> measurements = new();
 
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static source => source.Name == KernDiagnostics.StorageName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
@@ -166,7 +167,7 @@ public sealed class StorageValidationAndCliTests
                 tagMap[tag.Key] = tag.Value;
             }
 
-            measurements.Add((instrument.Name, value, tagMap));
+            measurements.Enqueue((instrument.Name, value, tagMap));
         });
         meterListener.Start();
 

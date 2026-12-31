@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Kern.Core;
@@ -134,16 +135,16 @@ public sealed class SettingsTests
     [Fact]
     public async Task Service_TelemetryNeverLeaksValuesOrUserIds()
     {
-        List<Activity> activities = [];
+        ConcurrentQueue<Activity> activities = new();
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static s => s.Name == KernDiagnostics.SettingsName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
-        List<string> metricKeys = [];
+        ConcurrentQueue<string> metricKeys = new();
         using MeterListener meterListener = new();
         meterListener.InstrumentPublished = static (instrument, listener) =>
         {
@@ -158,7 +159,7 @@ public sealed class SettingsTests
             {
                 if (tag.Key == "kern.setting.key" && tag.Value is string key)
                 {
-                    metricKeys.Add(key);
+                    metricKeys.Enqueue(key);
                 }
             }
         });

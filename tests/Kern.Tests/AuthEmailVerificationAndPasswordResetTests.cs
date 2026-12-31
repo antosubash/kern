@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
@@ -79,12 +80,12 @@ public sealed class AuthEmailVerificationAndPasswordResetTests
         FakeTimeProvider clock = new(_fixedNow);
 
         string authSourceName = KernDiagnostics.AuthSource.Name;
-        List<Activity> activities = [];
+        ConcurrentQueue<Activity> activities = new();
         using ActivityListener listener = new()
         {
             ShouldListenTo = source => string.Equals(source.Name, authSourceName, StringComparison.Ordinal),
             Sample = static (ref _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(listener);
 

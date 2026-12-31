@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net;
@@ -159,16 +160,16 @@ public sealed class PermissionsTests
     [Fact]
     public async Task Service_TelemetryRedactsUserIdsAndLabelsUndeclaredPermissions()
     {
-        List<Activity> activities = [];
+        ConcurrentQueue<Activity> activities = new();
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = static source => source.Name == KernDiagnostics.PermissionsName,
             Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
-        List<(string Name, string Outcome)> metrics = [];
+        ConcurrentQueue<(string Name, string Outcome)> metrics = new();
         using MeterListener meterListener = new();
         meterListener.InstrumentPublished = static (instrument, listener) =>
         {
@@ -193,7 +194,7 @@ public sealed class PermissionsTests
                 }
             }
 
-            metrics.Add((name, outcome));
+            metrics.Enqueue((name, outcome));
         });
         meterListener.Start();
 

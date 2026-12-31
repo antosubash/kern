@@ -1,0 +1,1 @@
+- Added `Kern.Testing.Factories` (`KernFactory<TModel>` and `KernDbFactory<TEntity, TContext>`) providing zero-global-state, immutable, deterministic test data factories with per-instance sequence counters, injectable `TimeProvider`, fluent `State`/`With`/`Sequence`/`AfterMaking`/`AfterCreating` composition, and batch EF Core persistence (`CreateAsync`, `CreateManyAsync`).

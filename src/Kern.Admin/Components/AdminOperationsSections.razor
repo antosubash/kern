@@ -371,6 +371,19 @@
     </section>
 }
 
+@if (Snapshot.Settings is { Available: true } settingsSnapshot)
+{
+    <section class="kern-card admin-section" id="settings" aria-labelledby="admin-settings-heading">
+        <div class="admin-section-header">
+            <h2 id="admin-settings-heading">Settings</h2>
+            <span class="kern-badge kern-badge-info">@settingsSnapshot.DriverName</span>
+        </div>
+        <p class="kern-muted">
+            @settingsSnapshot.DeclaredCount declared settings (@settingsSnapshot.SecretCount secrets masked), @settingsSnapshot.GlobalOverrideCount global overrides persisted.
+        </p>
+    </section>
+}
+
 @code {
     [Parameter]
     public required AdminDashboardSnapshot Snapshot { get; set; }

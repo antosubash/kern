@@ -177,9 +177,20 @@ public static class AppOptions
                 description: "Standard workspace member.");
         }));
 
+        options.Packages.Add(new Kern.Data.Settings.KernSettingsPackage(settings =>
+        {
+            if (usePostgres)
+            {
+                settings.PostgresConnectionString = databaseConnectionString;
+            }
+
+            settings.Register(Kern.Playground.Configuration.AppSettings.All);
+        }));
+
         options.Register = static registrar => registrar
             .ShareFeatureFlags()
-            .SharePermissions();
+            .SharePermissions()
+            .SharePublicSettings();
 
         options.Packages.Add(new KernIdempotencyPackage(idempotency =>
         {

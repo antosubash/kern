@@ -16,7 +16,8 @@ public sealed record AdminDashboardSnapshot(
     AdminCacheSnapshot Cache,
     AdminRateLimitSnapshot RateLimits,
     AdminVerifySnapshot Verify,
-    AdminPermissionsSnapshot? Permissions = null);
+    AdminPermissionsSnapshot? Permissions = null,
+    AdminSettingsSnapshot? Settings = null);
 
 public sealed record AdminRouteSummary(
     IReadOnlyList<string> Methods,
@@ -130,3 +131,10 @@ public sealed record AdminRoleSummary(
     bool IsSystem,
     int PermissionCount,
     DateTimeOffset UpdatedAt);
+
+public sealed record AdminSettingsSnapshot(
+    bool Available,
+    string? DriverName,
+    int DeclaredCount,
+    int SecretCount,
+    int GlobalOverrideCount);

@@ -32,7 +32,9 @@ public sealed class GenerateTypesCommand : IKernCommand
 
         string combined = KernGeneratedTypeScriptProps.Content
             + "\n"
-            + Kern.Generated.KernGeneratedTypeScriptPermissions.Content;
+            + Kern.Generated.KernGeneratedTypeScriptPermissions.Content
+            + "\n"
+            + Kern.Generated.KernGeneratedTypeScriptSettings.Content;
         await File.WriteAllTextAsync(outputPath, combined, _utf8NoBom, cancellationToken);
 
         int count = KernGeneratedTypeScriptProps.Interfaces.Count;

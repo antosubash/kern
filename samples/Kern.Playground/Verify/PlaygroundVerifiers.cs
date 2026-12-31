@@ -267,6 +267,20 @@ public static class PlaygroundVerification
             matrix.RequireRoles("GET", "/api/admin/audit", ["Admin"], expectedStatus: StatusCodes.Status200OK);
             matrix.RequireAuthenticated("GET", "/api/permissions/me", expectedStatus: StatusCodes.Status200OK);
             matrix.RequireRoles("GET", "/api/admin/permissions", ["Admin"], expectedStatus: StatusCodes.Status200OK);
+            matrix.AllowAnonymous("GET", "/api/settings/public", expectedStatus: StatusCodes.Status200OK);
+            matrix.RequireAuthenticated("GET", "/api/settings/me", expectedStatus: StatusCodes.Status200OK);
+            matrix.RequireAuthenticated(
+                "PATCH",
+                "/api/settings/me",
+                expectedStatus: StatusCodes.Status200OK,
+                requestBody: """{"compactMode":true}""");
+            matrix.RequireRoles("GET", "/api/admin/settings", ["Admin"], expectedStatus: StatusCodes.Status200OK);
+            matrix.RequireRoles(
+                "PATCH",
+                "/api/admin/settings",
+                ["Admin"],
+                expectedStatus: StatusCodes.Status200OK,
+                requestBody: """{"siteName":"Kern Playground"}""");
             AuthSecurityVerification.ConfigureAuthMatrix(matrix);
 
             // Keep session-revoking routes last so persona cookies remain valid for earlier checks.

@@ -15,11 +15,14 @@ public sealed partial class CliScaffoldTests
     [
         "MySsrApp.slnx",
         "MySsrApp.csproj",
+        "Properties/launchSettings.json",
         "Program.cs",
         "Bootstrap/AppOptions.cs",
         "Routes/ApiRoutes.cs",
         "Components/Pages/HomePage.razor",
         "wwwroot/css/kern.css",
+        "Dockerfile",
+        ".dockerignore",
         "AGENTS.md",
         "CLAUDE.md",
         "docs/kern/getting-started.md",
@@ -31,12 +34,14 @@ public sealed partial class CliScaffoldTests
         "docs/kern/cache.md",
         "docs/kern/rate-limiting.md",
         "docs/kern/verification.md",
+        "docs/kern/deployment.md",
     ];
 
     private static readonly string[] _expectedInertiaFiles =
     [
         "MyInertiaApp.slnx",
         "MyInertiaApp.csproj",
+        "Properties/launchSettings.json",
         "Program.cs",
         "Bootstrap/AppOptions.cs",
         "Routes/ApiRoutes.cs",
@@ -50,6 +55,8 @@ public sealed partial class CliScaffoldTests
         "vite.config.ts",
         "tsconfig.json",
         "biome.json",
+        "Dockerfile",
+        ".dockerignore",
         "AGENTS.md",
         "CLAUDE.md",
         "docs/kern/getting-started.md",
@@ -61,6 +68,7 @@ public sealed partial class CliScaffoldTests
         "docs/kern/cache.md",
         "docs/kern/rate-limiting.md",
         "docs/kern/verification.md",
+        "docs/kern/deployment.md",
     ];
 
     [Fact]
@@ -91,8 +99,13 @@ public sealed partial class CliScaffoldTests
             await AssertCommonScaffoldContractsAsync(
                 tempDir,
                 "MySsrApp",
-                ["Kern.Core"],
+                ["Kern.Core", "Kern.Verify"],
                 TestContext.Current.CancellationToken);
+
+            string ssrAppOptions = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("KernVerifyPackage", ssrAppOptions, StringComparison.Ordinal);
         }
         finally
         {
@@ -126,13 +139,25 @@ public sealed partial class CliScaffoldTests
             await AssertCommonScaffoldContractsAsync(
                 tempDir,
                 "MyInertiaApp",
-                ["Kern.Core", "Kern.Inertia", "Kern.Generators"],
+                ["Kern.Core", "Kern.Inertia", "Kern.Verify", "Kern.Generators"],
                 TestContext.Current.CancellationToken);
+
+            string inertiaCsproj = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "MyInertiaApp.csproj"),
+                TestContext.Current.CancellationToken);
+            XDocument inertiaCsprojDoc = XDocument.Parse(inertiaCsproj);
+            XElement generatorsRef = Assert.Single(
+                inertiaCsprojDoc.Descendants("PackageReference"),
+                static e => string.Equals(e.Attribute("Include")?.Value, "Kern.Generators", StringComparison.Ordinal));
+            Assert.Equal("all", generatorsRef.Attribute("PrivateAssets")?.Value);
+            Assert.Null(generatorsRef.Attribute("OutputItemType"));
+            Assert.Null(generatorsRef.Attribute("ReferenceOutputAssembly"));
 
             string appOptions = await File.ReadAllTextAsync(
                 Path.Combine(tempDir, "Bootstrap/AppOptions.cs"),
                 TestContext.Current.CancellationToken);
             Assert.Contains("KernInertiaPackage", appOptions, StringComparison.Ordinal);
+            Assert.Contains("KernVerifyPackage", appOptions, StringComparison.Ordinal);
 
             string appHtml = await File.ReadAllTextAsync(
                 Path.Combine(tempDir, "Resources/views/app.html"),
@@ -176,6 +201,18 @@ public sealed partial class CliScaffoldTests
                 TestContext.Current.CancellationToken);
             Assert.Contains("export function useKernLive", useKernLive, StringComparison.Ordinal);
             Assert.Contains("@microsoft/signalr", useKernLive, StringComparison.Ordinal);
+
+            string dockerfile = await File.ReadAllTextAsync(
+                Path.Combine(tempDir, "Dockerfile"),
+                TestContext.Current.CancellationToken);
+            Assert.Contains("node:22-alpine", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("wwwroot/build", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("wwwroot/build/.vite", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("Resources/views", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("mcr.microsoft.com/dotnet/sdk:11.0", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("USER $APP_UID", dockerfile, StringComparison.Ordinal);
+            Assert.Contains("ENTRYPOINT [\"dotnet\", \"MyInertiaApp.dll\"]", dockerfile, StringComparison.Ordinal);
         }
         finally
         {
@@ -465,6 +502,13 @@ public sealed partial class CliScaffoldTests
             Assert.DoesNotContain("+", version, StringComparison.Ordinal);
             Assert.Matches(CleanSemVerRegex(), version);
         }
+
+        string launchSettings = await File.ReadAllTextAsync(
+            Path.Combine(projectDir, "Properties/launchSettings.json"),
+            cancellationToken);
+        using JsonDocument launchDoc = JsonDocument.Parse(launchSettings);
+        JsonElement httpProfile = launchDoc.RootElement.GetProperty("profiles").GetProperty("http");
+        Assert.Equal("Development", httpProfile.GetProperty("environmentVariables").GetProperty("ASPNETCORE_ENVIRONMENT").GetString());
     }
 
     [GeneratedRegex(@"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?$")]

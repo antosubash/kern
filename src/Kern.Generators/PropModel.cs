@@ -174,12 +174,14 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
         string propertyName,
         string typeName,
         string unsupportedTypeName,
-        PropLocationInfo location)
+        PropLocationInfo location,
+        string diagnosticId = "KERN001")
     {
         PropertyName = propertyName;
         TypeName = typeName;
         UnsupportedTypeName = unsupportedTypeName;
         Location = location;
+        DiagnosticId = diagnosticId;
     }
 
     public string PropertyName { get; }
@@ -189,6 +191,8 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
     public string UnsupportedTypeName { get; }
 
     public PropLocationInfo Location { get; }
+
+    public string DiagnosticId { get; }
 
     public bool Equals(PropDiagnosticInfo? other)
     {
@@ -200,6 +204,7 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
         return string.Equals(PropertyName, other.PropertyName, StringComparison.Ordinal) &&
             string.Equals(TypeName, other.TypeName, StringComparison.Ordinal) &&
             string.Equals(UnsupportedTypeName, other.UnsupportedTypeName, StringComparison.Ordinal) &&
+            string.Equals(DiagnosticId, other.DiagnosticId, StringComparison.Ordinal) &&
             Location.Equals(other.Location);
     }
 
@@ -213,6 +218,7 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(PropertyName);
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(TypeName);
             hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(UnsupportedTypeName);
+            hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(DiagnosticId);
             hash = (hash * 31) + Location.GetHashCode();
             return hash;
         }
@@ -221,15 +227,29 @@ internal sealed class PropDiagnosticInfo : IEquatable<PropDiagnosticInfo>
 
 internal sealed class PropExtractionResult : IEquatable<PropExtractionResult>
 {
-    public PropExtractionResult(PropTypeModel? model, IReadOnlyList<PropDiagnosticInfo> diagnostics)
+    public PropExtractionResult(
+        PropTypeModel? model,
+        IReadOnlyList<PropDiagnosticInfo> diagnostics,
+        bool usesPaginated = false,
+        bool usesCursorPage = false,
+        bool usesSearchHit = false)
     {
         Model = model;
         Diagnostics = diagnostics;
+        UsesPaginated = usesPaginated;
+        UsesCursorPage = usesCursorPage;
+        UsesSearchHit = usesSearchHit;
     }
 
     public PropTypeModel? Model { get; }
 
     public IReadOnlyList<PropDiagnosticInfo> Diagnostics { get; }
+
+    public bool UsesPaginated { get; }
+
+    public bool UsesCursorPage { get; }
+
+    public bool UsesSearchHit { get; }
 
     public bool Equals(PropExtractionResult? other)
     {
@@ -238,7 +258,11 @@ internal sealed class PropExtractionResult : IEquatable<PropExtractionResult>
             return false;
         }
 
-        if (!Equals(Model, other.Model) || Diagnostics.Count != other.Diagnostics.Count)
+        if (!Equals(Model, other.Model) ||
+            Diagnostics.Count != other.Diagnostics.Count ||
+            UsesPaginated != other.UsesPaginated ||
+            UsesCursorPage != other.UsesCursorPage ||
+            UsesSearchHit != other.UsesSearchHit)
         {
             return false;
         }
@@ -262,6 +286,9 @@ internal sealed class PropExtractionResult : IEquatable<PropExtractionResult>
         {
             int hash = 17;
             hash = (hash * 31) + (Model?.GetHashCode() ?? 0);
+            hash = (hash * 31) + UsesPaginated.GetHashCode();
+            hash = (hash * 31) + UsesCursorPage.GetHashCode();
+            hash = (hash * 31) + UsesSearchHit.GetHashCode();
             for (int i = 0; i < Diagnostics.Count; i++)
             {
                 hash = (hash * 31) + Diagnostics[i].GetHashCode();

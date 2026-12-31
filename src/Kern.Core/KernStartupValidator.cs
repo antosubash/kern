@@ -8,7 +8,7 @@ namespace Kern.Core;
 public static partial class KernStartupValidator
 {
     internal static readonly FrozenSet<string> BuiltInCommandNames =
-        new[] { "serve", "list", "route:list" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        new[] { "serve", "list", "route:list", "doctor" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     public static void Validate(KernOptions options)
     {
@@ -37,9 +37,27 @@ public static partial class KernStartupValidator
     internal static (KernPackageRegistrationResult Registration, List<string> Errors) CollectValidationErrors(
         KernOptions options,
         IConfiguration configuration,
-        IHostEnvironment? environment)
+        IHostEnvironment? environment,
+        KernAppRole? resolvedRole = null,
+        IReadOnlyList<string>? preErrors = null)
     {
         List<string> errors = [];
+        if (preErrors is { Count: > 0 })
+        {
+            errors.AddRange(preErrors);
+        }
+
+        if (!Enum.IsDefined(options.Role))
+        {
+            errors.Add($"Role value '{options.Role}' is invalid. Expected All, Web, or Worker.");
+        }
+
+        if (options.ShutdownTimeout is { } shutdownTimeout && shutdownTimeout < TimeSpan.Zero)
+        {
+            errors.Add("ShutdownTimeout must not be negative.");
+        }
+
+        KernAppRole effectiveRole = resolvedRole ?? (Enum.IsDefined(options.Role) ? options.Role : KernAppRole.All);
 
         if (string.IsNullOrWhiteSpace(options.AppName))
         {
@@ -51,10 +69,24 @@ public static partial class KernStartupValidator
             ValidateRoutePath(options.HealthPath, "HealthPath", errors);
         }
 
+        if (options.ReadinessPath is not null)
+        {
+            ValidateRoutePath(options.ReadinessPath, "ReadinessPath", errors);
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.HealthPath)
+            && !string.IsNullOrWhiteSpace(options.ReadinessPath)
+            && string.Equals(options.HealthPath, options.ReadinessPath, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"ReadinessPath ('{options.ReadinessPath}') must differ from HealthPath ('{options.HealthPath}').");
+        }
+
         ValidateRoutePath(options.Routes.ApiPrefix, "Routes.ApiPrefix", errors);
         ValidateCommands(options.Commands, errors);
+        Authorization.KernAuthorizationStartupValidator.ValidateOptions(options.Authorization, errors);
 
-        KernPackageRegistrationResult registration = KernPackagePipeline.Execute(options, configuration, environment);
+        KernPackageRegistrationResult registration =
+            KernPackagePipeline.Execute(options, configuration, environment, effectiveRole);
         errors.AddRange(registration.Errors);
 
         foreach (IKernCommand? command in options.Commands)

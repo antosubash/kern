@@ -6,8 +6,9 @@
 - **Cache:** `RedisCacheStore : IKernCacheStore` (hash + expiry ZSET + atomic Lua scripts backing `HybridCache` L2 using Redis server `TIME`, with native synchronous `IDatabase` methods for synchronous `IDistributedCache` calls)
 - **Rate Limiting:** `RedisRateLimitStore : IRateLimitStore` (atomic fixed-window Lua scripts using Redis server `TIME`, SHA-256 hashed Redis keyspace identifiers, and partition reset indexes)
 - **Auth Sessions:** `RedisAuthSessionStore : IAuthSessionStore` (TTL-bound hashed session entries with SHA-256 key-hash lookups and per-user/global revocation index ZSETs)
+- **Distributed Locks:** `RedisLockStore : ILockStore` (atomic Lua scripts using Redis server `TIME`, persistent `INCR` fencing counters with no TTL, Cluster-safe `{prefix:lock}` hash tag, and SHA-256 hashed keys/values)
 
-PostgreSQL remains Kern's zero-extra-infrastructure default. Add `Kern.Redis` when a cluster outgrows PostgreSQL `LISTEN`/`NOTIFY` throughput or wants to offload hot cache, rate-limit, and session lookups to Redis.
+PostgreSQL remains Kern's zero-extra-infrastructure default. Add `Kern.Redis` when a cluster outgrows PostgreSQL `LISTEN`/`NOTIFY` throughput or wants to offload hot cache, rate-limit, session, and lock lookups to Redis.
 
 ## Package & Wiring in `Bootstrap/AppOptions.cs`
 
@@ -70,6 +71,8 @@ KernOptions options = new()
 | `UseCache` | `true` | Replaces `IKernCacheStore` and `IDistributedCache` with `RedisCacheStore`. |
 | `UseRateLimiting` | `true` | Replaces `IRateLimitStore` with `RedisRateLimitStore`. |
 | `UseAuthSessions` | `true` | Replaces `IAuthSessionStore` with `RedisAuthSessionStore`. |
+| `UseLocks` | `true` | Replaces `ILockStore` with `RedisLockStore` (and registers `IKernLock` if not already registered). |
+| `UseIdempotency` | `true` | Replaces `IIdempotencyStore` with `RedisIdempotencyStore`. |
 | `MaxRealtimePayloadBytes` | `7000` | Maximum UTF-8 byte length of serialized realtime envelopes (`256..1,048,576`). When `KernRealtimeOptions` is also registered, the lower limit is enforced. |
 | `RegisterHealthCheck` | `true` | Registers the redacted `kern_redis` `PING` health check. |
 | `ConnectionMultiplexer` | `null` | Optional caller-owned `IConnectionMultiplexer` (not disposed by DI). |
@@ -77,14 +80,14 @@ KernOptions options = new()
 
 ## Multi-Node, Cluster & Security Guarantees
 
-- **Authoritative Redis clock:** All production expirations, sliding refreshes, and fixed-window buckets call Redis `TIME` inside atomic Lua scripts so skewed web-node clocks never drift.
-- **Redis Cluster slot safety:** Multi-key Lua scripts use Redis hash tags (`{prefix:cache}`, `{prefix:rl}`, `{prefix:auth}`) so related hashes, lookup keys, and sorted-set indexes share a single hash slot.
-- **Native TTL + explicit pruning:** In production mode, cache entries, rate-limit buckets, and auth sessions carry native `PEXPIREAT` TTLs so Redis reclaims expired memory automatically, while `PruneExpiredAsync` also cleans index sets and revoked sessions.
+- **Authoritative Redis clock:** All production expirations, sliding refreshes, fixed-window buckets, idempotency leases, and lock leases call Redis `TIME` inside atomic Lua scripts so skewed web-node clocks never drift.
+- **Redis Cluster slot safety:** Multi-key Lua scripts use Redis hash tags (`{prefix:cache}`, `{prefix:rl}`, `{prefix:auth}`, `{prefix:lock}`, `{prefix:idem}`) so related hashes, lookup keys, fencing counters, and sorted-set indexes share a single hash slot.
+- **Native TTL + explicit pruning:** In production mode, cache entries, rate-limit buckets, auth sessions, idempotency entries, and lock leases carry native `PEXPIREAT` TTLs so Redis reclaims expired memory automatically, while `PruneExpiredAsync` also cleans index sets and revoked sessions. Lock fencing counter keys (`{prefix:lock}:fence:{sha256}`) intentionally have **no TTL** so fencing tokens strictly increase forever.
 - **Secret & PII redaction (Rule 14):**
   - `KernRedisValidator` aggregates all startup errors via `KernStartupException` without ever echoing raw connection strings, hosts, passwords, or parser messages.
   - `KernRedisHealthCheck` reports `HealthCheckResult.Unhealthy("Redis connection failed (<ExceptionType>).")` with no exception message, host, or credentials attached.
-  - `RedisRateLimitStore` and `RedisAuthSessionStore` hash partition keys and user IDs with SHA-256 for Redis keyspace identifiers so raw IPs and user IDs do not appear in key listings.
-  - Telemetry reuses `KernDiagnostics.CacheSource`/`CacheOperations` and `KernDiagnostics.RateLimitingSource`/`RateLimitDecisions` with static driver/operation/outcome tags only.
+  - `RedisRateLimitStore`, `RedisAuthSessionStore`, `RedisLockStore`, and `RedisIdempotencyStore` hash partition keys, user IDs, lock names, and idempotency scope keys with SHA-256 for Redis keyspace identifiers so raw identifiers do not appear in key listings.
+  - Telemetry reuses `KernDiagnostics.CacheSource`/`CacheOperations`, `KernDiagnostics.RateLimitingSource`/`RateLimitDecisions`, `KernDiagnostics.LocksSource`/`LockOperations`, and `KernDiagnostics.IdempotencySource`/`IdempotencyRequests` with static driver/operation/outcome tags (and truncated SHA-256 `kern.lock.name_hash` / `kern.idempotency.key_hash` on spans).
 - **No sync-over-async:** `RedisCacheStore` invokes `StackExchange.Redis`'s native synchronous `IDatabase.ScriptEvaluate` for synchronous `IDistributedCache` methods.
 
 ## Related Guides
@@ -93,3 +96,5 @@ KernOptions options = new()
 - [Caching](./cache.md)
 - [Rate Limiting](./rate-limiting.md)
 - [Authentication & Sessions](./auth.md)
+- [Distributed Locks](./locks.md)
+- [HTTP Idempotency](./idempotency.md)

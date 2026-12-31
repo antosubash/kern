@@ -61,6 +61,19 @@ public sealed class AuthPruneCommand : IKernCommand
             }
         }
 
+        IPasskeyChallengeStore? challengeStore = context.App.Services.GetService<IPasskeyChallengeStore>();
+        if (challengeStore is not null)
+        {
+            await challengeStore.EnsureSchemaAsync(cancellationToken);
+            int prunedChallenges = await challengeStore.PruneExpiredAsync(cancellationToken);
+            if (prunedChallenges > 0)
+            {
+                string challengeNoun = prunedChallenges == 1 ? "challenge" : "challenges";
+                context.Console.MarkupLine(
+                    $"[green]{Markup.Escape($"Pruned {prunedChallenges} expired or consumed passkey {challengeNoun}.")}[/]");
+            }
+        }
+
         return 0;
     }
 }

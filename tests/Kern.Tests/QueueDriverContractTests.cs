@@ -402,8 +402,12 @@ public sealed class QueueDriverContractTests
 
         // Verify RetryFailedAsync(null) retries all failed jobs.
         _ = await driver.PushAsync(
-            new QueueEnqueueItem(queue, "test.fail", "{\"id\":2}", 3, TimeSpan.Zero, null),
+            new QueueEnqueueItem(queue, "test.fail", "{\"id\":2}", 3, TimeSpan.Zero, "dup-lookup-key"),
             cancellationToken);
+        long? foundId = await driver.FindByDeduplicationKeyAsync(queue, "dup-lookup-key", cancellationToken);
+        Assert.NotNull(foundId);
+        Assert.Null(await driver.FindByDeduplicationKeyAsync(queue, "missing-key", cancellationToken));
+
         _ = await driver.PushAsync(
             new QueueEnqueueItem(queue, "test.fail", "{\"id\":3}", 3, TimeSpan.Zero, null),
             cancellationToken);
@@ -416,10 +420,16 @@ public sealed class QueueDriverContractTests
             cancellationToken);
         Assert.Equal(2, pair.Count);
 
-        foreach (ReservedJob item in pair)
-        {
-            Assert.True(await driver.FailAsync(item.Id, item.LeaseToken, "TestError", "failed batch item", cancellationToken));
-        }
+        // Verify ReleaseAsync with preserveAttempt does not burn an attempt.
+        ReservedJob preserveTarget = pair[0];
+        Assert.Equal(1, preserveTarget.Attempts);
+        Assert.True(await driver.ReleaseAsync(preserveTarget.Id, preserveTarget.LeaseToken, TimeSpan.Zero, cancellationToken, preserveAttempt: true));
+        ReservedJob reclaimed = Assert.Single(await driver.ReserveBatchAsync(queue, 1, TimeSpan.FromSeconds(30), "worker-b", cancellationToken));
+        Assert.Equal(preserveTarget.Id, reclaimed.Id);
+        Assert.Equal(1, reclaimed.Attempts);
+
+        Assert.True(await driver.FailAsync(reclaimed.Id, reclaimed.LeaseToken, "TestError", "failed batch item", cancellationToken));
+        Assert.True(await driver.FailAsync(pair[1].Id, pair[1].LeaseToken, "TestError", "failed batch item", cancellationToken));
 
         Assert.Equal(2, (await driver.GetSizesAsync(queue, cancellationToken)).Failed);
         Assert.Equal(2, await driver.RetryFailedAsync(null, cancellationToken));
@@ -428,7 +438,19 @@ public sealed class QueueDriverContractTests
         Assert.Equal(0, afterRetryAll.Failed);
         Assert.Equal(2, afterRetryAll.Pending);
 
-        Assert.Equal(2, await driver.ClearAsync(queue, cancellationToken));
+        // Verify ForgetFailedAsync single and all.
+        IReadOnlyList<ReservedJob> toForget = await driver.ReserveBatchAsync(queue, 2, TimeSpan.FromSeconds(30), "worker-a", cancellationToken);
+        foreach (ReservedJob item in toForget)
+        {
+            Assert.True(await driver.FailAsync(item.Id, item.LeaseToken, "ForgetError", "forget me", cancellationToken));
+        }
+
+        IReadOnlyList<FailedJobRecord> forgetList = await driver.GetFailedAsync(10, cancellationToken);
+        Assert.Equal(2, forgetList.Count);
+        Assert.Equal(0, await driver.ForgetFailedAsync(999999, cancellationToken));
+        Assert.Equal(1, await driver.ForgetFailedAsync(forgetList[0].Id, cancellationToken));
+        Assert.Equal(1, await driver.ForgetFailedAsync(null, cancellationToken));
+        Assert.Equal(0, (await driver.GetSizesAsync(queue, cancellationToken)).Failed);
     }
 
     private static async Task VerifyClearIsolationAsync(

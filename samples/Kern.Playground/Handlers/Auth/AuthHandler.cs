@@ -86,11 +86,17 @@ public static class AuthHandler
         HttpContext httpContext,
         IKernSessionManager sessionManager,
         KernRealtimeOptions realtimeOptions,
+        IKernTwoFactorManager twoFactorManager,
+        IKernPasskeyManager passkeyManager,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
         ArgumentNullException.ThrowIfNull(sessionManager);
         ArgumentNullException.ThrowIfNull(realtimeOptions);
+        ArgumentNullException.ThrowIfNull(twoFactorManager);
+        ArgumentNullException.ThrowIfNull(passkeyManager);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         AuthUserSummary? currentUser = GetCurrentUser(httpContext.User);
         if (currentUser is null)
@@ -105,6 +111,13 @@ public static class AuthHandler
             cancellationToken);
 
         List<AccountSessionItem> sessions = MapSessions(activeSessions, currentSessionId);
+        AccountSecuritySummary security = await Routes.AuthSecurityRoutes.BuildSummaryAsync(
+            httpContext,
+            currentUser.Id,
+            twoFactorManager,
+            passkeyManager,
+            timeProvider,
+            cancellationToken);
 
         return Kern.Inertia.Inertia.Render(
             "Account",
@@ -116,16 +129,19 @@ public static class AuthHandler
                 ["privateChannel"] = $"users:{currentUser.Id}",
                 ["realtimeHubPath"] = realtimeOptions.HubPath,
                 ["sessions"] = sessions,
+                ["security"] = security,
             });
     }
 
     internal static ClaimsPrincipal CreatePrincipal(PlaygroundUserRecord user)
     {
+        string role = string.Equals(user.Id, "admin-user", StringComparison.Ordinal) ? "Admin" : "Member";
         Claim[] claims =
         [
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Name, user.Name),
+            new(ClaimTypes.Role, role),
         ];
 
         ClaimsIdentity identity = new(claims, KernAuthDefaults.AuthenticationScheme);

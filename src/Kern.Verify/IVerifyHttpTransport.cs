@@ -73,8 +73,11 @@ internal sealed class InProcessVerifyTransport : IVerifyHttpTransport
         {
             AppName = source.AppName,
             HealthPath = source.HealthPath,
+            ReadinessPath = source.ReadinessPath,
             EnableRazorComponents = source.EnableRazorComponents,
             EnableStaticAssets = source.EnableStaticAssets,
+            Role = source.Role,
+            ShutdownTimeout = source.ShutdownTimeout,
             Configuration = source.Configuration,
             ConfigureBuilder = builder =>
             {

@@ -115,7 +115,7 @@ public sealed partial class KernMailer : IKernMailer
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        KernMailMessage rendered = await BuildTemplateMessageAsync<TComponent>(message, parameters, cancellationToken);
+        KernMailMessage rendered = await BuildTemplateMessageAsync<TComponent>(_templateRenderer, message, parameters, cancellationToken);
         return await SendAsync(rendered, dispatchOptions, cancellationToken);
     }
 
@@ -174,17 +174,18 @@ public sealed partial class KernMailer : IKernMailer
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        KernMailMessage rendered = await BuildTemplateMessageAsync<TComponent>(message, parameters, cancellationToken);
+        KernMailMessage rendered = await BuildTemplateMessageAsync<TComponent>(_templateRenderer, message, parameters, cancellationToken);
         return await SendNowAsync(rendered, cancellationToken);
     }
 
-    private async Task<KernMailMessage> BuildTemplateMessageAsync<TComponent>(
+    internal static async Task<KernMailMessage> BuildTemplateMessageAsync<TComponent>(
+        IKernMailTemplateRenderer templateRenderer,
         KernMailTemplateMessage template,
         IReadOnlyDictionary<string, object?>? parameters,
         CancellationToken cancellationToken)
         where TComponent : IComponent
     {
-        string html = await _templateRenderer.RenderAsync<TComponent>(parameters, cancellationToken);
+        string html = await templateRenderer.RenderAsync<TComponent>(parameters, cancellationToken);
         string? textBody = string.IsNullOrWhiteSpace(template.TextBody)
             ? HtmlToPlainTextConverter.Convert(html)
             : template.TextBody;

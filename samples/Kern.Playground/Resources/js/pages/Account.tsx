@@ -1,6 +1,10 @@
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import { HubConnectionBuilder, HubConnectionState } from "@microsoft/signalr";
 import { useEffect, useState } from "react";
+import {
+  AccountSecurityPanel,
+  type AccountSecuritySummary,
+} from "../components/AccountSecurityPanel";
 
 interface AuthUser {
   readonly id: string;
@@ -25,6 +29,7 @@ interface AccountPageProps {
   readonly privateChannel: string;
   readonly realtimeHubPath: string;
   readonly sessions: readonly SessionSummary[];
+  readonly security: AccountSecuritySummary;
   readonly auth?: SharedAuthProps;
   [key: string]: unknown;
 }
@@ -396,6 +401,8 @@ export default function Account() {
               </div>
             )}
           </section>
+
+          <AccountSecurityPanel security={props.security} />
 
           <section aria-labelledby="sessions-heading" className={CARD}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">

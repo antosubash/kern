@@ -1,11 +1,18 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Kern.Core;
 using Kern.Inertia;
 
 namespace Kern.Playground.Models;
 
 [KernProps]
-public sealed record TaskItem(int Id, string Title, string Notes, bool Done, DateTimeOffset CreatedAt);
+public sealed record TaskItem(
+    int Id,
+    string Title,
+    string Notes,
+    bool Done,
+    DateTimeOffset CreatedAt,
+    [property: JsonIgnore] string? OwnerId = null);
 
 public sealed class CreateTaskRequest
 {

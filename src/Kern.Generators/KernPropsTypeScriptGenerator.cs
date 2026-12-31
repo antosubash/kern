@@ -48,6 +48,9 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
 
         List<PropFieldModel> fields = [];
         List<PropDiagnosticInfo> diagnostics = [];
+        bool usesPaginated = false;
+        bool usesCursorPage = false;
+        bool usesSearchHit = false;
         HashSet<string> knownPropTypeNames = new(StringComparer.Ordinal)
         {
             TypeScriptTypeMapper.GetFullMetadataName(typeSymbol),
@@ -69,7 +72,22 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
             string propName = GetJsonPropertyName(property) ?? ToCamelCase(property.Name);
             bool isOptional = TypeScriptTypeMapper.TryUnwrapSometimes(property.Type, out ITypeSymbol mappedType);
 
-            if (!TypeScriptTypeMapper.TryMap(mappedType, knownPropTypeNames, out string tsType))
+            string tsType;
+            if (KernCanHelper.TryFindAttribute(property, out AttributeData? canAttribute) && canAttribute is not null)
+            {
+                if (!KernCanHelper.TryBuildTypeScriptType(canAttribute, mappedType, FormatTypeScriptPropertyName, out tsType, out string errorReason))
+                {
+                    Location location = property.Locations.Length > 0 ? property.Locations[0] : Location.None;
+                    diagnostics.Add(new PropDiagnosticInfo(
+                        property.Name,
+                        typeSymbol.Name,
+                        errorReason,
+                        PropLocationInfo.FromLocation(location),
+                        DiagnosticDescriptors.InvalidKernCanAttribute.Id));
+                    continue;
+                }
+            }
+            else if (!TypeScriptTypeMapper.TryMap(mappedType, knownPropTypeNames, out tsType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
             {
                 Location location = property.Locations.Length > 0 ? property.Locations[0] : Location.None;
                 string unsupportedTypeName = property.Type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
@@ -85,7 +103,7 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
         }
 
         PropTypeModel model = new(typeSymbol.Name, fields);
-        return new PropExtractionResult(model, diagnostics);
+        return new PropExtractionResult(model, diagnostics, usesPaginated, usesCursorPage, usesSearchHit);
     }
 
     private static List<IPropertySymbol> CollectPublicInstanceProperties(
@@ -146,16 +164,28 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
     {
         List<PropTypeModel> types = [];
         HashSet<string> seenTypes = new(StringComparer.Ordinal);
+        bool usesPaginated = false;
+        bool usesCursorPage = false;
+        bool usesSearchHit = false;
 
         for (int i = 0; i < results.Length; i++)
         {
             PropExtractionResult result = results[i];
+            usesPaginated |= result.UsesPaginated;
+            usesCursorPage |= result.UsesCursorPage;
+            usesSearchHit |= result.UsesSearchHit;
 
             for (int d = 0; d < result.Diagnostics.Count; d++)
             {
                 PropDiagnosticInfo diagnosticInfo = result.Diagnostics[d];
+                DiagnosticDescriptor descriptor = string.Equals(
+                    diagnosticInfo.DiagnosticId,
+                    DiagnosticDescriptors.InvalidKernCanAttribute.Id,
+                    StringComparison.Ordinal)
+                    ? DiagnosticDescriptors.InvalidKernCanAttribute
+                    : DiagnosticDescriptors.UnsupportedPropType;
                 productionContext.ReportDiagnostic(Diagnostic.Create(
-                    DiagnosticDescriptors.UnsupportedPropType,
+                    descriptor,
                     diagnosticInfo.Location.ToLocation(),
                     diagnosticInfo.PropertyName,
                     diagnosticInfo.TypeName,
@@ -168,21 +198,72 @@ public sealed class KernPropsTypeScriptGenerator : IIncrementalGenerator
             }
         }
 
-        types.Sort(static (left, right) => string.CompareOrdinal(left.TypeName, right.TypeName));
+        List<KeyValuePair<string, string>> renderedInterfaces = new(types.Count + 4);
+        for (int i = 0; i < types.Count; i++)
+        {
+            PropTypeModel typeModel = types[i];
+            renderedInterfaces.Add(new KeyValuePair<string, string>(typeModel.TypeName, RenderInterface(typeModel)));
+        }
 
-        List<KeyValuePair<string, string>> renderedInterfaces = new(types.Count);
+        if (usesCursorPage && seenTypes.Add("CursorPage"))
+        {
+            renderedInterfaces.Add(new KeyValuePair<string, string>(
+                "CursorPage",
+                "export interface CursorPage<T> {\n" +
+                "  readonly items: readonly T[];\n" +
+                "  readonly perPage: number;\n" +
+                "  readonly nextCursor: string | null;\n" +
+                "  readonly prevCursor: string | null;\n" +
+                "  readonly hasMore: boolean;\n" +
+                "}"));
+        }
+
+        if (usesPaginated && seenTypes.Add("Paginated"))
+        {
+            renderedInterfaces.Add(new KeyValuePair<string, string>(
+                "Paginated",
+                "export interface Paginated<T> {\n" +
+                "  readonly items: readonly T[];\n" +
+                "  readonly page: number;\n" +
+                "  readonly perPage: number;\n" +
+                "  readonly total: number;\n" +
+                "  readonly totalPages: number;\n" +
+                "  readonly hasNext: boolean;\n" +
+                "  readonly hasPrevious: boolean;\n" +
+                "}"));
+        }
+
+        if (usesSearchHit && seenTypes.Add("SearchHeadlineSegment"))
+        {
+            renderedInterfaces.Add(new KeyValuePair<string, string>(
+                "SearchHeadlineSegment",
+                "export interface SearchHeadlineSegment {\n" +
+                "  readonly text: string;\n" +
+                "  readonly isMatch: boolean;\n" +
+                "}"));
+        }
+
+        if (usesSearchHit && seenTypes.Add("SearchHit"))
+        {
+            renderedInterfaces.Add(new KeyValuePair<string, string>(
+                "SearchHit",
+                "export interface SearchHit<T> {\n" +
+                "  readonly item: T;\n" +
+                "  readonly rank: number;\n" +
+                "  readonly headline: readonly SearchHeadlineSegment[];\n" +
+                "}"));
+        }
+
+        renderedInterfaces.Sort(static (left, right) => string.CompareOrdinal(left.Key, right.Key));
+
         StringBuilder fullContent = new();
         fullContent.Append("// <auto-generated />\n");
         fullContent.Append("// Generated by Kern.Generators from [KernProps] types. Do not edit manually.\n");
 
-        for (int i = 0; i < types.Count; i++)
+        for (int i = 0; i < renderedInterfaces.Count; i++)
         {
-            PropTypeModel typeModel = types[i];
-            string renderedInterface = RenderInterface(typeModel);
-            renderedInterfaces.Add(new KeyValuePair<string, string>(typeModel.TypeName, renderedInterface));
-
             fullContent.Append('\n');
-            fullContent.Append(renderedInterface);
+            fullContent.Append(renderedInterfaces[i].Value);
             fullContent.Append('\n');
         }
 

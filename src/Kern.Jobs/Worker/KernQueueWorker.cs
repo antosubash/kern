@@ -1,20 +1,17 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Channels;
 using Kern.Core.Diagnostics;
+using Kern.Core.Locks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 
 namespace Kern.Jobs.Worker;
 
 public sealed class KernQueueWorker
 {
-    private const int _maxErrorMessageLength = 512;
     private static readonly TimeSpan _transientRetryDelay = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan _settlementTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IQueueDriver _driver;
     private readonly KernJobRegistry _registry;
@@ -22,6 +19,8 @@ public sealed class KernQueueWorker
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<KernQueueWorker> _logger;
+    private readonly IKernLock? _distributedLock;
+    private readonly KernQueueWorkerSettlement _settlement;
 
     public KernQueueWorker(
         IQueueDriver driver,
@@ -29,7 +28,8 @@ public sealed class KernQueueWorker
         KernJobsOptions options,
         IServiceScopeFactory scopeFactory,
         TimeProvider timeProvider,
-        ILogger<KernQueueWorker> logger)
+        ILogger<KernQueueWorker> logger,
+        IKernLock? distributedLock = null)
     {
         ArgumentNullException.ThrowIfNull(driver);
         ArgumentNullException.ThrowIfNull(registry);
@@ -44,6 +44,8 @@ public sealed class KernQueueWorker
         _scopeFactory = scopeFactory;
         _timeProvider = timeProvider;
         _logger = logger;
+        _distributedLock = distributedLock;
+        _settlement = new KernQueueWorkerSettlement(driver, timeProvider, logger);
     }
 
     public async Task<int> ProcessOnceAsync(string? queue = null, CancellationToken cancellationToken = default)
@@ -78,18 +80,28 @@ public sealed class KernQueueWorker
         return claimed.Count;
     }
 
-    public async Task RunAsync(
+    public Task RunAsync(
         string? queue = null,
         int? concurrency = null,
         int? batchSize = null,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(queue, concurrency, batchSize, shutdownDrainTimeout: null, cancellationToken);
+
+    public async Task RunAsync(
+        string? queue,
+        int? concurrency,
+        int? batchSize,
+        TimeSpan? shutdownDrainTimeout,
         CancellationToken cancellationToken = default)
     {
         string targetQueue = ValidateQueue(queue ?? _options.DefaultQueue);
         int workerCount = concurrency ?? _options.MaxConcurrency;
         int effectiveBatchSize = batchSize ?? _options.BatchSize;
+        TimeSpan effectiveDrainTimeout = shutdownDrainTimeout ?? _options.ShutdownDrainTimeout;
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workerCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(effectiveBatchSize);
+        ArgumentOutOfRangeException.ThrowIfLessThan(effectiveDrainTimeout, TimeSpan.Zero);
 
         if (!await EnsureSchemaWithRetryAsync(cancellationToken))
         {
@@ -105,20 +117,22 @@ public sealed class KernQueueWorker
                 SingleReader = false
             });
 
+        using CancellationTokenSource inFlightCts = new();
         Task[] consumers = new Task[workerCount];
         for (int i = 0; i < workerCount; i++)
         {
-            consumers[i] = ConsumeLoopAsync(channel.Reader, cancellationToken);
+            consumers[i] = ConsumeLoopAsync(channel.Reader, cancellationToken, inFlightCts.Token);
         }
 
         try
         {
-            await ClaimLoopAsync(targetQueue, effectiveBatchSize, channel.Writer, cancellationToken);
+            await ClaimLoopAsync(targetQueue, effectiveBatchSize, channelCapacity, channel.Reader, channel.Writer, cancellationToken);
         }
         finally
         {
             channel.Writer.TryComplete();
-            await Task.WhenAll(consumers);
+            await DrainUnreadAsync(channel.Reader);
+            await AwaitConsumersWithDrainAsync(consumers, inFlightCts, effectiveDrainTimeout);
             await DrainUnreadAsync(channel.Reader);
         }
     }
@@ -136,9 +150,9 @@ public sealed class KernQueueWorker
             {
                 return false;
             }
-            catch (Exception ex) when (IsTransient(ex))
+            catch (Exception ex) when (KernQueueWorkerSettlement.IsTransient(ex))
             {
-                LogTransientWarning("ensure schema", ex);
+                _settlement.LogTransientWarning("ensure schema", ex);
                 if (!await DelayTransientAsync(cancellationToken))
                 {
                     return false;
@@ -152,6 +166,8 @@ public sealed class KernQueueWorker
     private async Task ClaimLoopAsync(
         string queue,
         int batchSize,
+        int channelCapacity,
+        ChannelReader<ReservedJob> reader,
         ChannelWriter<ReservedJob> writer,
         CancellationToken cancellationToken)
     {
@@ -170,9 +186,22 @@ public sealed class KernQueueWorker
                     lastReapTimestamp = _timeProvider.GetTimestamp();
                 }
 
+                // Wait for channel capacity before reserving so leases do not sit idle without heartbeats.
+                int availableSlots = channelCapacity - reader.Count;
+                if (availableSlots <= 0)
+                {
+                    if (!await writer.WaitToWriteAsync(cancellationToken))
+                    {
+                        break;
+                    }
+
+                    availableSlots = channelCapacity - reader.Count;
+                }
+
+                int claimSize = Math.Clamp(availableSlots, 1, batchSize);
                 IReadOnlyList<ReservedJob> claimed = await _driver.ReserveBatchAsync(
                     queue,
-                    batchSize,
+                    claimSize,
                     _options.Lease,
                     _options.WorkerId,
                     cancellationToken);
@@ -180,10 +209,23 @@ public sealed class KernQueueWorker
                 if (claimed.Count > 0)
                 {
                     idleDelay = _options.IdlePollMin;
-
-                    foreach (ReservedJob job in claimed)
+                    for (int i = 0; i < claimed.Count; i++)
                     {
-                        await writer.WriteAsync(job, cancellationToken);
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            await ReleaseBatchAsync(claimed, i);
+                            return;
+                        }
+
+                        try
+                        {
+                            await writer.WriteAsync(claimed[i], cancellationToken);
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            await ReleaseBatchAsync(claimed, i);
+                            return;
+                        }
                     }
 
                     continue;
@@ -199,9 +241,9 @@ public sealed class KernQueueWorker
             {
                 break;
             }
-            catch (Exception ex) when (IsTransient(ex))
+            catch (Exception ex) when (KernQueueWorkerSettlement.IsTransient(ex))
             {
-                LogTransientWarning("claim batch", ex);
+                _settlement.LogTransientWarning("claim batch", ex);
                 if (!await DelayTransientAsync(cancellationToken))
                 {
                     break;
@@ -210,18 +252,61 @@ public sealed class KernQueueWorker
         }
     }
 
-    private async Task ConsumeLoopAsync(ChannelReader<ReservedJob> reader, CancellationToken cancellationToken)
+    private async Task ConsumeLoopAsync(
+        ChannelReader<ReservedJob> reader,
+        CancellationToken stopClaimingToken,
+        CancellationToken inFlightToken)
     {
-        try
+        await foreach (ReservedJob job in reader.ReadAllAsync(CancellationToken.None))
         {
-            await foreach (ReservedJob job in reader.ReadAllAsync(cancellationToken))
+            if (stopClaimingToken.IsCancellationRequested)
             {
-                await ExecuteJobAsync(job, cancellationToken);
+                await _settlement.TryReleaseAsync(job, TimeSpan.Zero, preserveAttempt: true);
+                break;
             }
+
+            await ExecuteJobAsync(job, inFlightToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    }
+
+    private async Task AwaitConsumersWithDrainAsync(
+        Task[] consumers,
+        CancellationTokenSource inFlightCts,
+        TimeSpan drainTimeout)
+    {
+        Task allConsumers = Task.WhenAll(consumers);
+        if (allConsumers.IsCompleted)
         {
-            // Graceful shutdown requested.
+            await allConsumers;
+            return;
+        }
+
+        if (drainTimeout == TimeSpan.Zero)
+        {
+            await inFlightCts.CancelAsync();
+            await allConsumers;
+            return;
+        }
+
+        using CancellationTokenSource delayCts = new();
+        Task delayTask = Task.Delay(drainTimeout, _timeProvider, delayCts.Token);
+        Task finished = await Task.WhenAny(allConsumers, delayTask);
+        if (finished == allConsumers)
+        {
+            await delayCts.CancelAsync();
+            await allConsumers;
+            return;
+        }
+
+        await inFlightCts.CancelAsync();
+        await allConsumers;
+    }
+
+    private async Task ReleaseBatchAsync(IReadOnlyList<ReservedJob> claimed, int startIndex)
+    {
+        for (int i = startIndex; i < claimed.Count; i++)
+        {
+            await _settlement.TryReleaseAsync(claimed[i], TimeSpan.Zero, preserveAttempt: true);
         }
     }
 
@@ -229,7 +314,7 @@ public sealed class KernQueueWorker
     {
         while (reader.TryRead(out ReservedJob? job))
         {
-            await TryReleaseAsync(job, TimeSpan.Zero);
+            await _settlement.TryReleaseAsync(job, TimeSpan.Zero, preserveAttempt: true);
         }
     }
 
@@ -252,52 +337,97 @@ public sealed class KernQueueWorker
                     job.JobType);
             }
 
-            await TryFailAsync(
-                job,
-                "UnregisteredJobException",
-                $"Job type '{job.JobType}' is not registered.");
-            RecordJobTelemetry(activity, job, "unregistered", startTimestamp);
+            await _settlement.TryFailAsync(job, "UnregisteredJobException", $"Job type '{job.JobType}' is not registered.");
+            _settlement.RecordTelemetry(activity, job, "unregistered", startTimestamp);
             return;
         }
 
         using CancellationTokenSource? timeoutCts = registration.Options.Timeout is { } timeout
             ? new CancellationTokenSource(timeout, _timeProvider)
             : null;
-
         using CancellationTokenSource jobCts = timeoutCts is not null
             ? CancellationTokenSource.CreateLinkedTokenSource(hostCancellationToken, timeoutCts.Token)
             : CancellationTokenSource.CreateLinkedTokenSource(hostCancellationToken);
-
         using CancellationTokenSource heartbeatStopCts = new();
-        int leaseLostFlag = 0;
 
-        Task heartbeatTask = RenewLeaseLoopAsync(
-            job,
-            () =>
-            {
-                Volatile.Write(ref leaseLostFlag, 1);
-                try
-                {
-                    jobCts.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // Execution completed concurrently with lease loss.
-                }
-            },
-            heartbeatStopCts.Token);
+        int leaseLostFlag = 0;
+        IKernLockLease? overlapLease = null;
+        Task? heartbeatTask = null;
 
         bool succeeded = false;
+        bool overlapDeferred = false;
+        TimeSpan overlapDeferredDelay = registration.Options.OverlapReleaseDelay;
         bool permanentFailure = false;
         bool timedOut = false;
         Exception? failureException = null;
 
         try
         {
-            await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
             KernJobRegistry.IJobInvoker invoker = _registry.GetInvoker(registration);
-            await invoker.InvokeAsync(scope.ServiceProvider, job.PayloadJson, jobCts.Token);
-            succeeded = true;
+            object deserializedJob = invoker.Deserialize(job.PayloadJson);
+
+            KernJobOverlapLock.OverlapLockResult lockResult = await KernJobOverlapLock.TryAcquireAsync(
+                _distributedLock,
+                registration,
+                deserializedJob,
+                activity,
+                jobCts.Token);
+
+            if (!lockResult.IsAcquired)
+            {
+                overlapDeferred = true;
+            }
+            else
+            {
+                overlapLease = lockResult.Lease;
+                await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+                KernJobExecutionContext? execContext = scope.ServiceProvider.GetService<KernJobExecutionContext>();
+                if (execContext is not null)
+                {
+                    execContext.JobId = job.Id;
+                    execContext.Attempt = job.Attempts;
+                    execContext.MaxAttempts = job.MaxAttempts;
+                }
+
+                heartbeatTask = RenewLeaseLoopAsync(
+                    job,
+                    overlapLease,
+                    registration.Options.OverlapLockTtl,
+                    execContext,
+                    () =>
+                    {
+                        Volatile.Write(ref leaseLostFlag, 1);
+                        try
+                        {
+                            jobCts.Cancel();
+                        }
+                        catch (ObjectDisposedException)
+                        {
+                            // Execution completed concurrently with lease loss.
+                        }
+                    },
+                    heartbeatStopCts.Token);
+
+                try
+                {
+                    await invoker.InvokeAsync(scope.ServiceProvider, deserializedJob, jobCts.Token);
+                    if (execContext?.OverlapDeferredDelay is { } deferredDelay)
+                    {
+                        overlapDeferred = true;
+                        overlapDeferredDelay = deferredDelay;
+                    }
+                    else
+                    {
+                        succeeded = true;
+                    }
+                }
+                finally
+                {
+                    await heartbeatStopCts.CancelAsync();
+                    await heartbeatTask;
+                    heartbeatTask = null;
+                }
+            }
         }
         catch (JsonException ex)
         {
@@ -325,83 +455,37 @@ public sealed class KernQueueWorker
         }
         finally
         {
-            await heartbeatStopCts.CancelAsync();
-            await heartbeatTask;
-        }
-
-        if (Volatile.Read(ref leaseLostFlag) != 0)
-        {
-            if (_logger.IsEnabled(LogLevel.Warning))
+            if (heartbeatTask is not null)
             {
-                _logger.LogWarning(
-                    "Skipping settlement for job {JobId} ('{JobType}') because lease was lost.",
-                    job.Id,
-                    job.JobType);
+                await heartbeatStopCts.CancelAsync();
+                await heartbeatTask;
             }
 
-            RecordJobTelemetry(activity, job, "lease_lost", startTimestamp);
-            return;
+            if (overlapLease is not null)
+            {
+                await overlapLease.DisposeAsync();
+            }
         }
 
-        if (succeeded)
-        {
-            await TryAckAsync(job);
-            RecordJobTelemetry(activity, job, "succeeded", startTimestamp);
-            return;
-        }
-
-        if (failureException is null)
-        {
-            await TryReleaseAsync(job, TimeSpan.Zero);
-            RecordJobTelemetry(activity, job, "cancelled", startTimestamp);
-            return;
-        }
-
-        if (permanentFailure)
-        {
-            // Never propagate JsonException messages because they can include raw job payload fragments.
-            await TryFailAsync(job, failureException.GetType().Name, "Job payload could not be deserialized.");
-            RecordJobTelemetry(activity, job, "failed", startTimestamp);
-            return;
-        }
-
-        if (job.Attempts < job.MaxAttempts)
-        {
-            TimeSpan delay = GetBackoffDelay(registration.Options.Backoff, job.Attempts);
-            await TryReleaseAsync(job, delay);
-            RecordJobTelemetry(activity, job, "retried", startTimestamp);
-            return;
-        }
-
-        string exceptionType = timedOut ? nameof(TimeoutException) : failureException.GetType().Name;
-        string message = timedOut
-            ? $"Job exceeded configured timeout of {registration.Options.Timeout?.ToString("c", CultureInfo.InvariantCulture)}."
-            : SanitizeMessage(failureException.Message);
-
-        await TryFailAsync(job, exceptionType, message);
-        RecordJobTelemetry(activity, job, "failed", startTimestamp);
-    }
-
-    private void RecordJobTelemetry(Activity? activity, ReservedJob job, string outcome, long startTimestamp)
-    {
-        activity?.SetTag("kern.job.outcome", outcome);
-        if (outcome is "failed" or "unregistered")
-        {
-            activity?.SetStatus(ActivityStatusCode.Error);
-        }
-
-        TagList tags = new()
-        {
-            { "kern.job.type", job.JobType },
-            { "kern.job.queue", job.Queue },
-            { "kern.job.outcome", outcome },
-        };
-        KernDiagnostics.JobsExecuted.Add(1, tags);
-        KernDiagnostics.JobDurationMs.Record(_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds, tags);
+        await _settlement.SettleAsync(
+            job,
+            registration,
+            activity,
+            startTimestamp,
+            Volatile.Read(ref leaseLostFlag) != 0,
+            overlapDeferred,
+            overlapDeferredDelay,
+            succeeded,
+            permanentFailure,
+            timedOut,
+            failureException);
     }
 
     private async Task RenewLeaseLoopAsync(
         ReservedJob job,
+        IKernLockLease? overlapLease,
+        TimeSpan overlapLockTtl,
+        KernJobExecutionContext? execContext,
         Action onLeaseLost,
         CancellationToken stopToken)
     {
@@ -413,70 +497,46 @@ public sealed class KernQueueWorker
             {
                 try
                 {
-                    bool renewed = await _driver.RenewLeaseAsync(
-                        job.Id,
-                        job.LeaseToken,
-                        _options.Lease,
-                        stopToken);
-
+                    bool renewed = await _driver.RenewLeaseAsync(job.Id, job.LeaseToken, _options.Lease, stopToken);
                     if (!renewed)
                     {
                         onLeaseLost();
                         return;
+                    }
+
+                    if (overlapLease is not null)
+                    {
+                        bool lockRenewed = await overlapLease.RenewAsync(overlapLockTtl, stopToken);
+                        if (!lockRenewed)
+                        {
+                            onLeaseLost();
+                            return;
+                        }
+                    }
+
+                    if (execContext is not null)
+                    {
+                        bool innerLockRenewed = await execContext.RenewActiveOverlapLeaseAsync(stopToken);
+                        if (!innerLockRenewed)
+                        {
+                            onLeaseLost();
+                            return;
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
                 {
                     return;
                 }
-                catch (Exception ex) when (IsTransient(ex))
+                catch (Exception ex) when (KernQueueWorkerSettlement.IsTransient(ex))
                 {
-                    LogTransientWarning("renew lease", ex);
+                    _settlement.LogTransientWarning("renew lease", ex);
                 }
             }
         }
         catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
         {
             // Heartbeat stopped cleanly.
-        }
-    }
-
-    private async Task TryAckAsync(ReservedJob job)
-    {
-        using CancellationTokenSource cts = new(_settlementTimeout);
-        try
-        {
-            await _driver.AckAsync(job.Id, job.LeaseToken, cts.Token);
-        }
-        catch (Exception ex) when (IsTransient(ex) || ex is OperationCanceledException)
-        {
-            LogTransientWarning("acknowledge job", ex);
-        }
-    }
-
-    private async Task TryReleaseAsync(ReservedJob job, TimeSpan delay)
-    {
-        using CancellationTokenSource cts = new(_settlementTimeout);
-        try
-        {
-            await _driver.ReleaseAsync(job.Id, job.LeaseToken, delay, cts.Token);
-        }
-        catch (Exception ex) when (IsTransient(ex) || ex is OperationCanceledException)
-        {
-            LogTransientWarning("release job", ex);
-        }
-    }
-
-    private async Task TryFailAsync(ReservedJob job, string exceptionType, string exceptionMessage)
-    {
-        using CancellationTokenSource cts = new(_settlementTimeout);
-        try
-        {
-            await _driver.FailAsync(job.Id, job.LeaseToken, exceptionType, exceptionMessage, cts.Token);
-        }
-        catch (Exception ex) when (IsTransient(ex) || ex is OperationCanceledException)
-        {
-            LogTransientWarning("fail job", ex);
         }
     }
 
@@ -506,17 +566,6 @@ public sealed class KernQueueWorker
         return jittered > _options.IdlePollMax ? _options.IdlePollMax : jittered;
     }
 
-    private void LogTransientWarning(string operation, Exception ex)
-    {
-        if (_logger.IsEnabled(LogLevel.Warning))
-        {
-            _logger.LogWarning(
-                "Transient error during {Operation} ({ExceptionType}); retrying.",
-                operation,
-                ex.GetType().Name);
-        }
-    }
-
     private static string ValidateQueue(string queue)
     {
         if (!KernJobsValidator.IsValidQueueName(queue))
@@ -527,32 +576,5 @@ public sealed class KernQueueWorker
         }
 
         return queue;
-    }
-
-    private static bool IsTransient(Exception ex) =>
-        ex is NpgsqlException or TimeoutException or InvalidOperationException;
-
-    private static TimeSpan GetBackoffDelay(IReadOnlyList<TimeSpan> backoff, int attempts)
-    {
-        if (backoff.Count == 0)
-        {
-            return TimeSpan.Zero;
-        }
-
-        int index = Math.Clamp(attempts - 1, 0, backoff.Count - 1);
-        return backoff[index];
-    }
-
-    private static string SanitizeMessage(string message)
-    {
-        if (string.IsNullOrWhiteSpace(message))
-        {
-            return "Job execution failed.";
-        }
-
-        string singleLine = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return singleLine.Length > _maxErrorMessageLength
-            ? singleLine[.._maxErrorMessageLength]
-            : singleLine;
     }
 }

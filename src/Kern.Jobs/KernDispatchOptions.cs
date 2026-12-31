@@ -7,4 +7,6 @@ public sealed class KernDispatchOptions
     public TimeSpan? Delay { get; set; }
 
     public string? DeduplicationKey { get; set; }
+
+    public KernUniqueBehavior? UniqueBehavior { get; set; }
 }

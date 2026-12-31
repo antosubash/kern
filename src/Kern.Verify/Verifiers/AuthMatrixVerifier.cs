@@ -40,6 +40,7 @@ public sealed class AuthMatrixVerifier : IKernVerifier
         IReadOnlyDictionary<string, DiscoveredEndpoint> endpoints = DiscoverEndpoints(
             dataSources,
             context.AppOptions.HealthPath,
+            context.AppOptions.ReadinessPath,
             matrix.IgnoredRoutePrefixes);
 
         List<VerifyAuthMatrixCellResult> cells = [];
@@ -127,12 +128,18 @@ public sealed class AuthMatrixVerifier : IKernVerifier
             }
         }
 
+        // 4. Execute fail-closed Persona x Resource x Action policy matrix.
+        List<VerifyAuthMatrixCellResult> resourceCells =
+            await ResourceAuthMatrixEvaluator.EvaluateAsync(context, matrix, personas, cancellationToken);
+        cells.AddRange(resourceCells);
+
         int failedCount = cells.Count(static cell => !cell.Passed);
         int passedCount = cells.Count - failedCount;
 
         context.Evidence
             .Add("discoveredEndpoints", endpoints.Count)
             .Add("matrixRules", matrix.Rules.Count)
+            .Add("resourceRules", matrix.ResourceRules.Count)
             .Add("personas", string.Join(", ", personas.Select(static p => p.Name)))
             .Add("cellsEvaluated", cells.Count)
             .Add("cellsFailed", failedCount);
@@ -467,6 +474,7 @@ public sealed class AuthMatrixVerifier : IKernVerifier
     private static Dictionary<string, DiscoveredEndpoint> DiscoverEndpoints(
         IEnumerable<EndpointDataSource> dataSources,
         string? healthPath,
+        string? readinessPath,
         IList<string> ignoredPrefixes)
     {
         Dictionary<string, DiscoveredEndpoint> result = new(StringComparer.OrdinalIgnoreCase);
@@ -487,7 +495,7 @@ public sealed class AuthMatrixVerifier : IKernVerifier
                     pattern = "/" + pattern;
                 }
 
-                if (ShouldIgnoreEndpoint(routeEndpoint, pattern, healthPath, ignoredPrefixes))
+                if (ShouldIgnoreEndpoint(routeEndpoint, pattern, healthPath, readinessPath, ignoredPrefixes))
                 {
                     continue;
                 }
@@ -515,10 +523,11 @@ public sealed class AuthMatrixVerifier : IKernVerifier
         RouteEndpoint endpoint,
         string pattern,
         string? healthPath,
+        string? readinessPath,
         IList<string> ignoredPrefixes)
     {
-        if (!string.IsNullOrWhiteSpace(healthPath)
-            && string.Equals(pattern, healthPath, StringComparison.OrdinalIgnoreCase))
+        if ((!string.IsNullOrWhiteSpace(healthPath) && string.Equals(pattern, healthPath, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(readinessPath) && string.Equals(pattern, readinessPath, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }

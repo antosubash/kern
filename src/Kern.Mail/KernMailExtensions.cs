@@ -21,6 +21,8 @@ public static class KernMailExtensions
         services.AddSingleton(options);
         services.AddSingleton<IKernMailTemplateRenderer, RazorMailTemplateRenderer>();
         services.AddScoped<IKernMailer, KernMailer>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Core.Notifications.INotificationChannel, Notifications.MailNotificationChannel>());
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.MailOutboxHandler>());
 
         if (options.TransportFactory is not null)
         {
@@ -46,6 +48,14 @@ public static class KernMailExtensions
                 options,
                 sp.GetService<TimeProvider>()));
             services.AddSingleton<IMailTransport>(static sp => sp.GetRequiredService<InMemoryMailTransport>());
+        }
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Kern.Core.Health.IKernDoctorCheck, MailDoctorCheck>());
+
+        if (options.RegisterHealthCheck)
+        {
+            services.AddHealthChecks()
+                .AddCheck<KernMailHealthCheck>("kern_mail", tags: [Kern.Core.Health.KernHealthTags.Ready]);
         }
 
         return services;

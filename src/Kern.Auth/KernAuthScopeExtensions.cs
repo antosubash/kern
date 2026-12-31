@@ -19,7 +19,7 @@ public static class KernAuthScopeExtensions
 
         return builder
             .RequireAuthenticatedUser()
-            .RequireAssertion(context => HasAllScopes(context.User, validated, requireApiToken: false));
+            .AddRequirements(new KernScopeAuthorizationRequirement(validated, requireApiTokenOnly: false));
     }
 
     /// <summary>
@@ -36,7 +36,37 @@ public static class KernAuthScopeExtensions
         return builder
             .AddAuthenticationSchemes(KernAuthDefaults.ApiTokenScheme)
             .RequireAuthenticatedUser()
-            .RequireAssertion(context => HasAllScopes(context.User, validated, requireApiToken: true));
+            .AddRequirements(new KernScopeAuthorizationRequirement(validated, requireApiTokenOnly: true));
+    }
+
+    private sealed class KernScopeAuthorizationRequirement :
+        AuthorizationHandler<KernScopeAuthorizationRequirement>,
+        IAuthorizationRequirement,
+        Kern.Core.Authorization.IKernScopeRequirement
+    {
+        private readonly string[] _scopes;
+
+        public KernScopeAuthorizationRequirement(string[] scopes, bool requireApiTokenOnly)
+        {
+            _scopes = scopes;
+            RequireApiTokenOnly = requireApiTokenOnly;
+        }
+
+        public IReadOnlyList<string> Scopes => _scopes;
+
+        public bool RequireApiTokenOnly { get; }
+
+        protected override Task HandleRequirementAsync(
+            AuthorizationHandlerContext context,
+            KernScopeAuthorizationRequirement requirement)
+        {
+            if (HasAllScopes(context.User, requirement._scopes, requirement.RequireApiTokenOnly))
+            {
+                context.Succeed(requirement);
+            }
+
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>

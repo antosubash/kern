@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\samples\Kern.Playground\Kern.Playground.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Admin\Kern.Admin.csproj" />
     <ProjectReference Include="..\..\src\Kern.AI\Kern.AI.csproj" />
     <ProjectReference Include="..\..\src\Kern.Auth\Kern.Auth.csproj" />
     <ProjectReference Include="..\..\src\Kern.Cache\Kern.Cache.csproj" />
@@ -35,11 +36,21 @@
     <ProjectReference Include="..\..\src\Kern.Realtime\Kern.Realtime.csproj" />
     <ProjectReference Include="..\..\src\Kern.Redis\Kern.Redis.csproj" />
     <ProjectReference Include="..\..\src\Kern.Storage\Kern.Storage.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Testing\Kern.Testing.csproj" />
     <ProjectReference Include="..\..\src\Kern.Verify\Kern.Verify.csproj" />
+    <ProjectReference Include="..\..\tools\Kern.LoadTest\Kern.LoadTest.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\samples\Kern.AppHost\KernAppHostOptions.cs" Link="AppHost\KernAppHostOptions.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Snapshots\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

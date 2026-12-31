@@ -146,13 +146,16 @@ jobs:
       - name: Verify C# formatting
         run: dotnet format Kern.slnx --no-restore --verify-no-changes
 
+      - name: Install Playwright Chromium
+        run: pwsh tests/Kern.Tests/bin/Debug/net11.0/playwright.ps1 install chromium --with-deps
+
       - name: Run test suite
         run: dotnet test --solution Kern.slnx --no-build
 
       - name: Release dry-run (changelog, version rules, pack all packages, scaffold smoke apps)
         run: bash scripts/release-dry-run.sh
 
-      - name: Pack all 13 Kern.* packages
+      - name: Pack all 18 Kern.* packages
         shell: bash
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -160,12 +163,25 @@ jobs:
           mkdir -p ./artifacts/nupkgs
           dotnet pack Kern.slnx -c Release --no-restore -o ./artifacts/nupkgs -warnaserror
           count="$(find ./artifacts/nupkgs -maxdepth 1 -type f -name "Kern.*.${RELEASE_VERSION}.nupkg" | wc -l | tr -d '[:space:]')"
-          if [[ "$count" != "13" ]]; then
-            echo "ERROR: Expected 13 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
+          if [[ "$count" != "18" ]]; then
+            echo "ERROR: Expected 18 Kern.*.${RELEASE_VERSION}.nupkg files, found $count." >&2
             ls -la ./artifacts/nupkgs >&2
             exit 1
           fi
           echo "OK: packed $count packages for version $RELEASE_VERSION."
+
+      - name: Run multi-node load test
+        shell: bash
+        run: |
+          mkdir -p ./artifacts
+          bash scripts/run-load-test.sh \
+            --duration 8 \
+            --warmup 1 \
+            --concurrency 8 \
+            --realtime-clients 4 \
+            --queue-jobs 100 \
+            --markdown-out ./artifacts/load-test-report.md \
+            --json-out ./artifacts/load-test-report.json
 
       - name: Assemble release notes
         shell: bash
@@ -173,6 +189,8 @@ jobs:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bash scripts/assemble-changelog.sh --version "$RELEASE_VERSION" > ./artifacts/release-notes.md
+          printf '\n' >> ./artifacts/release-notes.md
+          cat ./artifacts/load-test-report.md >> ./artifacts/release-notes.md
 
       - name: NuGet login (Trusted Publishing via OIDC)
         id: nuget_login

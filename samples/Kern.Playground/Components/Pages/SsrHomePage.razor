@@ -1,11 +1,19 @@
+@using System.Globalization
+@using Kern.Core.Notifications
+@using Kern.Core.Pagination
+@using Kern.Core.Search
+@using Kern.Core.UI
 @using Kern.Playground.Models
+@using Kern.Playground.Services
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="@EffectiveUiContext.HtmlLang">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@AppName — Blazor SSR</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4ed8'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='system-ui,sans-serif' font-size='20' font-weight='800' fill='%23fff'%3EK%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="@KernUiConventions.StylesheetPath" />
     <link rel="stylesheet" href="/css/kern.css" />
 </head>
 <body>
@@ -20,7 +28,11 @@
             <nav class="site-nav" aria-label="Primary navigation">
                 <a href="/">Home</a>
                 <a href="/tasks">Tasks</a>
+                <a href="/attachments">Attachments</a>
                 <a href="/ssr" aria-current="page">SSR</a>
+                <a href="/ssr/attachments">SSR Uploads</a>
+                <a href="/_kern/admin">Admin</a>
+                <KernNotificationBell UnreadCount="@UnreadNotifications" Href="/notifications" />
             </nav>
         </div>
     </header>
@@ -31,8 +43,8 @@
             <h1 id="ssr-heading">Server-rendered tasks overview</h1>
             <p class="lead">
                 This page is rendered directly through ASP.NET Core&apos;s native
-                <code>RazorComponentResult&lt;SsrHomePage&gt;</code> with semantic HTML and minimal CSS.
-                No script tags are shipped on this route.
+                <code>RazorComponentResult&lt;SsrHomePage&gt;</code> with semantic HTML,
+                <code>KernPager</code>, and minimal CSS. No script tags are shipped on this route.
             </p>
             <div class="actions">
                 <a class="btn btn-primary" href="/tasks">Manage tasks (Inertia)</a>
@@ -42,50 +54,224 @@
 
         <section class="card" aria-labelledby="tasks-heading">
             <div class="card-header">
-                <h2 id="tasks-heading">Current tasks</h2>
-                <span class="count-pill">@Tasks.Count total</span>
+                <div>
+                    <h2 id="tasks-heading">@(IsSearchMode ? "Search results" : "Current tasks")</h2>
+                    <span class="count-pill">@TotalTasks total · @EffectiveUiContext.TimeZoneLabel</span>
+                </div>
+
+                @if (!IsSearchMode)
+                {
+                    <div class="mode-toggle" role="group" aria-label="Pagination mode">
+                        <a class="mode-link @(IsCursorMode ? string.Empty : "mode-link-active")"
+                           href="@BuildModeUrl(TaskListRequestParser.OffsetMode)"
+                           aria-current="@(IsCursorMode ? null : "true")">
+                            Offset
+                        </a>
+                        <a class="mode-link @(IsCursorMode ? "mode-link-active" : string.Empty)"
+                           href="@BuildModeUrl(TaskListRequestParser.CursorMode)"
+                           aria-current="@(IsCursorMode ? "true" : null)">
+                            Cursor
+                        </a>
+                    </div>
+                }
             </div>
 
-            @if (Tasks.Count == 0)
+            <form method="get" action="/ssr" role="search" class="pager-toolbar search-toolbar" aria-label="Search tasks">
+                <label class="toolbar-field search-field">
+                    <span>Search</span>
+                    <input type="search"
+                           name="q"
+                           value="@SearchQuery"
+                           maxlength="@SearchDefaults.DefaultMaxQueryLength"
+                           placeholder="Search title or notes (supports &quot;phrase&quot;, OR, -exclude)"
+                           class="toolbar-input"
+                           required />
+                </label>
+
+                <input type="hidden" name="perPage" value="@PerPage" />
+
+                <button type="submit" class="btn btn-primary">Search</button>
+                @if (IsSearchMode)
+                {
+                    <a class="btn btn-secondary" href="/ssr">Clear</a>
+                }
+            </form>
+
+            @if (!IsSearchMode)
             {
-                <p class="empty-state">No tasks are currently stored. Visit the Inertia tasks page to add one.</p>
+                <form method="get" action="/ssr" class="pager-toolbar" aria-label="Sort and page size options">
+                    <input type="hidden" name="mode" value="@Mode" />
+
+                    <label class="toolbar-field">
+                        <span>Sort</span>
+                        <select name="sort" class="toolbar-select">
+                            <option value="@TaskPagination.SortId" selected="@(Sort == TaskPagination.SortId)">ID</option>
+                            <option value="@TaskPagination.SortTitle" selected="@(Sort == TaskPagination.SortTitle)">Title</option>
+                            <option value="@TaskPagination.SortCreatedAt" selected="@(Sort == TaskPagination.SortCreatedAt)">Created</option>
+                            <option value="@TaskPagination.SortDone" selected="@(Sort == TaskPagination.SortDone)">Status</option>
+                        </select>
+                    </label>
+
+                    <label class="toolbar-field">
+                        <span>Order</span>
+                        <select name="dir" class="toolbar-select">
+                            <option value="asc" selected="@(Direction == "asc")">Ascending</option>
+                            <option value="desc" selected="@(Direction == "desc")">Descending</option>
+                        </select>
+                    </label>
+
+                    <label class="toolbar-field">
+                        <span>Per page</span>
+                        <select name="perPage" class="toolbar-select">
+                            @foreach (int option in _perPageOptions)
+                            {
+                                <option value="@option" selected="@(PerPage == option)">@option</option>
+                            }
+                        </select>
+                    </label>
+
+                    <button type="submit" class="btn btn-secondary">Apply</button>
+                </form>
+            }
+
+            @if (IsSearchMode && SearchResults is not null)
+            {
+                if (SearchResults.Items.Count == 0)
+                {
+                    <p class="empty-state">No tasks matched &ldquo;@SearchQuery&rdquo;. Try fewer words or clear the search.</p>
+                }
+                else
+                {
+                    <div class="table-wrapper" role="region" aria-labelledby="tasks-heading" tabindex="0">
+                        <table class="tasks-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">ID</th>
+                                    <th scope="col">Match</th>
+                                    <th scope="col">Rank</th>
+                                    <th scope="col">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (SearchHit<TaskItem> hit in SearchResults.Items)
+                                {
+                                    <tr>
+                                        <td>@hit.Item.Id</td>
+                                        <td class="cell-wrap">
+                                            <p class="search-hit-title">@hit.Item.Title</p>
+                                            <p class="search-headline cell-muted">
+                                                @foreach (SearchHeadlineSegment segment in hit.Headline)
+                                                {
+                                                    if (segment.IsMatch)
+                                                    {
+                                                        <mark class="search-mark">@segment.Text</mark>
+                                                    }
+                                                    else
+                                                    {
+                                                        @segment.Text
+                                                    }
+                                                }
+                                            </p>
+                                        </td>
+                                        <td class="cell-nowrap">@hit.Rank.ToString("F3", CultureInfo.InvariantCulture)</td>
+                                        <td>
+                                            @if (hit.Item.Done)
+                                            {
+                                                <span class="status-badge status-done">Done</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="status-badge status-pending">Pending</span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <KernPager Page="@SearchResults.Page"
+                           TotalPages="@SearchResults.TotalPages"
+                           Total="@SearchResults.Total"
+                           PerPage="@SearchResults.PerPage"
+                           ShownCount="@SearchResults.Items.Count"
+                           HasPrevious="@SearchResults.HasPrevious"
+                           HasNext="@SearchResults.HasNext"
+                           AriaLabel="Tasks pagination"
+                           PreviousHref="@(SearchResults.HasPrevious ? BuildSearchPageUrl(Math.Min(SearchResults.Page - 1, Math.Max(1, SearchResults.TotalPages))) : null)"
+                           NextHref="@(SearchResults.HasNext ? BuildSearchPageUrl(SearchResults.Page + 1) : null)"
+                           PageHref="@BuildSearchPageUrl" />
             }
             else
             {
-                <div class="table-wrapper" role="region" aria-labelledby="tasks-heading" tabindex="0">
-                    <table class="tasks-table">
-                        <thead>
-                            <tr>
-                                <th scope="col">ID</th>
-                                <th scope="col">Title</th>
-                                <th scope="col">Notes</th>
-                                <th scope="col">Status</th>
-                                <th scope="col">Created (UTC)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (TaskItem task in Tasks)
-                            {
+                if (Items.Count == 0)
+                {
+                    <p class="empty-state">No tasks match this page. Adjust pagination or visit the Inertia tasks page to add one.</p>
+                }
+                else
+                {
+                    <div class="table-wrapper" role="region" aria-labelledby="tasks-heading" tabindex="0">
+                        <table class="tasks-table">
+                            <thead>
                                 <tr>
-                                    <td>@task.Id</td>
-                                    <td class="cell-wrap">@task.Title</td>
-                                    <td class="cell-wrap cell-muted">@(string.IsNullOrEmpty(task.Notes) ? "—" : task.Notes)</td>
-                                    <td>
-                                        @if (task.Done)
-                                        {
-                                            <span class="status-badge status-done">Done</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="status-badge status-pending">Pending</span>
-                                        }
-                                    </td>
-                                    <td class="cell-nowrap">@task.CreatedAt.ToUniversalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                    <th scope="col">ID</th>
+                                    <th scope="col">Title</th>
+                                    <th scope="col">Notes</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col">Created (@EffectiveUiContext.TimeZoneLabel)</th>
                                 </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+                            </thead>
+                            <tbody>
+                                @foreach (TaskItem task in Items)
+                                {
+                                    <tr>
+                                        <td>@task.Id</td>
+                                        <td class="cell-wrap">@task.Title</td>
+                                        <td class="cell-wrap cell-muted">@(string.IsNullOrEmpty(task.Notes) ? "—" : task.Notes)</td>
+                                        <td>
+                                            @if (task.Done)
+                                            {
+                                                <span class="status-badge status-done">Done</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="status-badge status-pending">Pending</span>
+                                            }
+                                        </td>
+                                        <td class="cell-nowrap">@EffectiveUiContext.FormatTimestamp(task.CreatedAt)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (IsCursorMode && CursorPage is not null)
+                {
+                    <KernPager IsCursor="true"
+                               AriaLabel="Tasks pagination"
+                               PerPage="@CursorPage.PerPage"
+                               ShownCount="@CursorPage.Items.Count"
+                               HasPrevious="@(CursorPage.PrevCursor is not null)"
+                               HasNext="@(CursorPage.HasMore && CursorPage.NextCursor is not null)"
+                               PreviousHref="@BuildCursorUrl(CursorPage.PrevCursor)"
+                               NextHref="@BuildCursorUrl(CursorPage.NextCursor)" />
+                }
+                else if (TasksPage is not null)
+                {
+                    <KernPager Page="@TasksPage.Page"
+                               TotalPages="@TasksPage.TotalPages"
+                               Total="@TasksPage.Total"
+                               PerPage="@TasksPage.PerPage"
+                               ShownCount="@TasksPage.Items.Count"
+                               HasPrevious="@TasksPage.HasPrevious"
+                               HasNext="@TasksPage.HasNext"
+                               AriaLabel="Tasks pagination"
+                               PreviousHref="@(TasksPage.HasPrevious ? BuildPageUrl(Math.Min(TasksPage.Page - 1, Math.Max(1, TasksPage.TotalPages))) : null)"
+                               NextHref="@(TasksPage.HasNext ? BuildPageUrl(TasksPage.Page + 1) : null)"
+                               PageHref="@BuildPageUrl" />
+                }
             }
         </section>
     </main>
@@ -93,16 +279,107 @@
     <footer class="site-footer">
         <div class="container footer-inner">
             <span>@AppName · Rendered on .NET 11</span>
-            <span><a href="/up">Health check</a></span>
+            <span><a href="/up">Liveness</a> · <a href="/ready">Readiness</a> · Time zone: @EffectiveUiContext.TimeZoneLabel</span>
         </div>
     </footer>
 </body>
 </html>
 
 @code {
+    private static readonly int[] _perPageOptions = [2, 5, 10, 20];
+
     [Parameter]
     public string AppName { get; set; } = "Kern Playground";
 
     [Parameter]
-    public IReadOnlyList<TaskItem> Tasks { get; set; } = [];
+    public string Mode { get; set; } = TaskListRequestParser.OffsetMode;
+
+    [Parameter]
+    public string Sort { get; set; } = TaskPagination.SortId;
+
+    [Parameter]
+    public string Direction { get; set; } = "asc";
+
+    [Parameter]
+    public int PerPage { get; set; } = TaskPagination.DefaultPerPage;
+
+    [Parameter]
+    public int TotalTasks { get; set; }
+
+    [Parameter]
+    public Paginated<TaskItem>? TasksPage { get; set; }
+
+    [Parameter]
+    public CursorPage<TaskItem>? CursorPage { get; set; }
+
+    [Parameter]
+    public string? SearchQuery { get; set; }
+
+    [Parameter]
+    public string SearchConfig { get; set; } = SearchDefaults.DefaultConfig;
+
+    [Parameter]
+    public Paginated<SearchHit<TaskItem>>? SearchResults { get; set; }
+
+    [Parameter]
+    public KernUiContext? UiContext { get; set; }
+
+    [Parameter]
+    public long UnreadNotifications { get; set; }
+
+    private KernUiContext EffectiveUiContext => UiContext ?? KernUiContext.Default;
+
+    private bool IsSearchMode => !string.IsNullOrEmpty(SearchQuery) && SearchResults is not null;
+
+    private bool IsCursorMode =>
+        string.Equals(Mode, TaskListRequestParser.CursorMode, StringComparison.OrdinalIgnoreCase);
+
+    private IReadOnlyList<TaskItem> Items =>
+        IsCursorMode
+            ? CursorPage?.Items ?? []
+            : TasksPage?.Items ?? [];
+
+    private string BuildModeUrl(string targetMode) =>
+        KernPager.BuildQueryHref(
+            "/ssr",
+            [
+                new("mode", targetMode),
+                new("sort", Sort),
+                new("dir", Direction),
+                new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+            ]);
+
+    private string BuildPageUrl(int page) =>
+        KernPager.BuildQueryHref(
+            "/ssr",
+            [
+                new("mode", TaskListRequestParser.OffsetMode),
+                new("page", page.ToString(CultureInfo.InvariantCulture)),
+                new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+                new("sort", Sort),
+                new("dir", Direction),
+            ]);
+
+    private string BuildSearchPageUrl(int page) =>
+        KernPager.BuildQueryHref(
+            "/ssr",
+            [
+                new("q", SearchQuery ?? string.Empty),
+                new("config", SearchConfig),
+                new("page", page.ToString(CultureInfo.InvariantCulture)),
+                new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+            ]);
+
+    private string? BuildCursorUrl(string? cursor) =>
+        string.IsNullOrEmpty(cursor)
+            ? null
+            : KernPager.BuildQueryHref(
+                "/ssr",
+                [
+                    new("mode", TaskListRequestParser.CursorMode),
+                    new("cursor", cursor),
+                    new("perPage", PerPage.ToString(CultureInfo.InvariantCulture)),
+                    new("sort", Sort),
+                    new("dir", Direction),
+                ]);
 }

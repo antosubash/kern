@@ -1,3 +1,5 @@
+using NpgsqlTypes;
+
 namespace Kern.Playground.Data;
 
 public sealed class TaskEntity
@@ -11,4 +13,8 @@ public sealed class TaskEntity
     public bool Done { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    public string? OwnerId { get; set; }
+
+    public NpgsqlTsVector SearchVector { get; set; } = null!;
 }

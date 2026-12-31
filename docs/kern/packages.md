@@ -133,3 +133,28 @@ await using WebApplication app = KernApp.Build([], options);
 await app.StartAsync(cancellationToken);
 using HttpClient client = app.GetTestClient();
 ```
+
+## First-Party Packages
+
+Kern ships 18 packable `Kern.*` packages:
+
+| Package | Role / Entry Point | Guide |
+| --- | --- | --- |
+| `Kern.Core` | Application host (`KernApp`, `KernOptions`, `IKernPackage`, `KernDiagnostics`) and shared UI primitives (`KernUiPackage`) | [Routing & Blazor SSR](routing-and-ssr.md), [Shared UI Conventions](ui-conventions.md) |
+| `Kern.Data` | PostgreSQL EF Core data layer (`KernPostgresPackage<TContext>`) | [PostgreSQL Data Layer](data.md) |
+| `Kern.Generators` | Roslyn `IIncrementalGenerator` emitting strict TypeScript `.d.ts` props from `[KernProps]` | [TypeScript Props Generator](generators.md) |
+| `Kern.Inertia` | Inertia v3 protocol and Vite integration (`KernInertiaPackage`) | [Inertia v3 & Vite](inertia.md) |
+| `Kern.Jobs` | Durable queues, cron scheduler, workflows, and `KernTick` (`KernJobsPackage`) | [Queues](queues.md), [Workflows](workflows.md) |
+| `Kern.Mail` | Transactional email over `Kern.Jobs`, Blazor SSR, SMTP, and HTTP API (`KernMailPackage`) | [Transactional Email](mail.md) |
+| `Kern.Realtime` | Multi-node SignalR broadcasting and Inertia `.Live()` bridge (`KernRealtimePackage`) | [Realtime & Broadcasting](realtime.md) |
+| `Kern.AI` | AI agents, MCP tools, session store, and durable approvals (`KernAIPackage`) | [AI Agents](ai.md) |
+| `Kern.Auth` | Cookie sessions, OAuth/OIDC, API tokens, and Data Protection (`KernAuthPackage`) | [Authentication & Sessions](auth.md) |
+| `Kern.Observability` | OpenTelemetry SDK, OTLP export, and Rule 14 redaction (`KernObservabilityPackage`) | [Observability](observability.md) |
+| `Kern.Cache` | `HybridCache` L1 + distributed L2 cache (`KernCachePackage`) | [Caching](cache.md) |
+| `Kern.RateLimiting` | Distributed ASP.NET Core `RateLimiter` (`KernRateLimitingPackage`) | [Rate Limiting](rate-limiting.md) |
+| `Kern.Storage` | Object/file storage with S3, local, and in-memory drivers (`KernStoragePackage`) | [Object & File Storage](storage.md) |
+| `Kern.Redis` | Optional `StackExchange.Redis` backplane drivers (`KernRedisPackage`) | [Redis Backplane Drivers](redis.md) |
+| `Kern.Admin` | Fail-closed zero-JS Blazor SSR operational dashboard (`KernAdminPackage`) | [Operational Dashboard](admin.md) |
+| `Kern.Testing` | Integration testing harness, isolated Postgres, fake assertions, and Inertia helpers (`KernTestApp<TEntryPoint>`) | [Testing Helpers](testing.md) |
+| `Kern.Verify` | Verification framework, auth matrix, specs, and Playwright checks (`KernVerifyPackage`) | [Verification Framework](verification.md) |
+| `Kern.Cli` | The `kern` global `dotnet tool` (`new`, `make:*`, `dev`, `info`, `verify`) | [CLI Reference](cli.md) |

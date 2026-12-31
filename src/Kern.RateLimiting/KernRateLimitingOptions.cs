@@ -5,7 +5,7 @@ namespace Kern.RateLimiting;
 public sealed class KernRateLimitingOptions
 {
     private readonly List<KernRateLimitPolicyDefinition> _policyEntries = [];
-    private readonly List<string> _excludedPaths = ["/up"];
+    private readonly List<string> _excludedPaths = ["/up", "/ready"];
 
     public string? PostgresConnectionString { get; set; }
 

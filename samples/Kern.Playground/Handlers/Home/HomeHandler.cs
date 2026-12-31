@@ -20,7 +20,8 @@ public static class HomeHandler
             new RouteHighlight("GET /ssr", "Blazor SSR", "Semantic HTML rendered server-side with zero JavaScript."),
             new RouteHighlight("GET /api/ping", "Minimal API", "Plain-text health benchmark endpoint returning pong."),
             new RouteHighlight("GET /api/tasks", "Tasks JSON API", "Read and create tasks with strict JSON validation."),
-            new RouteHighlight("GET /up", "Health Check", "Built-in ASP.NET Core health check endpoint."),
+            new RouteHighlight("GET /up", "Liveness Probe", "Lightweight process liveness check with zero external I/O."),
+            new RouteHighlight("GET /ready", "Readiness Probe", "Dependency readiness check returning redacted JSON status."),
         ];
 
         HomeLinks links = new(

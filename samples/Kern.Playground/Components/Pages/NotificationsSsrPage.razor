@@ -1,0 +1,169 @@
+@using System.Globalization
+@using Kern.Core.Notifications
+@using Kern.Core.Pagination
+@using Kern.Core.UI
+
+<!DOCTYPE html>
+<html lang="@EffectiveUiContext.HtmlLang">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@AppName — Notifications</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4ed8'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='system-ui,sans-serif' font-size='20' font-weight='800' fill='%23fff'%3EK%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="@KernUiConventions.StylesheetPath" />
+    <link rel="stylesheet" href="/css/kern.css" />
+</head>
+<body>
+    <a class="kern-skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="kern-header">
+        <div class="kern-container kern-header-inner">
+            <div class="kern-brand">
+                <span class="kern-brand-badge" aria-hidden="true">K</span>
+                <span>@AppName</span>
+            </div>
+            <nav class="kern-nav" aria-label="Primary navigation">
+                <a href="/">Home</a>
+                <a href="/tasks">Tasks</a>
+                <a href="/ssr">SSR</a>
+                <KernNotificationBell UnreadCount="@UnreadCount" Href="/notifications" Active="true" />
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content" class="kern-container kern-main">
+        <section class="kern-card" aria-labelledby="notifications-heading">
+            <div class="kern-card-header">
+                <div>
+                    <h1 id="notifications-heading" style="margin:0;font-size:1.375rem;">Notifications</h1>
+                    <p class="kern-muted" style="margin:0.25rem 0 0;font-size:0.875rem;">
+                        @UnreadCount unread · @EffectiveUiContext.TimeZoneLabel
+                    </p>
+                </div>
+
+                @if (UnreadCount > 0)
+                {
+                    <form method="post" action="/notifications/read-all">
+                        <button type="submit" class="kern-btn kern-btn-secondary">Mark all read</button>
+                    </form>
+                }
+            </div>
+
+            @if (NotificationsPage is null || NotificationsPage.Items.Count == 0)
+            {
+                <p class="kern-empty-state">You have no notifications yet.</p>
+            }
+            else
+            {
+                <div class="kern-table-wrapper" role="region" aria-labelledby="notifications-heading" tabindex="0">
+                    <table class="kern-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Notification</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Created (@EffectiveUiContext.TimeZoneLabel)</th>
+                                <th scope="col">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (NotificationRecord item in NotificationsPage.Items)
+                            {
+                                <tr>
+                                    <td class="kern-wrap">
+                                        <div style="font-weight:600;">@item.Title</div>
+                                        <div class="kern-muted" style="margin-top:0.25rem;">@item.Body</div>
+                                    </td>
+                                    <td>
+                                        @if (item.IsRead)
+                                        {
+                                            <span class="kern-badge kern-badge-info">Read</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="kern-badge kern-badge-warning">Unread</span>
+                                        }
+                                    </td>
+                                    <td class="kern-nowrap">@EffectiveUiContext.FormatTimestamp(item.CreatedAt)</td>
+                                    <td>
+                                        @if (!item.IsRead)
+                                        {
+                                            <form method="post" action="/notifications/@item.Id.ToString("D")/read">
+                                                <button type="submit" class="kern-btn kern-btn-secondary">Mark read</button>
+                                            </form>
+                                        }
+                                        else
+                                        {
+                                            <span class="kern-muted">—</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <KernPager Page="@NotificationsPage.Page"
+                           TotalPages="@NotificationsPage.TotalPages"
+                           Total="@NotificationsPage.Total"
+                           PerPage="@NotificationsPage.PerPage"
+                           ShownCount="@NotificationsPage.Items.Count"
+                           HasPrevious="@NotificationsPage.HasPrevious"
+                           HasNext="@NotificationsPage.HasNext"
+                           AriaLabel="Notifications pagination"
+                           PreviousHref="@(NotificationsPage.HasPrevious ? BuildPageUrl(Math.Max(1, NotificationsPage.Page - 1)) : null)"
+                           NextHref="@(NotificationsPage.HasNext ? BuildPageUrl(NotificationsPage.Page + 1) : null)"
+                           PageHref="@BuildPageUrl" />
+            }
+        </section>
+
+        <section class="kern-card" aria-labelledby="preferences-heading">
+            <div class="kern-card-header">
+                <h2 id="preferences-heading" style="margin:0;font-size:1.125rem;">Channel preferences</h2>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.75rem;padding:1rem 1.25rem;">
+                @foreach (KeyValuePair<string, bool> pref in ChannelPreferences)
+                {
+                    <form method="post" action="/notifications/preferences" style="display:inline-flex;align-items:center;gap:0.5rem;">
+                        <input type="hidden" name="channel" value="@pref.Key" />
+                        <input type="hidden" name="enabled" value="@(pref.Value ? "false" : "true")" />
+                        <button type="submit" class="kern-btn @(pref.Value ? "kern-btn-primary" : "kern-btn-secondary")">
+                            @pref.Key: @(pref.Value ? "On" : "Off")
+                        </button>
+                    </form>
+                }
+            </div>
+        </section>
+    </main>
+
+    <footer class="kern-footer">
+        <div class="kern-container kern-footer-inner">
+            <span>@AppName · Zero-JS Blazor SSR Notifications</span>
+            <a href="/ssr">Back to SSR tasks</a>
+        </div>
+    </footer>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public string AppName { get; set; } = "Kern Playground";
+
+    [Parameter]
+    public long UnreadCount { get; set; }
+
+    [Parameter]
+    public Paginated<NotificationRecord>? NotificationsPage { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<KeyValuePair<string, bool>> ChannelPreferences { get; set; } = [];
+
+    [Parameter]
+    public KernUiContext? UiContext { get; set; }
+
+    private KernUiContext EffectiveUiContext => UiContext ?? KernUiContext.Default;
+
+    private static string BuildPageUrl(int page) =>
+        KernPager.BuildQueryHref(
+            "/notifications",
+            [new("page", page.ToString(CultureInfo.InvariantCulture))]);
+}

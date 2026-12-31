@@ -18,9 +18,11 @@ Read [RULES.md](RULES.md), [REVIEW.md](REVIEW.md), and [docs/decisions.md](docs/
 - `src/Kern.RateLimiting/` — Multi-node ASP.NET Core `RateLimiter` over PostgreSQL fixed-window counters (`KernRateLimitingPackage`, `IRateLimitStore`) and `ratelimit:*` commands.
 - `src/Kern.Storage/` — Multi-node object and file storage (`KernStoragePackage`, `IKernStorage`, `S3Storage` over `AWSSDK.S3`, `LocalFileStorage`, `InMemoryStorage`) with strict key/MIME/size validation, signed URLs, and `storage:info` / `storage:check` commands.
 - `src/Kern.Redis/` — Optional Redis backplane drivers (`KernRedisPackage`, `RedisRealtimeBackplane`, `RedisCacheStore`, `RedisRateLimitStore`, `RedisAuthSessionStore`, `KernRedisHealthCheck`) over `StackExchange.Redis` for high-throughput clusters.
+- `src/Kern.Admin/` — Fail-closed zero-JS Blazor SSR operational dashboard (`KernAdminPackage`, `KernAdminSnapshotService`, `KernAdminRedactor`, `/vendor/kern-admin/` assets) built on shared Rule 16 UI primitives (`Kern.Core.UI`, `/vendor/kern-ui/kern-ui.css`).
 - `src/Kern.Generators/` — Roslyn `IIncrementalGenerator` emitting strict compile-time TypeScript `.d.ts` prop definitions from `[KernProps]` types.
 - `src/Kern.Inertia/` — Inertia v3 protocol (`IResult`, composable `InertiaProp`, middleware, `[KernProps]` attribute) and Vite dev/manifest integration.
 - `src/Kern.Cli/` — The `kern` global `dotnet tool` (`kern new [--ssr|--inertia]`, `kern dev`, `kern info`, `kern verify`, and passthrough to app commands like `kern route:list`).
+- `src/Kern.Testing/` — Test-runner-agnostic integration testing helpers (`KernTestApp<TEntryPoint>`, `KernTestAppOptions`, `KernAssertionException`, `FakeTimeProvider` wiring, `UsePostgres` isolation, provider-agnostic `ActingAsAsync`, scoped fake assertions for Mail/Jobs/Storage/Realtime, and Inertia response assertions).
 - `src/Kern.Verify/` — Verification framework (`KernVerifyPackage`, built-in framework verifiers, fail-closed Endpoint Auth & Role Access Matrix, declarative `*.verify.json` specs, and headless Playwright UI verification).
 - `samples/Kern.Playground/` — Living reference monolith using Laravel Go's directory conventions (`Bootstrap/AppOptions.cs`, `Routes/`, `Handlers/`, `Resources/views/`, `Resources/js/pages/`). Every feature is finished only when `Kern.Playground` uses it.
 - `tests/Kern.Tests/` — Unit, protocol, CLI, and `WebApplicationFactory` integration tests, plus plain-request benchmarks against raw ASP.NET Core Minimal APIs.
@@ -100,7 +102,7 @@ A bug fix needs none of this.
 - Keep each pull request small and about one thing. Agree on a written plan before a feature that needs several.
 - Branch from `main`. Write titles as plain statements, such as "Add Inertia v3 protocol middleware".
 - Say what changed, why, and what you checked (and explain any broken rule from `RULES.md`).
-- Add a changelog entry file in `changelog.d/` for user-facing changes.
+- Add a changelog entry file in `changelog.d/` for user-facing changes using a descriptive subject name (e.g., `kern-mail.md`), not a numeric prefix, so parallel PRs never collide (Rule 34).
 - Review the full diff against its base using [REVIEW.md](REVIEW.md). Fix every Important finding and every other case of the same bug, then review what changed (at most three rounds).
 - Post a short review summary: rounds, what was fixed, what was left. Never describe an unfixed security hole in public; tell the maintainer privately.
 - Merge only when the review is clean, all checks pass, and the maintainer approves.

@@ -49,6 +49,7 @@ internal static class PresetTemplates
         }
 
         usings.Add("Kern.Core");
+        usings.Add("Kern.Verify");
 
         if (features.AI)
         {

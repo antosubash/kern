@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageDescription>Testing utilities for Kern .NET 11 monoliths: KernTestApp over WebApplicationFactory, isolated per-test PostgreSQL databases, FakeTimeProvider wiring, provider-agnostic ActingAsAsync authentication, scoped fake assertions (Mail, Jobs, Storage, Realtime), and Inertia response assertions.</PackageDescription>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <ProjectReference Include="..\Kern.Auth\Kern.Auth.csproj" />
+    <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\Kern.Data\Kern.Data.csproj" />
+    <ProjectReference Include="..\Kern.Inertia\Kern.Inertia.csproj" />
+    <ProjectReference Include="..\Kern.Jobs\Kern.Jobs.csproj" />
+    <ProjectReference Include="..\Kern.Mail\Kern.Mail.csproj" />
+    <ProjectReference Include="..\Kern.Realtime\Kern.Realtime.csproj" />
+    <ProjectReference Include="..\Kern.Storage\Kern.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

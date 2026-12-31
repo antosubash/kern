@@ -1,12 +1,25 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using Kern.Admin;
 using Kern.AI;
 using Kern.AI.Tools;
 using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
+using Kern.Core.Authorization;
+using Kern.Core.Notifications;
+using Kern.Core.OpenApi;
+using Kern.Core.Pagination;
+using Kern.Core.UI;
 using Kern.Data;
+using Kern.Data.Features;
+using Kern.Data.Idempotency;
+using Kern.Data.Locks;
+using Kern.Data.Notifications;
+using Kern.Data.Outbox;
 using Kern.Inertia;
 using Kern.Jobs;
+using Kern.Jobs.Webhooks;
 using Kern.Mail;
 using Kern.Observability;
 using Kern.Playground.Commands;
@@ -21,7 +34,9 @@ using Kern.Playground.Verify;
 using Kern.Playground.Workflows;
 using Kern.RateLimiting;
 using Kern.Realtime;
+using Kern.Redis;
 using Kern.Storage;
+using Kern.Storage.Uploads;
 using Kern.Verify;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -32,39 +47,75 @@ namespace Kern.Playground.Bootstrap;
 
 public static class AppOptions
 {
-    public static KernOptions Create()
+    public static KernOptions Create() =>
+        Create(
+            Environment.GetEnvironmentVariable("DATABASE_URL"),
+            Environment.GetEnvironmentVariable("REDIS_URL"),
+            redisKeyPrefix: null);
+
+    public static KernOptions Create(string? databaseConnectionString, string? redisConnectionString, string? redisKeyPrefix)
     {
-        string? databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
-        bool usePostgres = !string.IsNullOrWhiteSpace(databaseUrl);
+        bool usePostgres = !string.IsNullOrWhiteSpace(databaseConnectionString);
 
         KernOptions options = new()
         {
             AppName = "Kern Playground",
             HealthPath = "/up",
+            ReadinessPath = "/ready",
             ConfigureServices = services =>
             {
                 // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
                 services.AddValidation();
+                services.AddKernPagination();
 
                 if (usePostgres)
                 {
                     services.AddScoped<ITaskRepository, PostgresTaskRepository>();
+                    services.AddScoped<ITaskOutboxWriter, PostgresTaskOutboxWriter>();
                 }
                 else
                 {
                     services.AddSingleton<ITaskRepository, InMemoryTaskRepository>();
+                    services.AddScoped<ITaskOutboxWriter, InMemoryTaskOutboxWriter>();
                 }
 
                 services.AddSingleton<ITaskAuditLog, InMemoryTaskAuditLog>();
+                services.AddSingleton<ITaskAttachmentStore, InMemoryTaskAttachmentStore>();
                 services.AddSingleton<IPlaygroundUserStore, PlaygroundUserStore>();
+                services.AddAuthorizationBuilder()
+                    .AddPolicy("KernAdmin", static policy => policy.RequireRole("Admin"))
+                    .AddPolicy(Kern.Playground.Authorization.TaskPolicies.Create, static policy => policy.RequireAssertion(static _ => true));
+                services.AddKernResourcePolicy<
+                    Microsoft.AspNetCore.Authorization.Infrastructure.OperationAuthorizationRequirement,
+                    Kern.Playground.Authorization.TaskItemAuthorizationHandler>(
+                    Kern.Playground.Authorization.TaskPolicies.Edit,
+                    Kern.Playground.Authorization.TaskPolicies.EditOperation);
+                services.AddKernResourcePolicy<
+                    Microsoft.AspNetCore.Authorization.Infrastructure.OperationAuthorizationRequirement,
+                    Kern.Playground.Authorization.TaskItemAuthorizationHandler>(
+                    Kern.Playground.Authorization.TaskPolicies.Delete,
+                    Kern.Playground.Authorization.TaskPolicies.DeleteOperation);
             },
         };
+
+        options.Authorization.RequirePolicies(
+            Kern.Playground.Authorization.TaskPolicies.Create,
+            Kern.Playground.Authorization.TaskPolicies.Edit,
+            Kern.Playground.Authorization.TaskPolicies.Delete);
 
         if (usePostgres)
         {
             options.Packages.Add(new KernPostgresPackage<PlaygroundDbContext>(
-                postgres => postgres.ConnectionString = databaseUrl!));
+                postgres => postgres.ConnectionString = databaseConnectionString!));
         }
+
+        options.Packages.Add(new KernOutboxPackage(outbox =>
+        {
+            if (usePostgres)
+            {
+                outbox.PostgresConnectionString = databaseConnectionString;
+            }
+        }));
 
         options.Packages.Add(new KernObservabilityPackage(static otel =>
         {
@@ -75,28 +126,92 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                cache.PostgresConnectionString = databaseUrl;
+                cache.PostgresConnectionString = databaseConnectionString;
             }
 
             cache.KeyPrefix = "playground";
+        }));
+
+        options.Packages.Add(new KernLocksPackage(locks =>
+        {
+            if (usePostgres)
+            {
+                locks.PostgresConnectionString = databaseConnectionString;
+            }
+        }));
+
+        options.Packages.Add(new KernFeatureFlagsPackage(features =>
+        {
+            if (usePostgres)
+            {
+                features.PostgresConnectionString = databaseConnectionString;
+            }
+
+            features.DeclareFlag(
+                "tasks.beta-banner",
+                description: "Shows the beta rollout badge on the Playground home page.",
+                defaultEnabled: true);
+            features.DeclareFlag(
+                "api.experimental-status",
+                description: "Enables the experimental GET /api/features/status endpoint.",
+                defaultEnabled: false);
+        }));
+
+        options.Register = static registrar => registrar.ShareFeatureFlags();
+
+        options.Packages.Add(new KernIdempotencyPackage(idempotency =>
+        {
+            if (usePostgres)
+            {
+                idempotency.PostgresConnectionString = databaseConnectionString;
+            }
         }));
 
         options.Packages.Add(new KernJobsPackage(jobs =>
         {
             if (usePostgres)
             {
-                jobs.PostgresConnectionString = databaseUrl;
+                jobs.PostgresConnectionString = databaseConnectionString;
             }
 
             jobs.RegisterJob<AuditTaskCreatedJob, AuditTaskCreatedHandler>();
-            jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(name: "playground.summarize-tasks");
+            jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(
+                name: "playground.summarize-tasks",
+                configure: static job =>
+                {
+                    job.UniqueBy<SummarizeTasksJob>(static payload => payload.Reason, KernUniqueBehavior.Merge);
+                    job.WithoutOverlapping = true;
+                });
             jobs.Schedule<SummarizeTasksJob>(
                 name: "playground.hourly-task-summary",
                 cronExpression: "0 * * * *",
                 factory: static _ => new SummarizeTasksJob("scheduled"),
                 timeZone: "UTC");
+            jobs.ScheduleOrphanUploadCleanup(
+                name: "playground.storage-orphan-cleanup",
+                cronExpression: "15 * * * *",
+                timeZone: "UTC");
             jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);
+        }));
+
+        options.Packages.Add(new KernWebhookPackage(webhooks =>
+        {
+            if (usePostgres)
+            {
+                webhooks.PostgresConnectionString = databaseConnectionString;
+            }
+
+            string? configuredWebhookSecret = Environment.GetEnvironmentVariable("WEBHOOK_SIGNING_SECRET");
+            string webhookSecret = !string.IsNullOrWhiteSpace(configuredWebhookSecret)
+                ? configuredWebhookSecret
+                : Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+            webhooks.AddScheme("playground", scheme =>
+            {
+                scheme.Secret = webhookSecret;
+                scheme.ReplayProtection = true;
+            });
         }));
 
         options.Packages.Add(new KernMailPackage(static mail =>
@@ -109,20 +224,25 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                auth.PostgresConnectionString = databaseUrl;
+                auth.PostgresConnectionString = databaseConnectionString;
             }
 
             auth.ApplicationName = "Kern.Playground";
+            auth.TotpIssuer = "Kern Playground";
         }));
 
         options.Packages.Add(new KernRateLimitingPackage(rateLimiting =>
         {
             if (usePostgres)
             {
-                rateLimiting.PostgresConnectionString = databaseUrl;
+                rateLimiting.PostgresConnectionString = databaseConnectionString;
             }
 
             rateLimiting.AddFixedWindow("auth-login", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
+            rateLimiting.AddFixedWindow("auth-totp", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
+            rateLimiting.AddFixedWindow("auth-recovery", permitLimit: 5, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
+            rateLimiting.AddFixedWindow("auth-passkey", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
+            rateLimiting.AddFixedWindow("auth-passkey-manage", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
             rateLimiting.AddFixedWindow("auth-email-verify", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
             rateLimiting.AddFixedWindow("auth-password-reset", permitLimit: 20, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByIp);
             rateLimiting.AddFixedWindow("assistant-runs", permitLimit: 10, window: TimeSpan.FromMinutes(1), KernRateLimitPartition.ByUserOrIp);
@@ -132,7 +252,7 @@ public static class AppOptions
         {
             if (usePostgres)
             {
-                realtime.PostgresConnectionString = databaseUrl;
+                realtime.PostgresConnectionString = databaseConnectionString;
             }
 
             realtime.AddPublicChannel("tasks");
@@ -147,11 +267,26 @@ public static class AppOptions
                         StringComparison.Ordinal)));
         }));
 
+        options.Packages.Add(new KernNotificationsPackage(notifications =>
+        {
+            if (usePostgres)
+            {
+                notifications.PostgresConnectionString = databaseConnectionString;
+            }
+
+            notifications.DefaultChannels =
+            [
+                KernNotificationDefaults.DatabaseChannel,
+                KernNotificationDefaults.MailChannel,
+                KernNotificationDefaults.RealtimeChannel,
+            ];
+        }));
+
         options.Packages.Add(new KernAIPackage(ai =>
         {
             if (usePostgres)
             {
-                ai.PostgresConnectionString = databaseUrl;
+                ai.PostgresConnectionString = databaseConnectionString;
             }
 
             ai.ChatClientFactory = static _ => new PlaygroundTaskChatClient();
@@ -168,20 +303,40 @@ public static class AppOptions
                 ITaskRepository repository = httpContext.RequestServices.GetRequiredService<ITaskRepository>();
                 int taskCount = await repository.CountAsync(cancellationToken);
                 AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                long unreadNotifications = 0;
+                if (currentUser is not null)
+                {
+                    INotificationStore? notificationStore = httpContext.RequestServices.GetService<INotificationStore>();
+                    if (notificationStore is not null)
+                    {
+                        unreadNotifications = await notificationStore.GetUnreadCountAsync(currentUser.Id, cancellationToken);
+                    }
+                }
+
                 return new InertiaProps
                 {
                     ["appName"] = "Kern Playground",
                     ["taskCount"] = taskCount,
                     ["auth.user"] = currentUser,
                     ["auth.can"] = new AuthCapabilities(ManageAccount: currentUser is not null),
+                    ["unreadNotifications"] = unreadNotifications,
                 };
             };
         }));
 
-        options.Packages.Add(new KernStoragePackage(static storage =>
+        options.Packages.Add(new KernStoragePackage(storage =>
         {
+            if (usePostgres)
+            {
+                storage.PostgresConnectionString = databaseConnectionString;
+            }
+
             storage.KeyPrefix = "playground";
             storage.MaxUploadBytes = 5L * 1024 * 1024;
+            string? configuredSecret = Environment.GetEnvironmentVariable("STORAGE_SIGNING_SECRET");
+            storage.SigningSecret = !string.IsNullOrWhiteSpace(configuredSecret)
+                ? configuredSecret
+                : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
             string? s3Bucket = Environment.GetEnvironmentVariable("STORAGE_S3_BUCKET");
             string? localPath = Environment.GetEnvironmentVariable("STORAGE_LOCAL_PATH");
@@ -223,7 +378,31 @@ public static class AppOptions
             }
         }));
 
+        if (!string.IsNullOrWhiteSpace(redisConnectionString))
+        {
+            options.Packages.Add(new KernRedisPackage(redis =>
+            {
+                redis.ConnectionString = redisConnectionString;
+                if (!string.IsNullOrWhiteSpace(redisKeyPrefix))
+                {
+                    redis.KeyPrefix = redisKeyPrefix;
+                }
+            }));
+        }
+
         options.Packages.Add(new InspirePackage());
+        options.Packages.Add(new KernUiPackage());
+        options.Packages.Add(new KernAdminPackage(static admin =>
+        {
+            admin.AuthorizationPolicy = "KernAdmin";
+            admin.Title = "Kern Playground Admin";
+        }));
+        options.Packages.Add(new KernOpenApiPackage(static openApi =>
+        {
+            openApi.Title = "Kern Playground API";
+            openApi.Version = "1.0.0";
+            openApi.Description = "Reference API for Kern Playground tasks, auth, storage, notifications, and webhooks.";
+        }));
         options.Packages.Add(new KernVerifyPackage(PlaygroundVerification.Configure));
 
         options.Commands.Add(new GenerateTypesCommand());

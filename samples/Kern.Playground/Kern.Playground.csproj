@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Kern.Admin\Kern.Admin.csproj" />
     <ProjectReference Include="..\..\src\Kern.AI\Kern.AI.csproj" />
     <ProjectReference Include="..\..\src\Kern.Auth\Kern.Auth.csproj" />
     <ProjectReference Include="..\..\src\Kern.Cache\Kern.Cache.csproj" />
@@ -18,6 +19,7 @@
     <ProjectReference Include="..\..\src\Kern.Observability\Kern.Observability.csproj" />
     <ProjectReference Include="..\..\src\Kern.RateLimiting\Kern.RateLimiting.csproj" />
     <ProjectReference Include="..\..\src\Kern.Realtime\Kern.Realtime.csproj" />
+    <ProjectReference Include="..\..\src\Kern.Redis\Kern.Redis.csproj" />
     <ProjectReference Include="..\..\src\Kern.Storage\Kern.Storage.csproj" />
     <ProjectReference Include="..\..\src\Kern.Verify\Kern.Verify.csproj" />
     <ProjectReference Include="..\..\src\Kern.Generators\Kern.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

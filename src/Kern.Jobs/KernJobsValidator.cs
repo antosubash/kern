@@ -11,6 +11,11 @@ namespace Kern.Jobs;
 public static partial class KernJobsValidator
 {
     internal const string ReservedWorkflowAdvanceJobName = "kern.workflow.advance";
+    internal const string ReservedBatchItemJobName = "kern.batch.item";
+    internal const int MaxDeduplicationKeyLength = 256;
+    internal const int MaxBatchNameLength = 128;
+    internal const int MaxBatchItems = 1000;
+    internal const int MaxConcurrentLimit = 64;
 
     [GeneratedRegex("^[a-z][a-z0-9:._-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
@@ -79,6 +84,11 @@ public static partial class KernJobsValidator
             errors.Add("SchedulePollInterval must be greater than zero.");
         }
 
+        if (options.ShutdownDrainTimeout < TimeSpan.Zero)
+        {
+            errors.Add("ShutdownDrainTimeout must not be negative.");
+        }
+
         ValidatePostgresConnectionString(options.PostgresConnectionString, errors);
         ValidateJobs(options.Jobs, errors);
         ValidateWorkflows(options.Workflows, errors);
@@ -98,6 +108,34 @@ public static partial class KernJobsValidator
 
     internal static bool IsValidTokenId(string? tokenId) =>
         !string.IsNullOrEmpty(tokenId) && TokenIdPattern().IsMatch(tokenId);
+
+    internal static void ValidateKey(string? value, string paramName, int maxLength = MaxDeduplicationKeyLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ArgumentException($"{paramName} must not be empty or whitespace when specified.", paramName);
+        }
+
+        if (value.Length > maxLength)
+        {
+            throw new ArgumentException(
+                $"{paramName} length must not exceed {maxLength} characters.",
+                paramName);
+        }
+
+        foreach (char ch in value)
+        {
+            if (char.IsControl(ch))
+            {
+                throw new ArgumentException(
+                    $"{paramName} must not contain control or null characters.",
+                    paramName);
+            }
+        }
+    }
+
+    internal static void ValidateBatchName(string? name) =>
+        ValidateKey(name, nameof(name), MaxBatchNameLength);
 
     private static void ValidatePostgresConnectionString(string? connectionString, List<string> errors)
     {
@@ -147,6 +185,10 @@ public static partial class KernJobsValidator
             else if (string.Equals(job.Name, ReservedWorkflowAdvanceJobName, StringComparison.OrdinalIgnoreCase))
             {
                 errors.Add($"Jobs[{i}].Name '{job.Name}' is reserved for internal workflow dispatch.");
+            }
+            else if (string.Equals(job.Name, ReservedBatchItemJobName, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"Jobs[{i}].Name '{job.Name}' is reserved for internal batch dispatch.");
             }
             else if (!names.Add(job.Name))
             {
@@ -201,6 +243,34 @@ public static partial class KernJobsValidator
             if (job.Options.Timeout is { } timeout && timeout <= TimeSpan.Zero)
             {
                 errors.Add($"Jobs[{i}].Options.Timeout must be greater than zero when specified.");
+            }
+
+            if (!Enum.IsDefined(job.Options.UniqueBehavior))
+            {
+                errors.Add($"Jobs[{i}].Options.UniqueBehavior value '{job.Options.UniqueBehavior}' is not supported.");
+            }
+
+            if (job.Options.MaxConcurrent is { } maxConcurrent)
+            {
+                if (maxConcurrent <= 0 || maxConcurrent > MaxConcurrentLimit)
+                {
+                    errors.Add($"Jobs[{i}].Options.MaxConcurrent must be between 1 and {MaxConcurrentLimit}.");
+                }
+                else if (job.Options.WithoutOverlapping && maxConcurrent > 1)
+                {
+                    errors.Add($"Jobs[{i}].Options cannot enable both WithoutOverlapping and MaxConcurrent > 1.");
+                }
+            }
+
+            if (job.Options.OverlapLockTtl <= TimeSpan.Zero || job.Options.OverlapLockTtl > Kern.Core.Locks.KernLockValidation.MaxTtl)
+            {
+                errors.Add(
+                    $"Jobs[{i}].Options.OverlapLockTtl must be greater than zero and at most {Kern.Core.Locks.KernLockValidation.MaxTtl.TotalHours:F0} hours.");
+            }
+
+            if (job.Options.OverlapReleaseDelay < TimeSpan.Zero)
+            {
+                errors.Add($"Jobs[{i}].Options.OverlapReleaseDelay must not be negative.");
             }
         }
     }

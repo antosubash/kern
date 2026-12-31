@@ -100,6 +100,117 @@ public sealed class VerifyCliCommandTests : IDisposable
         Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
     }
 
+    [Fact]
+    public async Task KernVerifyAutoInstallsAndWiresKernVerifyWhenMissingThenRunsVerify()
+    {
+        await File.WriteAllTextAsync(
+            _csprojPath,
+            """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <ItemGroup>
+                <PackageReference Include="Kern.Core" Version="0.0.1" />
+              </ItemGroup>
+            </Project>
+            """,
+            TestContext.Current.CancellationToken);
+
+        string bootstrapDir = Path.Combine(_tempDir, "Bootstrap");
+        Directory.CreateDirectory(bootstrapDir);
+        string appOptionsPath = Path.Combine(bootstrapDir, "AppOptions.cs");
+        await File.WriteAllTextAsync(
+            appOptionsPath,
+            """
+            using Kern.Core;
+            using SampleApp.Routes;
+
+            namespace SampleApp.Bootstrap;
+
+            public static class AppOptions
+            {
+                public static KernOptions Create() =>
+                    new()
+                    {
+                        AppName = "SampleApp",
+                        Routes =
+                        {
+                            Web = WebRoutes.Map,
+                        },
+                    };
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        int verifyCalls = 0;
+        List<IReadOnlyList<string>> recordedArgs = [];
+        FakeProcessRunner runner = new((_, args, _) =>
+        {
+            recordedArgs.Add(args);
+            if (args.Contains("verify"))
+            {
+                verifyCalls++;
+                return verifyCalls == 1
+                    ? new ProcessCommandResult(1, "Command 'verify' is not defined.\nRun list to see available commands.", string.Empty)
+                    : new ProcessCommandResult(0, """{"schemaVersion":1,"passed":true,"summary":{"total":2,"passed":2,"failed":0,"skipped":0}}""", string.Empty);
+            }
+
+            return new ProcessCommandResult(0, "ok", string.Empty);
+        });
+
+        TestConsole console = new();
+        int exitCode = await KernCliApp.RunAsync(
+            ["verify", "--project", _csprojPath, "--json"],
+            console,
+            TimeProvider.System,
+            runner,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(2, verifyCalls);
+        Assert.Contains(recordedArgs, static a => a.Contains("add") && a.Contains("Kern.Verify") && a.Contains("0.0.1"));
+
+        string updatedAppOptions = await File.ReadAllTextAsync(appOptionsPath, TestContext.Current.CancellationToken);
+        Assert.Contains("using Kern.Verify;", updatedAppOptions, StringComparison.Ordinal);
+        Assert.Contains("new KernVerifyPackage()", updatedAppOptions, StringComparison.Ordinal);
+
+        using JsonDocument doc = JsonDocument.Parse(console.Output);
+        Assert.True(doc.RootElement.GetProperty("passed").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("appReport").GetProperty("passed").GetBoolean());
+    }
+
+    [Fact]
+    public async Task KernVerifyReportsFailureWhenAutoInstallFails()
+    {
+        FakeProcessRunner runner = new(static (_, args, _) =>
+        {
+            if (args.Contains("verify"))
+            {
+                return new ProcessCommandResult(1, "Command 'verify' is not defined.", string.Empty);
+            }
+
+            if (args.Contains("add"))
+            {
+                return new ProcessCommandResult(1, string.Empty, "error NU1101: Unable to find package Kern.Verify.");
+            }
+
+            return new ProcessCommandResult(0, "ok", string.Empty);
+        });
+
+        TestConsole console = new();
+        int exitCode = await KernCliApp.RunAsync(
+            ["verify", "--project", _csprojPath, "--json"],
+            console,
+            TimeProvider.System,
+            runner,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exitCode);
+        using JsonDocument doc = JsonDocument.Parse(console.Output);
+        Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
+        string? appOutput = doc.RootElement.GetProperty("appOutput").GetString();
+        Assert.NotNull(appOutput);
+        Assert.Contains("Failed to install Kern.Verify", appOutput, StringComparison.Ordinal);
+    }
+
     private sealed class FakeProcessRunner : IProcessCommandRunner
     {
         private readonly Func<string, IReadOnlyList<string>, string, ProcessCommandResult> _handler;

@@ -86,10 +86,34 @@ public static class KernRedisExtensions
                     ownsConnection: false)));
         }
 
+        if (options.UseLocks)
+        {
+            services.Replace(ServiceDescriptor.Singleton<Kern.Core.Locks.ILockStore>(sp =>
+                new RedisLockStore(
+                    sp.GetRequiredService<IConnectionMultiplexer>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.KeyPrefix,
+                    useClientClock: options.UseClientClock,
+                    ownsConnection: false)));
+
+            services.TryAddSingleton<Kern.Core.Locks.IKernLock, Kern.Core.Locks.KernLockManager>();
+        }
+
+        if (options.UseIdempotency)
+        {
+            services.Replace(ServiceDescriptor.Singleton<Kern.Core.Idempotency.IIdempotencyStore>(sp =>
+                new RedisIdempotencyStore(
+                    sp.GetRequiredService<IConnectionMultiplexer>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.KeyPrefix,
+                    useClientClock: options.UseClientClock,
+                    ownsConnection: false)));
+        }
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()
-                .AddCheck<KernRedisHealthCheck>("kern_redis");
+                .AddCheck<KernRedisHealthCheck>("kern_redis", tags: [Kern.Core.Health.KernHealthTags.Ready]);
         }
 
         return services;

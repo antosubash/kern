@@ -12,9 +12,15 @@ public sealed class KernOptions
 
     public string? HealthPath { get; set; } = "/up";
 
+    public string? ReadinessPath { get; set; } = "/ready";
+
     public bool EnableRazorComponents { get; set; } = true;
 
     public bool EnableStaticAssets { get; set; } = true;
+
+    public KernAppRole Role { get; set; } = KernAppRole.All;
+
+    public TimeSpan? ShutdownTimeout { get; set; }
 
     public IConfiguration? Configuration { get; set; }
 
@@ -29,6 +35,8 @@ public sealed class KernOptions
     public Action<WebApplication>? ConfigureMiddleware { get; set; }
 
     public KernRouteOptions Routes { get; } = new();
+
+    public Authorization.KernAuthorizationOptions Authorization { get; } = new();
 
     public IList<IKernCommand> Commands { get; } = [];
 

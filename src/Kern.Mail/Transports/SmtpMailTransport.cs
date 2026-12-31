@@ -39,16 +39,7 @@ public sealed class SmtpMailTransport : IMailTransport
         using ISmtpClient client = _clientFactory();
         client.Timeout = (int)Math.Clamp(_smtp.Timeout.TotalMilliseconds, 1000, int.MaxValue);
 
-        SecureSocketOptions socketOptions = _smtp.Security switch
-        {
-            KernSmtpSecurity.StartTls => SecureSocketOptions.StartTls,
-            KernSmtpSecurity.SslOnConnect => SecureSocketOptions.SslOnConnect,
-            KernSmtpSecurity.Auto => SecureSocketOptions.Auto,
-            KernSmtpSecurity.None => SecureSocketOptions.None,
-            _ => SecureSocketOptions.StartTls,
-        };
-
-        await client.ConnectAsync(_smtp.Host, _smtp.Port, socketOptions, cancellationToken);
+        await client.ConnectAsync(_smtp.Host, _smtp.Port, ResolveSocketOptions(), cancellationToken);
         try
         {
             if (!string.IsNullOrWhiteSpace(_smtp.Username) && !string.IsNullOrEmpty(_smtp.Password))
@@ -60,21 +51,64 @@ public sealed class SmtpMailTransport : IMailTransport
         }
         finally
         {
-            if (client.IsConnected)
-            {
-                using CancellationTokenSource disconnectCts = new(TimeSpan.FromSeconds(5));
-                try
-                {
-                    await client.DisconnectAsync(quit: true, disconnectCts.Token);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    // Best-effort disconnect when the caller already cancelled the send.
-                }
-            }
+            await DisconnectSafelyAsync(client, cancellationToken);
         }
 
         return new MailSendResult(mime.MessageId, TransportName, _timeProvider.GetUtcNow());
+    }
+
+    public async Task CheckHealthAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        TimeSpan probeTimeout = _smtp.Timeout < TimeSpan.FromSeconds(5)
+            ? _smtp.Timeout
+            : TimeSpan.FromSeconds(5);
+        using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(probeTimeout);
+
+        using ISmtpClient client = _clientFactory();
+        client.Timeout = (int)Math.Clamp(probeTimeout.TotalMilliseconds, 1000, 5000);
+
+        try
+        {
+            await client.ConnectAsync(_smtp.Host, _smtp.Port, ResolveSocketOptions(), timeoutCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Mail SMTP transport '{TransportName}' health check timed out.");
+        }
+        finally
+        {
+            await DisconnectSafelyAsync(client, cancellationToken);
+        }
+    }
+
+    private SecureSocketOptions ResolveSocketOptions() => _smtp.Security switch
+    {
+        KernSmtpSecurity.StartTls => SecureSocketOptions.StartTls,
+        KernSmtpSecurity.SslOnConnect => SecureSocketOptions.SslOnConnect,
+        KernSmtpSecurity.Auto => SecureSocketOptions.Auto,
+        KernSmtpSecurity.None => SecureSocketOptions.None,
+        _ => SecureSocketOptions.StartTls,
+    };
+
+    private static async Task DisconnectSafelyAsync(ISmtpClient client, CancellationToken cancellationToken)
+    {
+        if (!client.IsConnected)
+        {
+            return;
+        }
+
+        using CancellationTokenSource disconnectCts = new(TimeSpan.FromSeconds(5));
+        try
+        {
+            await client.DisconnectAsync(quit: true, disconnectCts.Token);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Best-effort disconnect when the caller already cancelled the operation.
+        }
     }
 
     internal static MimeMessage BuildMimeMessage(KernMailMessage message)

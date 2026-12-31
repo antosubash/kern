@@ -36,21 +36,29 @@ public sealed class KernJobsPackage : IKernPackage
             KernJobsValidator.Validate(options);
         });
 
-        app.ConfigureServices(services => services.AddKernJobs(options =>
-        {
-            _configure?.Invoke(options);
+        bool runsWorkers = app.Role.RunsWorkers();
+        bool isWorkerOnly = app.Role == KernAppRole.Worker;
 
-            foreach (Action<KernJobsOptions> contributor in packageBuilder.Contributors)
+        app.ConfigureServices(services => services.AddKernJobsCore(
+            options =>
             {
-                contributor(options);
-            }
-        }));
+                _configure?.Invoke(options);
+
+                foreach (Action<KernJobsOptions> contributor in packageBuilder.Contributors)
+                {
+                    contributor(options);
+                }
+            },
+            enableHostedServices: runsWorkers,
+            forceEmbeddedWorker: isWorkerOnly));
 
         app.Commands(
             new QueueWorkCommand(),
             new QueueStatusCommand(),
             new QueueFailedCommand(),
             new QueueRetryCommand(),
+            new QueueForgetCommand(),
+            new QueueBatchCommand(),
             new WorkflowListCommand(),
             new WorkflowStatusCommand(),
             new WorkflowCancelCommand(),

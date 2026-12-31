@@ -34,15 +34,21 @@ public sealed partial class KernPackageRegistrar
     private bool _isApplication;
     private string _currentScopeName = "Options";
 
-    internal KernPackageRegistrar(IConfiguration configuration, IHostEnvironment? environment)
+    internal KernPackageRegistrar(
+        IConfiguration configuration,
+        IHostEnvironment? environment,
+        KernAppRole role = KernAppRole.All)
     {
         Configuration = configuration;
         Environment = environment;
+        Role = role;
     }
 
     public IConfiguration Configuration { get; }
 
     public IHostEnvironment? Environment { get; }
+
+    public KernAppRole Role { get; }
 
     internal IReadOnlyList<Action<WebApplicationBuilder>> BuilderCallbacks => _builderCallbacks;
 

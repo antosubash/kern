@@ -1,139 +1,13 @@
+using System.Data.Common;
 using Kern.Data;
 using Npgsql;
 using NpgsqlTypes;
 
 namespace Kern.Jobs.Drivers;
 
-#pragma warning disable CA2100 // All SQL queries are compile-time const literals selected by boolean flags; user values are strictly parameterized.
+#pragma warning disable CA2100 // All SQL queries are compile-time const literals in PostgresQueueSql; user values are strictly parameterized.
 public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
 {
-    private const string _pushDbClockSql =
-        "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
-        "VALUES (@queue, @jobType, @payload, @maxAttempts, now() + make_interval(secs => @delaySeconds), @dedupKey, now()) " +
-        "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL DO NOTHING RETURNING id;";
-
-    private const string _pushClientClockSql =
-        "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
-        "VALUES (@queue, @jobType, @payload, @maxAttempts, @now + make_interval(secs => @delaySeconds), @dedupKey, @now) " +
-        "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL DO NOTHING RETURNING id;";
-
-    private const string _pushBulkDbClockSql =
-        "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
-        "SELECT q, jt, p, ma, now() + make_interval(secs => d), dk, now() " +
-        "FROM unnest(@queues, @jobTypes, @payloads, @maxAttempts, @delaysSeconds, @dedupKeys) AS t(q, jt, p, ma, d, dk) " +
-        "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL DO NOTHING;";
-
-    private const string _pushBulkClientClockSql =
-        "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
-        "SELECT q, jt, p, ma, @now + make_interval(secs => d), dk, @now " +
-        "FROM unnest(@queues, @jobTypes, @payloads, @maxAttempts, @delaysSeconds, @dedupKeys) AS t(q, jt, p, ma, d, dk) " +
-        "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL DO NOTHING;";
-
-    private const string _reserveBatchDbClockSql =
-        "WITH next_jobs AS (" +
-        "SELECT id FROM kern_jobs " +
-        "WHERE queue = @queue AND reserved_until IS NULL AND available_at <= now() " +
-        "ORDER BY available_at, id FOR UPDATE SKIP LOCKED LIMIT @batchSize) " +
-        "UPDATE kern_jobs AS j " +
-        "SET reserved_until = now() + make_interval(secs => @leaseSeconds), " +
-        "reserved_by = @workerId, lease_token = gen_random_uuid(), attempts = j.attempts + 1 " +
-        "FROM next_jobs WHERE j.id = next_jobs.id " +
-        "RETURNING j.id, j.queue, j.job_type, j.payload::text, j.attempts, j.max_attempts, j.lease_token, j.reserved_until;";
-
-    private const string _reserveBatchClientClockSql =
-        "WITH next_jobs AS (" +
-        "SELECT id FROM kern_jobs " +
-        "WHERE queue = @queue AND reserved_until IS NULL AND available_at <= @now " +
-        "ORDER BY available_at, id FOR UPDATE SKIP LOCKED LIMIT @batchSize) " +
-        "UPDATE kern_jobs AS j " +
-        "SET reserved_until = @now + make_interval(secs => @leaseSeconds), " +
-        "reserved_by = @workerId, lease_token = gen_random_uuid(), attempts = j.attempts + 1 " +
-        "FROM next_jobs WHERE j.id = next_jobs.id " +
-        "RETURNING j.id, j.queue, j.job_type, j.payload::text, j.attempts, j.max_attempts, j.lease_token, j.reserved_until;";
-
-    private const string _reapExpiredDbClockSql =
-        "UPDATE kern_jobs SET reserved_until = NULL, reserved_by = NULL, lease_token = NULL " +
-        "WHERE reserved_until IS NOT NULL AND reserved_until <= now();";
-
-    private const string _reapExpiredClientClockSql =
-        "UPDATE kern_jobs SET reserved_until = NULL, reserved_by = NULL, lease_token = NULL " +
-        "WHERE reserved_until IS NOT NULL AND reserved_until <= @now;";
-
-    private const string _renewLeaseDbClockSql =
-        "UPDATE kern_jobs SET reserved_until = now() + make_interval(secs => @leaseSeconds) " +
-        "WHERE id = @id AND lease_token = @leaseToken;";
-
-    private const string _renewLeaseClientClockSql =
-        "UPDATE kern_jobs SET reserved_until = @now + make_interval(secs => @leaseSeconds) " +
-        "WHERE id = @id AND lease_token = @leaseToken;";
-
-    private const string _ackSql =
-        "DELETE FROM kern_jobs WHERE id = @id AND lease_token = @leaseToken;";
-
-    private const string _releaseDbClockSql =
-        "UPDATE kern_jobs SET reserved_until = NULL, reserved_by = NULL, lease_token = NULL, " +
-        "available_at = now() + make_interval(secs => @delaySeconds) " +
-        "WHERE id = @id AND lease_token = @leaseToken;";
-
-    private const string _releaseClientClockSql =
-        "UPDATE kern_jobs SET reserved_until = NULL, reserved_by = NULL, lease_token = NULL, " +
-        "available_at = @now + make_interval(secs => @delaySeconds) " +
-        "WHERE id = @id AND lease_token = @leaseToken;";
-
-    private const string _deleteForFailSql =
-        "DELETE FROM kern_jobs WHERE id = @id AND lease_token = @leaseToken " +
-        "RETURNING queue, job_type, payload::text, attempts;";
-
-    private const string _insertFailedDbClockSql =
-        "INSERT INTO kern_failed_jobs (queue, job_type, payload, exception_type, exception_message, attempts, failed_at) " +
-        "VALUES (@queue, @jobType, @payload, @exceptionType, @exceptionMessage, @attempts, now());";
-
-    private const string _insertFailedClientClockSql =
-        "INSERT INTO kern_failed_jobs (queue, job_type, payload, exception_type, exception_message, attempts, failed_at) " +
-        "VALUES (@queue, @jobType, @payload, @exceptionType, @exceptionMessage, @attempts, @now);";
-
-    private const string _getSizesDbClockSql =
-        "SELECT " +
-        "COUNT(*) FILTER (WHERE reserved_until IS NULL AND available_at <= now()), " +
-        "COUNT(*) FILTER (WHERE reserved_until IS NULL AND available_at > now()), " +
-        "COUNT(*) FILTER (WHERE reserved_until IS NOT NULL), " +
-        "(SELECT COUNT(*) FROM kern_failed_jobs WHERE queue = @queue) " +
-        "FROM kern_jobs WHERE queue = @queue;";
-
-    private const string _getSizesClientClockSql =
-        "SELECT " +
-        "COUNT(*) FILTER (WHERE reserved_until IS NULL AND available_at <= @now), " +
-        "COUNT(*) FILTER (WHERE reserved_until IS NULL AND available_at > @now), " +
-        "COUNT(*) FILTER (WHERE reserved_until IS NOT NULL), " +
-        "(SELECT COUNT(*) FROM kern_failed_jobs WHERE queue = @queue) " +
-        "FROM kern_jobs WHERE queue = @queue;";
-
-    private const string _getFailedSql =
-        "SELECT id, queue, job_type, payload::text, exception_type, exception_message, attempts, failed_at " +
-        "FROM kern_failed_jobs ORDER BY failed_at DESC, id DESC LIMIT @limit;";
-
-    private const string _retryFailedSingleDbClockSql =
-        "WITH moved AS (DELETE FROM kern_failed_jobs WHERE id = @id RETURNING queue, job_type, payload, attempts) " +
-        "INSERT INTO kern_jobs (queue, job_type, payload, attempts, max_attempts, available_at, created_at) " +
-        "SELECT queue, job_type, payload, 0, GREATEST(attempts, 3), now(), now() FROM moved;";
-
-    private const string _retryFailedSingleClientClockSql =
-        "WITH moved AS (DELETE FROM kern_failed_jobs WHERE id = @id RETURNING queue, job_type, payload, attempts) " +
-        "INSERT INTO kern_jobs (queue, job_type, payload, attempts, max_attempts, available_at, created_at) " +
-        "SELECT queue, job_type, payload, 0, GREATEST(attempts, 3), @now, @now FROM moved;";
-
-    private const string _retryFailedAllDbClockSql =
-        "WITH moved AS (DELETE FROM kern_failed_jobs RETURNING queue, job_type, payload, attempts) " +
-        "INSERT INTO kern_jobs (queue, job_type, payload, attempts, max_attempts, available_at, created_at) " +
-        "SELECT queue, job_type, payload, 0, GREATEST(attempts, 3), now(), now() FROM moved;";
-
-    private const string _retryFailedAllClientClockSql =
-        "WITH moved AS (DELETE FROM kern_failed_jobs RETURNING queue, job_type, payload, attempts) " +
-        "INSERT INTO kern_jobs (queue, job_type, payload, attempts, max_attempts, available_at, created_at) " +
-        "SELECT queue, job_type, payload, 0, GREATEST(attempts, 3), @now, @now FROM moved;";
-
-    private const string _clearQueueSql = "DELETE FROM kern_jobs WHERE queue = @queue;";
-
     private readonly NpgsqlDataSource _dataSource;
     private readonly TimeProvider _timeProvider;
     private readonly bool _useClientClock;
@@ -169,25 +43,36 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         Volatile.Write(ref _schemaEnsured, 1);
     }
 
-    public async Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken)
+    public Task<QueueEnqueueResult> PushAsync(QueueEnqueueItem item, CancellationToken cancellationToken) =>
+        PushAsync(item, transaction: null, cancellationToken);
+
+    public async Task<QueueEnqueueResult> PushAsync(
+        QueueEnqueueItem item,
+        DbTransaction? transaction,
+        CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ValidateEnqueueItem(item);
 
-        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = new(_useClientClock ? _pushClientClockSql : _pushDbClockSql, connection);
-        command.Parameters.Add("queue", NpgsqlDbType.Text).Value = item.Queue;
-        command.Parameters.Add("jobType", NpgsqlDbType.Text).Value = item.JobType;
-        command.Parameters.Add("payload", NpgsqlDbType.Jsonb).Value = item.PayloadJson;
-        command.Parameters.Add("maxAttempts", NpgsqlDbType.Integer).Value = item.MaxAttempts;
-        command.Parameters.Add("delaySeconds", NpgsqlDbType.Double).Value = ToNonNegativeSeconds(item.Delay);
-        command.Parameters.Add("dedupKey", NpgsqlDbType.Text).Value = (object?)item.DeduplicationKey ?? DBNull.Value;
-        AddClockParameter(command);
+        if (transaction is not null)
+        {
+            NpgsqlTransaction npgsqlTransaction = transaction as NpgsqlTransaction
+                ?? throw new ArgumentException(
+                    $"PostgresQueueDriver requires an {nameof(NpgsqlTransaction)} when a transaction is provided.",
+                    nameof(transaction));
 
-        object? result = await command.ExecuteScalarAsync(cancellationToken);
-        return result is long jobId
-            ? new QueueEnqueueResult(true, jobId)
-            : new QueueEnqueueResult(false, null);
+            if (npgsqlTransaction.Connection is null)
+            {
+                throw new InvalidOperationException("The provided NpgsqlTransaction is no longer bound to an open connection.");
+            }
+
+            // Ensure schema on an independent connection so caller transactions are never aborted by DDL.
+            await EnsureSchemaAsync(cancellationToken);
+            return await ExecutePushAsync(npgsqlTransaction.Connection, npgsqlTransaction, item, cancellationToken);
+        }
+
+        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        return await ExecutePushAsync(connection, transaction: null, item, cancellationToken);
     }
 
     public async Task<int> PushBulkAsync(IReadOnlyList<QueueEnqueueItem> items, CancellationToken cancellationToken)
@@ -221,7 +106,9 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         }
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = new(_useClientClock ? _pushBulkClientClockSql : _pushBulkDbClockSql, connection);
+        await using NpgsqlCommand command = new(
+            _useClientClock ? PostgresQueueSql.PushBulkClientClock : PostgresQueueSql.PushBulkDbClock,
+            connection);
         command.Parameters.Add("queues", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = queues;
         command.Parameters.Add("jobTypes", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = jobTypes;
         command.Parameters.Add("payloads", NpgsqlDbType.Array | NpgsqlDbType.Jsonb).Value = payloads;
@@ -231,6 +118,24 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         AddClockParameter(command);
 
         return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<long?> FindByDeduplicationKeyAsync(
+        string queue,
+        string deduplicationKey,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(queue);
+        KernJobsValidator.ValidateKey(deduplicationKey, nameof(deduplicationKey));
+
+        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using NpgsqlCommand command = new(PostgresQueueSql.FindByDeduplicationKey, connection);
+        command.Parameters.Add("queue", NpgsqlDbType.Text).Value = queue;
+        command.Parameters.Add("dedupKey", NpgsqlDbType.Text).Value = deduplicationKey;
+
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is long jobId ? jobId : null;
     }
 
     public async Task<IReadOnlyList<ReservedJob>> ReserveBatchAsync(
@@ -252,7 +157,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using NpgsqlCommand command = new(
-            _useClientClock ? _reserveBatchClientClockSql : _reserveBatchDbClockSql,
+            _useClientClock ? PostgresQueueSql.ReserveBatchClientClock : PostgresQueueSql.ReserveBatchDbClock,
             connection);
         command.Parameters.Add("queue", NpgsqlDbType.Text).Value = queue;
         command.Parameters.Add("batchSize", NpgsqlDbType.Integer).Value = batchSize;
@@ -288,7 +193,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using NpgsqlCommand command = new(
-            _useClientClock ? _reapExpiredClientClockSql : _reapExpiredDbClockSql,
+            _useClientClock ? PostgresQueueSql.ReapExpiredClientClock : PostgresQueueSql.ReapExpiredDbClock,
             connection);
         AddClockParameter(command);
 
@@ -306,7 +211,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using NpgsqlCommand command = new(
-            _useClientClock ? _renewLeaseClientClockSql : _renewLeaseDbClockSql,
+            _useClientClock ? PostgresQueueSql.RenewLeaseClientClock : PostgresQueueSql.RenewLeaseDbClock,
             connection);
         command.Parameters.Add("id", NpgsqlDbType.Bigint).Value = jobId;
         command.Parameters.Add("leaseToken", NpgsqlDbType.Uuid).Value = leaseToken;
@@ -322,7 +227,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = new(_ackSql, connection);
+        await using NpgsqlCommand command = new(PostgresQueueSql.Ack, connection);
         command.Parameters.Add("id", NpgsqlDbType.Bigint).Value = jobId;
         command.Parameters.Add("leaseToken", NpgsqlDbType.Uuid).Value = leaseToken;
 
@@ -334,17 +239,19 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         long jobId,
         Guid leaseToken,
         TimeSpan delay,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool preserveAttempt = false)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using NpgsqlCommand command = new(
-            _useClientClock ? _releaseClientClockSql : _releaseDbClockSql,
+            _useClientClock ? PostgresQueueSql.ReleaseClientClock : PostgresQueueSql.ReleaseDbClock,
             connection);
         command.Parameters.Add("id", NpgsqlDbType.Bigint).Value = jobId;
         command.Parameters.Add("leaseToken", NpgsqlDbType.Uuid).Value = leaseToken;
         command.Parameters.Add("delaySeconds", NpgsqlDbType.Double).Value = ToNonNegativeSeconds(delay);
+        command.Parameters.Add("preserveAttempt", NpgsqlDbType.Boolean).Value = preserveAttempt;
         AddClockParameter(command);
 
         int affected = await command.ExecuteNonQueryAsync(cancellationToken);
@@ -370,7 +277,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         string payloadJson;
         int attempts;
 
-        await using (NpgsqlCommand deleteCommand = new(_deleteForFailSql, connection, transaction))
+        await using (NpgsqlCommand deleteCommand = new(PostgresQueueSql.DeleteForFail, connection, transaction))
         {
             deleteCommand.Parameters.Add("id", NpgsqlDbType.Bigint).Value = jobId;
             deleteCommand.Parameters.Add("leaseToken", NpgsqlDbType.Uuid).Value = leaseToken;
@@ -390,7 +297,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         }
 
         await using (NpgsqlCommand insertCommand = new(
-            _useClientClock ? _insertFailedClientClockSql : _insertFailedDbClockSql,
+            _useClientClock ? PostgresQueueSql.InsertFailedClientClock : PostgresQueueSql.InsertFailedDbClock,
             connection,
             transaction))
         {
@@ -416,7 +323,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using NpgsqlCommand command = new(
-            _useClientClock ? _getSizesClientClockSql : _getSizesDbClockSql,
+            _useClientClock ? PostgresQueueSql.GetSizesClientClock : PostgresQueueSql.GetSizesDbClock,
             connection);
         command.Parameters.Add("queue", NpgsqlDbType.Text).Value = queue;
         AddClockParameter(command);
@@ -441,7 +348,7 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         }
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = new(_getFailedSql, connection);
+        await using NpgsqlCommand command = new(PostgresQueueSql.GetFailed, connection);
         command.Parameters.Add("limit", NpgsqlDbType.Integer).Value = limit;
 
         List<FailedJobRecord> failed = [];
@@ -469,8 +376,8 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         string sql = failedJobId.HasValue
-            ? (_useClientClock ? _retryFailedSingleClientClockSql : _retryFailedSingleDbClockSql)
-            : (_useClientClock ? _retryFailedAllClientClockSql : _retryFailedAllDbClockSql);
+            ? (_useClientClock ? PostgresQueueSql.RetryFailedSingleClientClock : PostgresQueueSql.RetryFailedSingleDbClock)
+            : (_useClientClock ? PostgresQueueSql.RetryFailedAllClientClock : PostgresQueueSql.RetryFailedAllDbClock);
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -488,13 +395,34 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         return retried;
     }
 
+    public async Task<int> ForgetFailedAsync(long? failedJobId, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+        if (failedJobId is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(failedJobId), "Failed job ID must be greater than zero.");
+        }
+
+        string sql = failedJobId.HasValue ? PostgresQueueSql.ForgetFailedSingle : PostgresQueueSql.ForgetFailedAll;
+
+        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using NpgsqlCommand command = new(sql, connection);
+        if (failedJobId is long id)
+        {
+            command.Parameters.Add("id", NpgsqlDbType.Bigint).Value = id;
+        }
+
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task<long> ClearAsync(string queue, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(queue);
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
-        await using NpgsqlCommand command = new(_clearQueueSql, connection);
+        await using NpgsqlCommand command = new(PostgresQueueSql.ClearQueue, connection);
         command.Parameters.Add("queue", NpgsqlDbType.Text).Value = queue;
 
         return await command.ExecuteNonQueryAsync(cancellationToken);
@@ -510,6 +438,30 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         await _dataSource.DisposeAsync();
     }
 
+    private async Task<QueueEnqueueResult> ExecutePushAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        QueueEnqueueItem item,
+        CancellationToken cancellationToken)
+    {
+        await using NpgsqlCommand command = new(
+            _useClientClock ? PostgresQueueSql.PushClientClock : PostgresQueueSql.PushDbClock,
+            connection,
+            transaction);
+        command.Parameters.Add("queue", NpgsqlDbType.Text).Value = item.Queue;
+        command.Parameters.Add("jobType", NpgsqlDbType.Text).Value = item.JobType;
+        command.Parameters.Add("payload", NpgsqlDbType.Jsonb).Value = item.PayloadJson;
+        command.Parameters.Add("maxAttempts", NpgsqlDbType.Integer).Value = item.MaxAttempts;
+        command.Parameters.Add("delaySeconds", NpgsqlDbType.Double).Value = ToNonNegativeSeconds(item.Delay);
+        command.Parameters.Add("dedupKey", NpgsqlDbType.Text).Value = (object?)item.DeduplicationKey ?? DBNull.Value;
+        AddClockParameter(command);
+
+        object? result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is long jobId
+            ? new QueueEnqueueResult(true, jobId)
+            : new QueueEnqueueResult(false, null);
+    }
+
     private static void ValidateEnqueueItem(QueueEnqueueItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -517,6 +469,11 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(item.JobType);
         ArgumentException.ThrowIfNullOrWhiteSpace(item.PayloadJson);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(item.MaxAttempts, 0);
+
+        if (item.DeduplicationKey is not null)
+        {
+            KernJobsValidator.ValidateKey(item.DeduplicationKey, nameof(item.DeduplicationKey));
+        }
     }
 
     private static double ToNonNegativeSeconds(TimeSpan duration) =>

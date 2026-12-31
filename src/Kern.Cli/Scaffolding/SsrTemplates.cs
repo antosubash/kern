@@ -13,6 +13,7 @@ internal static class SsrTemplates
         {
             [$"{appName}.slnx"] = Slnx(appName),
             [$"{appName}.csproj"] = Csproj(rootNamespace, packageVersion, resolvedFeatures),
+            ["Properties/launchSettings.json"] = LaunchSettingsJson(),
             ["Program.cs"] = ProgramCs(rootNamespace),
             ["Bootstrap/AppOptions.cs"] = AppOptionsCs(appName, rootNamespace, resolvedFeatures),
             ["Routes/WebRoutes.cs"] = WebRoutesCs(rootNamespace),
@@ -21,6 +22,8 @@ internal static class SsrTemplates
             ["Components/_Imports.razor"] = ImportsRazor(rootNamespace),
             ["Components/Pages/HomePage.razor"] = HomePageRazor(appName),
             ["wwwroot/css/kern.css"] = KernCss(),
+            ["Dockerfile"] = ContainerTemplates.SsrDockerfile(appName),
+            [".dockerignore"] = ContainerTemplates.DockerIgnore(),
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
         };
@@ -28,6 +31,24 @@ internal static class SsrTemplates
         PresetTemplates.AddPresetFiles(files, rootNamespace, resolvedFeatures);
         return files;
     }
+
+    internal static string LaunchSettingsJson() =>
+        """
+        {
+          "$schema": "https://json.schemastore.org/launchsettings.json",
+          "profiles": {
+            "http": {
+              "commandName": "Project",
+              "dotnetRunMessages": true,
+              "launchBrowser": false,
+              "applicationUrl": "http://localhost:5178",
+              "environmentVariables": {
+                "ASPNETCORE_ENVIRONMENT": "Development"
+              }
+            }
+          }
+        }
+        """;
 
     private static string Slnx(string appName) =>
         $$"""
@@ -52,6 +73,7 @@ internal static class SsrTemplates
 
               <ItemGroup>
                 <PackageReference Include="Kern.Core" Version="{{packageVersion}}" />
+                <PackageReference Include="Kern.Verify" Version="{{packageVersion}}" />
             {{extraPackages}}  </ItemGroup>
 
             </Project>
@@ -72,6 +94,7 @@ internal static class SsrTemplates
         {
             return $$"""
                 using Kern.Core;
+                using Kern.Verify;
                 using {{rootNamespace}}.Routes;
 
                 namespace {{rootNamespace}}.Bootstrap;
@@ -88,8 +111,13 @@ internal static class SsrTemplates
                         {
                             AppName = AppName,
                             HealthPath = "/up",
+                            ReadinessPath = "/ready",
                             EnableRazorComponents = true,
                             EnableStaticAssets = true,
+                            Packages =
+                            {
+                                new KernVerifyPackage(),
+                            },
                             Routes =
                             {
                                 Web = WebRoutes.Map,
@@ -122,6 +150,7 @@ internal static class SsrTemplates
                     {
                         AppName = AppName,
                         HealthPath = "/up",
+                        ReadinessPath = "/ready",
                         EnableRazorComponents = true,
                         EnableStaticAssets = true,
                         ConfigureServices = static services =>
@@ -131,7 +160,9 @@ internal static class SsrTemplates
                         },
                     };
 
-            {{packageWiring}}        options.Routes.Web = WebRoutes.Map;
+            {{packageWiring}}        options.Packages.Add(new KernVerifyPackage());
+
+                    options.Routes.Web = WebRoutes.Map;
                     options.Routes.Api = ApiRoutes.Map;
 
                     return options;
@@ -223,8 +254,8 @@ internal static class SsrTemplates
                         <p>Map endpoints in <code>Routes/WebRoutes.cs</code> and <code>Routes/ApiRoutes.cs</code> to handlers under <code>Handlers/</code>.</p>
                     </article>
                     <article class="card">
-                        <h2>Health check</h2>
-                        <p>Built-in readiness probe available at <a href="/up"><code>/up</code></a>.</p>
+                        <h2>Health &amp; readiness</h2>
+                        <p>Liveness at <a href="/up"><code>/up</code></a> and readiness at <a href="/ready"><code>/ready</code></a>.</p>
                     </article>
                 </section>
 
@@ -376,6 +407,8 @@ internal static class SsrTemplates
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
         - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
+        - `dotnet run -- doctor` (or `kern doctor`) — check backing-service connectivity and configuration sanity (redacted).
+        - `kern verify` — run build, format, and framework verification checks.
         - `kern dev` — start the development server with hot reload (`dotnet watch`).
         - `kern info` — display Kern, .NET SDK, and project diagnostics.
         """;

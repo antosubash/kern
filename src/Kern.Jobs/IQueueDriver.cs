@@ -8,6 +8,11 @@ public interface IQueueDriver
 
     Task<int> PushBulkAsync(IReadOnlyList<QueueEnqueueItem> items, CancellationToken cancellationToken);
 
+    Task<long?> FindByDeduplicationKeyAsync(
+        string queue,
+        string deduplicationKey,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<ReservedJob>> ReserveBatchAsync(
         string queue,
         int batchSize,
@@ -21,7 +26,12 @@ public interface IQueueDriver
 
     Task<bool> AckAsync(long jobId, Guid leaseToken, CancellationToken cancellationToken);
 
-    Task<bool> ReleaseAsync(long jobId, Guid leaseToken, TimeSpan delay, CancellationToken cancellationToken);
+    Task<bool> ReleaseAsync(
+        long jobId,
+        Guid leaseToken,
+        TimeSpan delay,
+        CancellationToken cancellationToken,
+        bool preserveAttempt = false);
 
     Task<bool> FailAsync(
         long jobId,
@@ -35,6 +45,8 @@ public interface IQueueDriver
     Task<IReadOnlyList<FailedJobRecord>> GetFailedAsync(int limit, CancellationToken cancellationToken);
 
     Task<int> RetryFailedAsync(long? failedJobId, CancellationToken cancellationToken);
+
+    Task<int> ForgetFailedAsync(long? failedJobId, CancellationToken cancellationToken);
 
     Task<long> ClearAsync(string queue, CancellationToken cancellationToken);
 }

@@ -8,6 +8,23 @@ export interface AccountPageProps {
   readonly privateChannel: string;
   readonly realtimeHubPath: string;
   readonly sessions: readonly AccountSessionItem[];
+  readonly security: AccountSecuritySummary;
+}
+
+export interface AccountPasskeyItem {
+  readonly credentialId: string;
+  readonly name: string | null;
+  readonly signCount: number;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+}
+
+export interface AccountSecuritySummary {
+  readonly totpEnabled: boolean;
+  readonly remainingRecoveryCodes: number;
+  readonly totpConfirmedAt: string | null;
+  readonly stepUpFresh: boolean;
+  readonly passkeys: readonly AccountPasskeyItem[];
 }
 
 export interface AccountSessionItem {
@@ -39,6 +56,27 @@ export interface AssistantToolSummary {
   readonly description: string;
 }
 
+export interface AttachmentItem {
+  readonly id: string;
+  readonly taskId: number;
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly size: number;
+  readonly uploadMode: string;
+  readonly uploadedAt: string;
+  readonly downloadPath: string;
+}
+
+export interface AttachmentsPageProps {
+  readonly appName: string;
+  readonly taskCount: number;
+  readonly selectedTaskId: number | null;
+  readonly tasks: readonly AssistantTaskSummary[];
+  readonly attachments: readonly AttachmentItem[];
+  readonly maxUploadBytes: number;
+  readonly allowedExtensions: readonly string[];
+}
+
 export interface AuthCapabilities {
   readonly manageAccount: boolean;
 }
@@ -52,6 +90,18 @@ export interface AuthUserSummary {
   readonly id: string;
   readonly email: string;
   readonly name: string;
+}
+
+export interface CursorPage<T> {
+  readonly items: readonly T[];
+  readonly perPage: number;
+  readonly nextCursor: string | null;
+  readonly prevCursor: string | null;
+  readonly hasMore: boolean;
+}
+
+export interface FeatureFlagsSharedProps {
+  readonly features: readonly string[];
 }
 
 export interface HomeLinks {
@@ -77,10 +127,36 @@ export interface LoginPageProps {
   readonly demoEmail: string;
 }
 
+export interface Paginated<T> {
+  readonly items: readonly T[];
+  readonly page: number;
+  readonly perPage: number;
+  readonly total: number;
+  readonly totalPages: number;
+  readonly hasNext: boolean;
+  readonly hasPrevious: boolean;
+}
+
 export interface RouteHighlight {
   readonly pattern: string;
   readonly label: string;
   readonly summary: string;
+}
+
+export interface SearchHeadlineSegment {
+  readonly text: string;
+  readonly isMatch: boolean;
+}
+
+export interface SearchHit<T> {
+  readonly item: T;
+  readonly rank: number;
+  readonly headline: readonly SearchHeadlineSegment[];
+}
+
+export interface TaskCapabilities {
+  readonly edit: boolean;
+  readonly delete: boolean;
 }
 
 export interface TaskItem {
@@ -89,6 +165,13 @@ export interface TaskItem {
   readonly notes: string;
   readonly done: boolean;
   readonly createdAt: string;
+}
+
+export interface TaskListQueryProps {
+  readonly mode: string;
+  readonly sort: string;
+  readonly dir: string;
+  readonly perPage: number;
 }
 
 export interface TaskStats {
@@ -100,8 +183,14 @@ export interface TaskStats {
 export interface TasksPageProps {
   readonly appName: string;
   readonly taskCount: number;
-  readonly tasks: readonly TaskItem[];
+  readonly tasks: Paginated<TaskItem> | null;
+  readonly cursorTasks: CursorPage<TaskItem> | null;
+  readonly query: TaskListQueryProps;
   readonly stats: TaskStats | null;
   readonly tips: readonly string[] | null;
   readonly summary: string | null;
+  readonly can: { readonly create: boolean };
+  readonly taskCan: Readonly<Record<string, TaskCapabilities>>;
+  readonly searchQuery: string | null;
+  readonly searchResults: Paginated<SearchHit<TaskItem>> | null;
 }

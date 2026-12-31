@@ -19,6 +19,12 @@ public static class KernDiagnostics
     public const string RateLimitingName = "Kern.RateLimiting";
     public const string MailName = "Kern.Mail";
     public const string StorageName = "Kern.Storage";
+    public const string LocksName = "Kern.Locks";
+    public const string OutboxName = "Kern.Outbox";
+    public const string IdempotencyName = "Kern.Idempotency";
+    public const string NotificationsName = "Kern.Notifications";
+    public const string WebhooksName = "Kern.Webhooks";
+    public const string FeaturesName = "Kern.Features";
 
     public const string Version = "1.0.0";
 
@@ -33,6 +39,12 @@ public static class KernDiagnostics
         RateLimitingName,
         MailName,
         StorageName,
+        LocksName,
+        OutboxName,
+        IdempotencyName,
+        NotificationsName,
+        WebhooksName,
+        FeaturesName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -46,6 +58,12 @@ public static class KernDiagnostics
         RateLimitingName,
         MailName,
         StorageName,
+        LocksName,
+        OutboxName,
+        IdempotencyName,
+        NotificationsName,
+        WebhooksName,
+        FeaturesName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -66,6 +84,18 @@ public static class KernDiagnostics
 
     public static ActivitySource StorageSource { get; } = new(StorageName, Version);
 
+    public static ActivitySource LocksSource { get; } = new(LocksName, Version);
+
+    public static ActivitySource OutboxSource { get; } = new(OutboxName, Version);
+
+    public static ActivitySource IdempotencySource { get; } = new(IdempotencyName, Version);
+
+    public static ActivitySource NotificationsSource { get; } = new(NotificationsName, Version);
+
+    public static ActivitySource WebhooksSource { get; } = new(WebhooksName, Version);
+
+    public static ActivitySource FeaturesSource { get; } = new(FeaturesName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -84,6 +114,18 @@ public static class KernDiagnostics
 
     public static Meter StorageMeter { get; } = new(StorageName, Version);
 
+    public static Meter LocksMeter { get; } = new(LocksName, Version);
+
+    public static Meter OutboxMeter { get; } = new(OutboxName, Version);
+
+    public static Meter IdempotencyMeter { get; } = new(IdempotencyName, Version);
+
+    public static Meter NotificationsMeter { get; } = new(NotificationsName, Version);
+
+    public static Meter WebhooksMeter { get; } = new(WebhooksName, Version);
+
+    public static Meter FeaturesMeter { get; } = new(FeaturesName, Version);
+
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
         unit: "{job}",
@@ -98,6 +140,16 @@ public static class KernDiagnostics
         "kern.schedules.triggered",
         unit: "{trigger}",
         description: "Number of recurring schedule dispatch triggers processed by Kern.");
+
+    public static Counter<long> JobsDeduplicated { get; } = JobsMeter.CreateCounter<long>(
+        "kern.jobs.deduplicated",
+        unit: "{job}",
+        description: "Number of unique job dispatches rejected or merged because an identical job is active.");
+
+    public static Counter<long> JobBatchTransitions { get; } = JobsMeter.CreateCounter<long>(
+        "kern.job_batches.transitions",
+        unit: "{transition}",
+        description: "Number of durable job batch and chain lifecycle transitions.");
 
     public static Counter<long> WorkflowsAdvanced { get; } = WorkflowsMeter.CreateCounter<long>(
         "kern.workflows.advanced",
@@ -158,6 +210,51 @@ public static class KernDiagnostics
         "kern.storage.bytes",
         unit: "By",
         description: "Number of bytes written to or read from object storage.");
+
+    public static Counter<long> LockOperations { get; } = LocksMeter.CreateCounter<long>(
+        "kern.lock.operations",
+        unit: "{operation}",
+        description: "Number of distributed lock operations.");
+
+    public static Counter<long> OutboxMessagesRelayed { get; } = OutboxMeter.CreateCounter<long>(
+        "kern.outbox.messages.relayed",
+        unit: "{message}",
+        description: "Number of transactional outbox messages relayed to subsystem handlers.");
+
+    public static Counter<long> IdempotencyRequests { get; } = IdempotencyMeter.CreateCounter<long>(
+        "kern.idempotency.requests",
+        unit: "{request}",
+        description: "Number of HTTP requests processed by the Kern idempotency filter.");
+
+    public static Counter<long> NotificationsSent { get; } = NotificationsMeter.CreateCounter<long>(
+        "kern.notifications.sent",
+        unit: "{notification}",
+        description: "Number of multi-channel notification delivery outcomes.");
+
+    public static Histogram<double> NotificationDurationMs { get; } = NotificationsMeter.CreateHistogram<double>(
+        "kern.notifications.duration",
+        unit: "ms",
+        description: "Duration of notification channel delivery in milliseconds.");
+
+    public static Counter<long> WebhooksVerified { get; } = WebhooksMeter.CreateCounter<long>(
+        "kern.webhooks.verified",
+        unit: "{request}",
+        description: "Number of incoming webhook signature verification attempts.");
+
+    public static Counter<long> WebhooksDelivered { get; } = WebhooksMeter.CreateCounter<long>(
+        "kern.webhooks.delivered",
+        unit: "{attempt}",
+        description: "Number of outgoing webhook HTTP delivery attempts.");
+
+    public static Histogram<double> WebhookDeliveryDurationMs { get; } = WebhooksMeter.CreateHistogram<double>(
+        "kern.webhook.delivery.duration",
+        unit: "ms",
+        description: "Duration of outgoing webhook HTTP delivery attempts in milliseconds.");
+
+    public static Counter<long> FeatureEvaluations { get; } = FeaturesMeter.CreateCounter<long>(
+        "kern.features.evaluations",
+        unit: "{evaluation}",
+        description: "Number of feature flag evaluations performed by Kern.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

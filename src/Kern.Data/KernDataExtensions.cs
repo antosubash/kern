@@ -47,8 +47,15 @@ public static class KernDataExtensions
             }
         });
 
-        services.AddHealthChecks()
-            .AddCheck<KernPostgresHealthCheck<TContext>>("postgres");
+        IHealthChecksBuilder healthChecks = services.AddHealthChecks()
+            .AddCheck<KernPostgresHealthCheck<TContext>>("postgres", tags: [Kern.Core.Health.KernHealthTags.Ready]);
+
+        if (options.CheckPendingMigrations)
+        {
+            healthChecks.AddCheck<KernMigrationsHealthCheck<TContext>>(
+                "postgres_migrations",
+                tags: [Kern.Core.Health.KernHealthTags.Ready]);
+        }
 
         return services;
     }

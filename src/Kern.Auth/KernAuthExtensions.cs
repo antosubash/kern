@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 
 namespace Kern.Auth;
@@ -55,6 +56,24 @@ public static class KernAuthExtensions
                     sp.GetRequiredService<TimeProvider>(),
                     useClientClock));
 
+            services.AddSingleton<ITwoFactorStore>(sp =>
+                new PostgresTwoFactorStore(
+                    normalizedConnectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
+            services.AddSingleton<IPasskeyStore>(sp =>
+                new PostgresPasskeyStore(
+                    normalizedConnectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
+            services.AddSingleton<IPasskeyChallengeStore>(sp =>
+                new PostgresPasskeyChallengeStore(
+                    normalizedConnectionString,
+                    sp.GetRequiredService<TimeProvider>(),
+                    useClientClock));
+
             services.AddSingleton<IXmlRepository>(sp =>
                 new PostgresDataProtectionKeyRepository(
                     sp.GetRequiredService<KernAuthPostgresDataSource>().DataSource,
@@ -70,6 +89,15 @@ public static class KernAuthExtensions
 
             services.AddSingleton<IAuthTokenStore>(sp =>
                 new InMemoryAuthTokenStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<ITwoFactorStore>(sp =>
+                new InMemoryTwoFactorStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<IPasskeyStore>(sp =>
+                new InMemoryPasskeyStore(sp.GetRequiredService<TimeProvider>()));
+
+            services.AddSingleton<IPasskeyChallengeStore>(sp =>
+                new InMemoryPasskeyChallengeStore(sp.GetRequiredService<TimeProvider>()));
 
             services.AddSingleton<IXmlRepository, InMemoryDataProtectionKeyRepository>();
         }
@@ -102,6 +130,24 @@ public static class KernAuthExtensions
                 sp.GetRequiredService<IKernSessionManager>(),
                 options,
                 sp.GetRequiredService<TimeProvider>()));
+
+        services.AddSingleton<IKernTwoFactorManager>(sp =>
+            new KernTwoFactorManager(
+                sp.GetRequiredService<ITwoFactorStore>(),
+                sp.GetRequiredService<IKernSessionManager>(),
+                sp.GetRequiredService<IDataProtectionProvider>(),
+                options,
+                sp.GetRequiredService<TimeProvider>()));
+
+        services.AddSingleton<IKernPasskeyManager>(sp =>
+            new KernPasskeyManager(
+                sp.GetRequiredService<IPasskeyStore>(),
+                sp.GetRequiredService<IPasskeyChallengeStore>(),
+                sp.GetRequiredService<IKernSessionManager>(),
+                options,
+                sp.GetRequiredService<TimeProvider>(),
+                sp,
+                sp.GetRequiredService<ILoggerFactory>()));
 
         AuthenticationBuilder authBuilder = services.AddAuthentication(static auth =>
         {

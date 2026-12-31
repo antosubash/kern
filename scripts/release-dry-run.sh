@@ -26,12 +26,115 @@ EXPECTED_PACKAGES=(
   Kern.RateLimiting
   Kern.Storage
   Kern.Redis
+  Kern.Admin
+  Kern.Testing
   Kern.Verify
   Kern.Cli
 )
 
-printf '==> [1/5] Validating changelog assembly (--dry-run) and version bump rules...\n'
+printf '==> [1/5] Validating package list sync, changelog assembly (--dry-run), and version bump rules...\n'
+python3 - "${EXPECTED_PACKAGES[@]}" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+expected = sys.argv[1:]
+expected_set = sorted(expected)
+if len(expected_set) != len(set(expected_set)):
+    sys.stderr.write("ERROR: EXPECTED_PACKAGES contains duplicate entries.\n")
+    sys.exit(1)
+
+discovered = []
+for csproj in sorted(Path("src").glob("*/*.csproj")):
+    tree = ET.parse(csproj)
+    root = tree.getroot()
+    is_packable = True
+    package_id = csproj.stem
+    for elem in root.iter():
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag == "IsPackable" and elem.text and elem.text.strip().lower() == "false":
+            is_packable = False
+        elif tag == "PackageId" and elem.text and elem.text.strip():
+            package_id = elem.text.strip()
+    if is_packable:
+        discovered.append(package_id)
+
+discovered_set = sorted(discovered)
+if discovered_set != expected_set:
+    missing = sorted(set(discovered_set) - set(expected_set))
+    extra = sorted(set(expected_set) - set(discovered_set))
+    sys.stderr.write("ERROR: EXPECTED_PACKAGES in scripts/release-dry-run.sh is out of sync with packable src/*/*.csproj projects.\n")
+    if missing:
+        sys.stderr.write(f"  Missing from EXPECTED_PACKAGES: {', '.join(missing)}\n")
+    if extra:
+        sys.stderr.write(f"  Extra in EXPECTED_PACKAGES: {', '.join(extra)}\n")
+    sys.exit(1)
+
+expected_count = len(expected_set)
+workflow_path = Path(".github/workflows/release.yml")
+workflow_text = workflow_path.read_text(encoding="utf-8")
+checks = [
+    ("step title", r"Pack all (\d+) Kern\.\* packages"),
+    ("count assertion", r'\[\[\s*"\$count"\s*!=\s*"(\d+)"\s*\]\]'),
+    ("error message", r"Expected (\d+) Kern\.\*"),
+]
+for label, pattern in checks:
+    matches = re.findall(pattern, workflow_text)
+    if not matches:
+        sys.stderr.write(f"ERROR: Could not find package count {label} in {workflow_path}.\n")
+        sys.exit(1)
+    for match in matches:
+        if int(match) != expected_count:
+            sys.stderr.write(
+                f"ERROR: {workflow_path} {label} specifies {match} packages, expected {expected_count} to match EXPECTED_PACKAGES and src/*/*.csproj.\n"
+            )
+            sys.exit(1)
+
+print(f"    OK: {expected_count} packable src/*/*.csproj projects match EXPECTED_PACKAGES and {workflow_path}.")
+PY
+
 bash scripts/assemble-changelog.sh --dry-run > /dev/null
+if git rev-parse -q --verify refs/tags/v0.0.1 > /dev/null && git rev-parse -q --verify refs/tags/v0.0.2 > /dev/null; then
+  v001_notes="$(bash scripts/assemble-changelog.sh --version 0.0.1 --since none --to v0.0.1)"
+  v002_notes="$(bash scripts/assemble-changelog.sh --version 0.0.2 --since v0.0.1 --to v0.0.2)"
+  python3 - "$v001_notes" "$v002_notes" <<'PY'
+import re
+import sys
+
+v001, v002 = sys.argv[1], sys.argv[2]
+
+def fail(msg: str) -> None:
+    sys.stderr.write(f"ERROR: {msg}\n")
+    sys.exit(1)
+
+if "Added `Kern.Core` with explicit single-file wiring" not in v001:
+    fail("v0.0.1 notes missing initial Kern.Core entry.")
+if re.search(r"^# ", v001, re.MULTILINE):
+    fail("v0.0.1 notes contain unexpected top-level '# ' heading.")
+if "https://github.com/antosubash/kern/commits/v0.0.1" not in v001:
+    fail("v0.0.1 notes missing Full Changelog commits link.")
+
+if "Kern.Admin" not in v002 or "Sometimes<T>" not in v002:
+    fail("v0.0.2 notes missing expected v0.0.2 entries.")
+if "Added `Kern.Core` with explicit single-file wiring" in v002:
+    fail("v0.0.2 notes must not repeat v0.0.1 initial Kern.Core entry.")
+if "Set initial release version to `0.0.1`" in v002:
+    fail("v0.0.2 notes must not re-emit renamed v0.0.1 fragment.")
+if re.search(r"^# ", v002, re.MULTILINE) or "### Added" in v002:
+    fail("v0.0.2 notes contain unnormalized fragment headings.")
+if "https://github.com/antosubash/kern/compare/v0.0.1...v0.0.2" not in v002:
+    fail("v0.0.2 notes missing Full Changelog compare link.")
+PY
+fi
+if bash scripts/assemble-changelog.sh --bogus > /dev/null 2>&1; then
+  printf 'ERROR: assemble-changelog.sh must reject unknown flag --bogus.\n' >&2
+  exit 1
+fi
+if bash scripts/assemble-changelog.sh --version 0.0.1 --version 0.0.2 > /dev/null 2>&1; then
+  printf 'ERROR: assemble-changelog.sh must reject duplicate --version flags.\n' >&2
+  exit 1
+fi
 printf '    OK: changelog fragments assembled cleanly.\n'
 
 assert_next_version() {
@@ -45,7 +148,15 @@ assert_next_version() {
   fi
 }
 
-assert_next_version "0.0.1" --current none
+current_prefix="0.0.1"
+if [[ -f "Directory.Build.props" ]]; then
+  parsed_prefix="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+  if [[ -n "$parsed_prefix" ]]; then
+    current_prefix="$parsed_prefix"
+  fi
+fi
+
+assert_next_version "$current_prefix" --current none
 assert_next_version "0.0.2" --current 0.0.1
 assert_next_version "0.0.10" --current 0.0.9 --bump patch
 assert_next_version "0.1.0" --current 0.0.9 --bump minor
@@ -55,7 +166,7 @@ if bash scripts/next-version.sh --bump bogus > /dev/null 2>&1; then
   printf 'ERROR: next-version.sh --bump bogus unexpectedly succeeded.\n' >&2
   exit 1
 fi
-printf '    OK: next-version.sh defaults to patch (initial 0.0.1) and rejects invalid bump.\n'
+printf '    OK: next-version.sh defaults to patch (initial %s) and rejects invalid bump.\n' "$current_prefix"
 
 printf '==> [2/5] Packing all %d Kern.* packages (%s)...\n' "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION"
 pack_log="$WORK_DIR/dotnet-pack.log"

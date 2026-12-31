@@ -7,7 +7,12 @@ namespace Kern.Generators;
 internal static class TypeScriptTypeMapper
 {
     internal const string KernPropsAttributeMetadataName = "Kern.Inertia.KernPropsAttribute";
+    internal const string KernCanAttributeMetadataName = "Kern.Inertia.KernCanAttribute";
     internal const string SometimesTypeMetadataName = "Kern.Core.Sometimes`1";
+    internal const string PaginatedTypeMetadataName = "Kern.Core.Pagination.Paginated`1";
+    internal const string CursorPageTypeMetadataName = "Kern.Core.Pagination.CursorPage`1";
+    internal const string SearchHitTypeMetadataName = "Kern.Core.Search.SearchHit`1";
+    internal const string SearchHeadlineSegmentTypeMetadataName = "Kern.Core.Search.SearchHeadlineSegment";
 
     private static readonly HashSet<string> _stringBclTypes = new(StringComparer.Ordinal)
     {
@@ -42,13 +47,19 @@ internal static class TypeScriptTypeMapper
         "System.Collections.Generic.Dictionary`2",
     };
 
-    public static bool TryMap(ITypeSymbol symbol, ISet<string> knownPropTypeNames, out string tsType)
+    public static bool TryMap(
+        ITypeSymbol symbol,
+        ISet<string> knownPropTypeNames,
+        out string tsType,
+        ref bool usesPaginated,
+        ref bool usesCursorPage,
+        ref bool usesSearchHit)
     {
         if (symbol is INamedTypeSymbol nullableNamed &&
             nullableNamed.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
             nullableNamed.TypeArguments.Length == 1)
         {
-            if (!TryMap(nullableNamed.TypeArguments[0], knownPropTypeNames, out string innerType))
+            if (!TryMap(nullableNamed.TypeArguments[0], knownPropTypeNames, out string innerType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
             {
                 tsType = string.Empty;
                 return false;
@@ -61,7 +72,7 @@ internal static class TypeScriptTypeMapper
         if (symbol.IsReferenceType && symbol.NullableAnnotation == NullableAnnotation.Annotated)
         {
             ITypeSymbol nonNullableSymbol = symbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
-            if (!TryMap(nonNullableSymbol, knownPropTypeNames, out string innerType))
+            if (!TryMap(nonNullableSymbol, knownPropTypeNames, out string innerType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
             {
                 tsType = string.Empty;
                 return false;
@@ -90,7 +101,7 @@ internal static class TypeScriptTypeMapper
                 return false;
             }
 
-            if (!TryMap(arraySymbol.ElementType, knownPropTypeNames, out string elementType))
+            if (!TryMap(arraySymbol.ElementType, knownPropTypeNames, out string elementType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
             {
                 tsType = string.Empty;
                 return false;
@@ -109,9 +120,16 @@ internal static class TypeScriptTypeMapper
                 return true;
             }
 
+            if (string.Equals(fullMetadataName, SearchHeadlineSegmentTypeMetadataName, StringComparison.Ordinal))
+            {
+                usesSearchHit = true;
+                tsType = "SearchHeadlineSegment";
+                return true;
+            }
+
             if (namedSymbol.IsGenericType)
             {
-                return TryMapGenericType(namedSymbol, knownPropTypeNames, out tsType);
+                return TryMapGenericType(namedSymbol, knownPropTypeNames, out tsType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit);
             }
 
             if (IsKnownPropType(namedSymbol, fullMetadataName, knownPropTypeNames))
@@ -141,6 +159,38 @@ internal static class TypeScriptTypeMapper
 
         innerType = symbol;
         return false;
+    }
+
+    internal static bool IsStringBooleanDictionary(ITypeSymbol symbol, out bool isNullable)
+    {
+        isNullable = false;
+        ITypeSymbol target = symbol;
+
+        if (target.IsReferenceType && target.NullableAnnotation == NullableAnnotation.Annotated)
+        {
+            isNullable = true;
+            target = target.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        }
+
+        if (target is not INamedTypeSymbol namedSymbol ||
+            !namedSymbol.IsGenericType ||
+            namedSymbol.TypeArguments.Length != 2)
+        {
+            return false;
+        }
+
+        string definitionName = GetFullMetadataName(namedSymbol.OriginalDefinition);
+        if (!_dictionaryDefinitions.Contains(definitionName))
+        {
+            return false;
+        }
+
+        ITypeSymbol keySymbol = namedSymbol.TypeArguments[0];
+        ITypeSymbol valueSymbol = namedSymbol.TypeArguments[1];
+
+        return keySymbol.SpecialType == SpecialType.System_String &&
+            keySymbol.NullableAnnotation != NullableAnnotation.Annotated &&
+            valueSymbol.SpecialType == SpecialType.System_Boolean;
     }
 
     internal static bool HasKernPropsAttribute(ITypeSymbol symbol)
@@ -212,13 +262,58 @@ internal static class TypeScriptTypeMapper
     private static bool TryMapGenericType(
         INamedTypeSymbol namedSymbol,
         ISet<string> knownPropTypeNames,
-        out string tsType)
+        out string tsType,
+        ref bool usesPaginated,
+        ref bool usesCursorPage,
+        ref bool usesSearchHit)
     {
         string definitionName = GetFullMetadataName(namedSymbol.OriginalDefinition);
 
+        if (string.Equals(definitionName, PaginatedTypeMetadataName, StringComparison.Ordinal) &&
+            namedSymbol.TypeArguments.Length == 1)
+        {
+            if (!TryMap(namedSymbol.TypeArguments[0], knownPropTypeNames, out string itemType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
+            {
+                tsType = string.Empty;
+                return false;
+            }
+
+            usesPaginated = true;
+            tsType = $"Paginated<{itemType}>";
+            return true;
+        }
+
+        if (string.Equals(definitionName, CursorPageTypeMetadataName, StringComparison.Ordinal) &&
+            namedSymbol.TypeArguments.Length == 1)
+        {
+            if (!TryMap(namedSymbol.TypeArguments[0], knownPropTypeNames, out string itemType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
+            {
+                tsType = string.Empty;
+                return false;
+            }
+
+            usesCursorPage = true;
+            tsType = $"CursorPage<{itemType}>";
+            return true;
+        }
+
+        if (string.Equals(definitionName, SearchHitTypeMetadataName, StringComparison.Ordinal) &&
+            namedSymbol.TypeArguments.Length == 1)
+        {
+            if (!TryMap(namedSymbol.TypeArguments[0], knownPropTypeNames, out string itemType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
+            {
+                tsType = string.Empty;
+                return false;
+            }
+
+            usesSearchHit = true;
+            tsType = $"SearchHit<{itemType}>";
+            return true;
+        }
+
         if (_collectionDefinitions.Contains(definitionName) && namedSymbol.TypeArguments.Length == 1)
         {
-            if (!TryMap(namedSymbol.TypeArguments[0], knownPropTypeNames, out string elementType))
+            if (!TryMap(namedSymbol.TypeArguments[0], knownPropTypeNames, out string elementType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
             {
                 tsType = string.Empty;
                 return false;
@@ -238,7 +333,7 @@ internal static class TypeScriptTypeMapper
                 return false;
             }
 
-            if (!TryMap(namedSymbol.TypeArguments[1], knownPropTypeNames, out string valueType))
+            if (!TryMap(namedSymbol.TypeArguments[1], knownPropTypeNames, out string valueType, ref usesPaginated, ref usesCursorPage, ref usesSearchHit))
             {
                 tsType = string.Empty;
                 return false;

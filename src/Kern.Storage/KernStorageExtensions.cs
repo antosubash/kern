@@ -1,5 +1,6 @@
 using Amazon.S3;
 using Kern.Storage.Drivers;
+using Kern.Storage.Uploads;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -46,10 +47,31 @@ public static class KernStorageExtensions
                 break;
         }
 
+        if (!string.IsNullOrWhiteSpace(options.PostgresConnectionString))
+        {
+            string connectionString = options.PostgresConnectionString;
+            services.TryAddSingleton<IPendingUploadStore>(sp =>
+                new PostgresPendingUploadStore(connectionString, sp.GetRequiredService<TimeProvider>()));
+        }
+        else
+        {
+            services.TryAddSingleton<IPendingUploadStore>(sp =>
+                new InMemoryPendingUploadStore(sp.GetRequiredService<TimeProvider>()));
+        }
+
+        services.TryAddSingleton<IKernUploadCoordinator>(sp =>
+            new KernUploadCoordinator(
+                sp.GetRequiredService<IKernStorage>(),
+                sp.GetRequiredService<IPendingUploadStore>(),
+                options,
+                sp.GetRequiredService<TimeProvider>()));
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Kern.Core.Health.IKernDoctorCheck, StorageDoctorCheck>());
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()
-                .AddCheck<KernStorageHealthCheck>("kern_storage");
+                .AddCheck<KernStorageHealthCheck>("kern_storage", tags: [Kern.Core.Health.KernHealthTags.Ready]);
         }
 
         return services;

@@ -280,3 +280,94 @@ Per `RULES.md`:
   2. multiple concurrent workers (verifying `FOR UPDATE SKIP LOCKED` claims execute each job once without collisions),
   3. killed workers (verifying expired leases are reaped and stale workers are fenced by `lease_token`), and
   4. a database restart (verifying `KernQueueWorker` recovers from transient `NpgsqlException` / `TimeoutException` disconnects without crashing or losing committed work).
+
+### Soak Suite & Nightly CI
+
+`tests/Kern.Tests/QueueSoakTests.cs`, `tests/Kern.Tests/SchedulerMailSoakTests.cs`, and `tests/Kern.Tests/RedisSoakTests.cs` (sharing `tests/Kern.Tests/SoakTestHarness.cs`, `[Trait("Category", "Soak")]`) cover Rule 24 end-to-end across queues, multi-node cron scheduling, queued `SendMailJob` retries, and optional Redis drivers:
+
+- **Fast PR CI defaults:** `KERN_SOAK_JOB_COUNT=500` and `KERN_SOAK_WORKERS=4` keep regular PR runs quick while exercising every invariant (using `pg_terminate_backend` against the isolated test database so shared Postgres containers are never restarted).
+- **Full soak runs (100k jobs + real DB restart):** Run `scripts/run-soak.sh` locally or trigger the nightly `.github/workflows/soak.yml` workflow (`cron: '0 3 * * *'` and `workflow_dispatch`):
+
+```bash
+# Default: 100,000 jobs across 8 workers against isolated kern-pg-soak (5433) and kern-redis-soak (6380)
+bash scripts/run-soak.sh
+
+# Override scale
+KERN_SOAK_JOB_COUNT=50000 KERN_SOAK_WORKERS=6 bash scripts/run-soak.sh
+```
+
+| Environment Variable | Default (PR CI) | Default (`run-soak.sh`) | Purpose |
+| --- | --- | --- | --- |
+| `KERN_SOAK_JOB_COUNT` | `500` | `100000` | Total jobs drained in the concurrent backlog soak test. |
+| `KERN_SOAK_WORKERS` | `4` | `8` | Number of concurrent `KernQueueWorker` instances. |
+| `KERN_SOAK_PG_CONTAINER` | _(unset)_ | `kern-pg-soak` | When set, restarts the named dedicated PostgreSQL container mid-drain via `docker restart`. |
+| `KERN_TEST_REDIS_URL` | _(optional)_ | `127.0.0.1:6380` | Enables `RedisSoakTests` (rate limiting, Pub/Sub fanout, cache, and auth session revocation). |
+
+
+## Unique jobs
+
+Jobs can enforce active-unique semantics while an identical job is pending or running (building directly on `ux_kern_jobs_dedup` and released automatically on ack, failure, or clear):
+
+```csharp
+jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(
+    name: "playground.summarize-tasks",
+    configure: static job =>
+    {
+        job.UniqueBy<SummarizeTasksJob>(static payload => payload.Reason, KernUniqueBehavior.Merge);
+    });
+```
+
+- Set `job.Unique = true` to derive uniqueness from the job name and serialized JSON payload.
+- Use `job.UniqueBy<TJob>(selector, onConflict)` to key uniqueness on specific fields. Keys are validated (non-blank, max 256 characters, no control characters) and stored as SHA-256 hashes (`kern:uniq:<hash>`) so sensitive identifiers are never persisted or emitted in telemetry (Rule 14).
+- `KernUniqueBehavior.Reject` (default) returns `QueueEnqueueResult(Enqueued: false, JobId: null)`.
+- `KernUniqueBehavior.Merge` returns `QueueEnqueueResult(Enqueued: false, JobId: existingJobId)`.
+- Per-dispatch overrides are available via `KernDispatchOptions.DeduplicationKey` and `KernDispatchOptions.UniqueBehavior`.
+
+## Overlap prevention and concurrency limits
+
+Prevent overlapping execution or cap concurrent runs cluster-wide using `IKernLock` (register `KernLocksPackage` or another `IKernLock` implementation):
+
+```csharp
+jobs.RegisterJob<SummarizeTasksJob, SummarizeTasksHandler>(
+    name: "playground.summarize-tasks",
+    configure: static job =>
+    {
+        job.WithoutOverlapping = true; // or job.OverlapBy<SummarizeTasksJob>(j => j.TenantKey)
+        // Or cap cluster-wide concurrency across all worker nodes:
+        // job.MaxConcurrent = 4;
+        job.OverlapLockTtl = TimeSpan.FromMinutes(2);
+        job.OverlapReleaseDelay = TimeSpan.FromSeconds(5);
+    });
+```
+
+- Lock names are SHA-256 hashed in telemetry (`kern.job.overlap_lock_hash`, Rule 14).
+- Acquired lock leases are renewed alongside the job lease on the worker heartbeat loop and released on completion or failure.
+- When a lock cannot be acquired, the job is released with `OverlapReleaseDelay` and `preserveAttempt: true` so contention never consumes `MaxAttempts`.
+- If `IKernLock` is not registered, the worker fails loudly instead of falling back to single-node locking.
+
+## Durable chains and batches
+
+Inject `IKernJobBatches` to dispatch sequential chains or parallel batches with durable `Then`, `Catch`, and `Finally` callbacks (backed by `kern_job_batches` and `kern_job_batch_items` in PostgreSQL, or `InMemoryJobBatchStore` in tests):
+
+```csharp
+JobBatchProgress progress = await batches
+    .Chain("task-summary-chain")
+    .Add(new AuditTaskCreatedJob(0, "Batch summary requested"))
+    .Add(new SummarizeTasksJob("batch"))
+    .Then(new AuditTaskCreatedJob(0, "Batch summary completed"))
+    .Catch(new AuditTaskCreatedJob(0, "Batch summary failed"))
+    .Finally(new AuditTaskCreatedJob(0, "Batch summary finished"))
+    .DispatchAsync(cancellationToken);
+```
+
+- Use `batches.Batch(name)` for parallel fan-out or `batches.Chain(name)` for strict sequential execution.
+- Call `.AllowFailures()` to continue dispatching remaining chain items and finish in-flight batch items after a failure (`Catch` runs once on first failure; `Finally` runs once all items settle).
+- `Then`/`Catch` and `Finally` callbacks are enqueued as independent durable jobs once the batch settles and may execute concurrently across workers.
+- Inspect progress via `batches.GetProgressAsync(batchId)` or `kern queue:batch [<id>] [--limit N]`, list summaries via `batches.ListAsync(...)`, and cancel pending work via `batches.CancelAsync(batchId)`.
+
+## Managing failed jobs
+
+- `kern queue:failed [--limit N]` — lists failed job metadata with exception messages redacted via `KernJobRedactor` and without printing payloads.
+- `kern queue:retry <id|--all>` — requeues one failed job by ID or all failed jobs (also accepts `all`).
+- `kern queue:forget <id|--all>` — permanently deletes one failed job by ID or all failed jobs (also accepts `all`).
+- `kern queue:batch [<id>] [--limit N]` — inspects durable batches and chains without exposing payloads.

@@ -90,6 +90,11 @@ public static partial class KernStorageValidator
             errors.Add("SigningSecret must not be empty or whitespace when specified.");
         }
 
+        if (options.PostgresConnectionString is not null && string.IsNullOrWhiteSpace(options.PostgresConnectionString))
+        {
+            errors.Add("PostgresConnectionString must not be empty or whitespace when specified.");
+        }
+
         KernStorageDriver resolvedDriver = options.Driver.HasValue && Enum.IsDefined(options.Driver.Value)
             ? options.Driver.Value
             : options.ResolveDriver();

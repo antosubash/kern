@@ -1,12 +1,15 @@
-using Kern.Jobs;
+using System.Security.Claims;
+using Kern.Core.Idempotency;
+using Kern.Core.Pagination;
+using Kern.Core.Search;
+using Kern.Core.Webhooks;
 using Kern.Jobs.Workflows;
-using Kern.Mail;
-using Kern.Playground.Components.Mail;
-using Kern.Playground.Jobs;
+using Kern.Playground.Authorization;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Playground.Workflows;
 using Kern.Realtime;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -22,9 +25,75 @@ public static class TaskRoutes
 
         routes.MapGet(
             "/tasks",
-            static async (ITaskRepository repository, CancellationToken cancellationToken) =>
-                TypedResults.Ok(await repository.GetAllAsync(cancellationToken)))
-            .WithName("api.tasks.index");
+            static async (
+                HttpContext httpContext,
+                ITaskRepository repository,
+                IKernCursorCodec cursorCodec,
+                CancellationToken cancellationToken) =>
+            {
+                IQueryCollection query = httpContext.Request.Query;
+                if (query.Count == 0)
+                {
+                    return TypedResults.Ok(await repository.GetAllAsync(cancellationToken));
+                }
+
+                if (!TaskListRequestParser.TryParse(
+                    query,
+                    cursorCodec,
+                    out ParsedTaskListRequest? parsed,
+                    out IResult? problemResult) ||
+                    parsed is null)
+                {
+                    return problemResult!;
+                }
+
+                if (string.Equals(parsed.Mode, TaskListRequestParser.CursorMode, StringComparison.Ordinal) &&
+                    parsed.CursorQuery is not null)
+                {
+                    CursorPage<TaskItem> cursorPage = await repository.GetCursorPageAsync(
+                        parsed.CursorQuery,
+                        cursorCodec,
+                        cancellationToken);
+                    return TypedResults.Ok(cursorPage);
+                }
+
+                Paginated<TaskItem> paginated = await repository.GetPageAsync(
+                    parsed.PageQuery!,
+                    cancellationToken);
+                return TypedResults.Ok(paginated);
+            })
+            .WithName("api.tasks.index")
+            .WithTags("Tasks")
+            .WithSummary("List tasks (full list, offset page, or cursor page)")
+            .Produces<IReadOnlyList<TaskItem>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
+
+        routes.MapGet(
+            "/tasks/search",
+            static async (
+                HttpContext httpContext,
+                ITaskRepository repository,
+                CancellationToken cancellationToken) =>
+            {
+                SearchParseResult<PagedSearchQuery> parsed = SearchQueryParser.ParsePaged(
+                    httpContext.Request.Query,
+                    TaskSearch.CreateSearchOptions());
+                if (!parsed.IsValid || parsed.Value is null)
+                {
+                    return parsed.ToProblemResult();
+                }
+
+                Paginated<SearchHit<TaskItem>> results = await repository.SearchAsync(
+                    parsed.Value.Search,
+                    parsed.Value.Page,
+                    cancellationToken);
+                return TypedResults.Ok(results);
+            })
+            .WithName("api.tasks.search")
+            .WithTags("Tasks")
+            .WithSummary("Full-text search tasks")
+            .Produces<Paginated<SearchHit<TaskItem>>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
 
         routes.MapGet(
             "/tasks/stats",
@@ -33,51 +102,60 @@ public static class TaskRoutes
                 ITaskRepository repository,
                 CancellationToken cancellationToken) =>
                 TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
-            .WithName("api.tasks.stats");
+            .WithName("api.tasks.stats")
+            .WithTags("Tasks")
+            .WithSummary("Get cached task statistics")
+            .Produces<TaskStats>(StatusCodes.Status200OK);
 
         routes.MapPost(
             "/tasks",
             static async (
+                HttpContext httpContext,
                 CreateTaskRequest request,
-                ITaskRepository repository,
-                HybridCache cache,
-                IKernQueue queue,
-                IKernMailer mailer,
-                IKernBroadcaster broadcaster,
+                ITaskOutboxWriter taskWriter,
                 CancellationToken cancellationToken) =>
             {
-                TaskItem task = await repository.AddAsync(request.Title, request.Notes, cancellationToken);
-                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
-                _ = await queue.DispatchAsync(new AuditTaskCreatedJob(task.Id, task.Title), cancellationToken: cancellationToken);
-                string safeTitle = task.Title.Replace('\r', ' ').Replace('\n', ' ');
-                _ = await mailer.SendTemplateAsync<TaskCreatedEmail>(
-                    new KernMailTemplateMessage
-                    {
-                        To = [new KernMailAddress("tasks@kern.playground.local", "Playground Team")],
-                        Subject = $"New task created: {safeTitle}",
-                    },
-                    new Dictionary<string, object?>
-                    {
-                        ["TaskId"] = task.Id,
-                        ["TaskTitle"] = task.Title,
-                        ["Notes"] = task.Notes,
-                    },
-                    cancellationToken: cancellationToken);
-                await broadcaster.InvalidateAsync("tasks", cancellationToken);
+                string? ownerId = httpContext.User.Identity?.IsAuthenticated == true
+                    ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    : null;
+                TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken, ownerId);
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
-            .WithName("api.tasks.store");
+            .RequireIdempotency()
+            .WithName("api.tasks.store")
+            .WithTags("Tasks")
+            .WithSummary("Create a new task")
+            .Produces<TaskItem>(StatusCodes.Status201Created)
+            .ProducesValidationProblem();
 
         routes.MapPatch(
             "/tasks/{id:int}",
             static async (
                 int id,
                 PatchTaskRequest request,
+                HttpContext httpContext,
                 ITaskRepository repository,
+                IAuthorizationService authorizationService,
                 HybridCache cache,
                 IKernBroadcaster broadcaster,
+                IKernWebhookDispatcher webhooks,
                 CancellationToken cancellationToken) =>
             {
+                TaskItem? existing = await repository.GetByIdAsync(id, cancellationToken);
+                if (existing is null)
+                {
+                    return Results.NotFound();
+                }
+
+                AuthorizationResult authResult = await authorizationService.AuthorizeAsync(
+                    httpContext.User,
+                    existing,
+                    TaskPolicies.Edit);
+                if (!authResult.Succeeded)
+                {
+                    return Results.Forbid();
+                }
+
                 TaskItem? updated = await repository.PatchAsync(
                     id,
                     request.Title,
@@ -92,9 +170,68 @@ public static class TaskRoutes
 
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
+
+                if (!existing.Done && updated.Done)
+                {
+                    _ = await webhooks.DispatchAsync(
+                        "task.completed",
+                        new { taskId = updated.Id, title = updated.Title, completed = true },
+                        dedupKey: $"task-completed:{updated.Id}",
+                        cancellationToken: cancellationToken);
+                }
+
                 return TypedResults.Ok(updated);
             })
-            .WithName("api.tasks.update");
+            .RequireAuthorization()
+            .WithName("api.tasks.update")
+            .WithTags("Tasks")
+            .WithSummary("Partially update a task (omitted fields stay unchanged; explicit null clears notes)")
+            .Produces<TaskItem>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesValidationProblem();
+
+        routes.MapDelete(
+            "/tasks/{id:int}",
+            static async (
+                int id,
+                HttpContext httpContext,
+                ITaskRepository repository,
+                IAuthorizationService authorizationService,
+                HybridCache cache,
+                IKernBroadcaster broadcaster,
+                CancellationToken cancellationToken) =>
+            {
+                TaskItem? existing = await repository.GetByIdAsync(id, cancellationToken);
+                if (existing is null)
+                {
+                    return Results.NotFound();
+                }
+
+                AuthorizationResult authResult = await authorizationService.AuthorizeAsync(
+                    httpContext.User,
+                    existing,
+                    TaskPolicies.Delete);
+                if (!authResult.Succeeded)
+                {
+                    return Results.Forbid();
+                }
+
+                bool deleted = await repository.DeleteAsync(id, cancellationToken);
+                if (!deleted)
+                {
+                    return Results.NotFound();
+                }
+
+                await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
+                await broadcaster.InvalidateAsync("tasks", cancellationToken);
+                return TypedResults.NoContent();
+            })
+            .RequireAuthorization()
+            .WithName("api.tasks.delete")
+            .WithTags("Tasks")
+            .WithSummary("Delete a task")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
 
         routes.MapPost(
             "/tasks/{id:int}/approval",
@@ -120,6 +257,10 @@ public static class TaskRoutes
                     $"/api/workflows/{result.RunId}",
                     new { runId = result.RunId, created = result.Created });
             })
-            .WithName("api.tasks.approval");
+            .WithName("api.tasks.approval")
+            .WithTags("Tasks")
+            .WithSummary("Start a durable approval workflow for a task")
+            .Produces(StatusCodes.Status202Accepted)
+            .Produces(StatusCodes.Status404NotFound);
     }
 }

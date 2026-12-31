@@ -27,6 +27,19 @@ public sealed class KernJobsOptions
     public TimeSpan SchedulePollInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Runs <see cref="Worker.KernQueueWorker"/> as a hosted service inside this process.
+    /// Automatically enabled when running with <c>--role worker</c>; defaults to <c>false</c> for
+    /// backward compatibility on <c>--role all</c> monoliths that invoke <c>queue:work</c> separately.
+    /// </summary>
+    public bool EnableEmbeddedWorker { get; set; }
+
+    /// <summary>
+    /// Maximum time to wait for in-flight jobs to complete on shutdown before cancelling them
+    /// and explicitly releasing their leases with <c>preserveAttempt: true</c>.
+    /// </summary>
+    public TimeSpan ShutdownDrainTimeout { get; set; } = TimeSpan.FromSeconds(25);
+
+    /// <summary>
     /// When set, registers the durable multi-node PostgreSQL driver; when null, registers the in-memory driver for tests and zero-config local dev.
     /// </summary>
     public string? PostgresConnectionString { get; set; }

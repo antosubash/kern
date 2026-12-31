@@ -18,4 +18,16 @@ public static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Only primitives, common string-serialized BCL types, enums, arrays/collections, string-keyed dictionaries, and nested [KernProps] types can be mapped to strict TypeScript types.");
+
+    /// <summary>
+    /// Diagnostic emitted when <c>[KernCan]</c> is misapplied or declares invalid/duplicate action keys.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidKernCanAttribute = new(
+        id: "KERN002",
+        title: "Invalid KernCan attribute",
+        messageFormat: "Property '{0}' on '{1}' has an invalid [KernCan] declaration: {2}",
+        category: "Kern.Generators",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[KernCan] requires a non-empty list of unique non-blank action keys on a string-keyed boolean dictionary property.");
 }

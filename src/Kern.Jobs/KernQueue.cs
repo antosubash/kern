@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Kern.Core.Diagnostics;
 
 namespace Kern.Jobs;
 
@@ -30,18 +32,36 @@ public sealed class KernQueue : IKernQueue
         ArgumentNullException.ThrowIfNull(job);
 
         KernJobRegistration registration = _registry.GetRequired(typeof(TJob));
-        (string queue, TimeSpan delay, string? deduplicationKey) = ResolveAndValidate(registration, options);
+        (string queue, TimeSpan delay, string? explicitDedupKey, KernUniqueBehavior behavior) =
+            ResolveAndValidate(registration, options);
 
         string payloadJson = JsonSerializer.Serialize(job, KernJobRegistry.SerializerOptions);
+        string? effectiveDedupKey = ResolveDeduplicationKey(registration, job, payloadJson, explicitDedupKey);
+
         QueueEnqueueItem item = new(
             queue,
             registration.Name,
             payloadJson,
             registration.Options.MaxAttempts,
             delay,
-            deduplicationKey);
+            effectiveDedupKey);
 
-        return await _driver.PushAsync(item, cancellationToken);
+        QueueEnqueueResult result = await _driver.PushAsync(item, cancellationToken);
+        if (result.Enqueued || effectiveDedupKey is null)
+        {
+            return result;
+        }
+
+        string outcome = behavior == KernUniqueBehavior.Merge ? "merged" : "rejected";
+        RecordDeduplication(registration.Name, queue, outcome, effectiveDedupKey);
+
+        if (behavior == KernUniqueBehavior.Merge)
+        {
+            long? existingId = await _driver.FindByDeduplicationKeyAsync(queue, effectiveDedupKey, cancellationToken);
+            return new QueueEnqueueResult(false, existingId);
+        }
+
+        return result;
     }
 
     public async Task<int> DispatchBulkAsync<TJob>(
@@ -53,7 +73,8 @@ public sealed class KernQueue : IKernQueue
         ArgumentNullException.ThrowIfNull(jobs);
 
         KernJobRegistration registration = _registry.GetRequired(typeof(TJob));
-        (string queue, TimeSpan delay, string? deduplicationKey) = ResolveAndValidate(registration, options);
+        (string queue, TimeSpan delay, string? explicitDedupKey, KernUniqueBehavior behavior) =
+            ResolveAndValidate(registration, options);
 
         List<QueueEnqueueItem> items = [];
         foreach (TJob job in jobs)
@@ -61,13 +82,15 @@ public sealed class KernQueue : IKernQueue
             ArgumentNullException.ThrowIfNull(job);
 
             string payloadJson = JsonSerializer.Serialize(job, KernJobRegistry.SerializerOptions);
+            string? effectiveDedupKey = ResolveDeduplicationKey(registration, job, payloadJson, explicitDedupKey);
+
             items.Add(new QueueEnqueueItem(
                 queue,
                 registration.Name,
                 payloadJson,
                 registration.Options.MaxAttempts,
                 delay,
-                deduplicationKey));
+                effectiveDedupKey));
         }
 
         if (items.Count == 0)
@@ -75,10 +98,24 @@ public sealed class KernQueue : IKernQueue
             return 0;
         }
 
-        return await _driver.PushBulkAsync(items, cancellationToken);
+        int enqueued = await _driver.PushBulkAsync(items, cancellationToken);
+        int skipped = items.Count - enqueued;
+        if (skipped > 0)
+        {
+            string outcome = behavior == KernUniqueBehavior.Merge ? "merged" : "rejected";
+            TagList tags = new()
+            {
+                { "kern.job.type", registration.Name },
+                { "kern.job.queue", queue },
+                { "kern.job.dedup_outcome", outcome },
+            };
+            KernDiagnostics.JobsDeduplicated.Add(skipped, tags);
+        }
+
+        return enqueued;
     }
 
-    private (string Queue, TimeSpan Delay, string? DeduplicationKey) ResolveAndValidate(
+    private (string Queue, TimeSpan Delay, string? DeduplicationKey, KernUniqueBehavior Behavior) ResolveAndValidate(
         KernJobRegistration registration,
         KernDispatchOptions? options)
     {
@@ -97,13 +134,58 @@ public sealed class KernQueue : IKernQueue
         }
 
         string? deduplicationKey = options?.DeduplicationKey;
-        if (deduplicationKey is not null && string.IsNullOrWhiteSpace(deduplicationKey))
+        if (deduplicationKey is not null)
         {
-            throw new ArgumentException(
-                "DeduplicationKey must not be empty or whitespace when specified.",
-                nameof(options));
+            KernJobsValidator.ValidateKey(deduplicationKey, nameof(KernDispatchOptions.DeduplicationKey));
         }
 
-        return (queue, delay, deduplicationKey);
+        KernUniqueBehavior behavior = options?.UniqueBehavior ?? registration.Options.UniqueBehavior;
+        if (!Enum.IsDefined(behavior))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                $"UniqueBehavior value '{behavior}' is not supported.");
+        }
+
+        return (queue, delay, deduplicationKey, behavior);
+    }
+
+    private static string? ResolveDeduplicationKey<TJob>(
+        KernJobRegistration registration,
+        TJob job,
+        string payloadJson,
+        string? explicitDedupKey)
+        where TJob : IKernJob
+    {
+        if (explicitDedupKey is not null)
+        {
+            return explicitDedupKey;
+        }
+
+        if (registration.Options.UniqueKeySelector is not null)
+        {
+            string rawKey = registration.Options.UniqueKeySelector(job);
+            KernJobsValidator.ValidateKey(rawKey, "UniqueKey");
+            return $"kern:uniq:{KernJobRedactor.ComputeKeyHash($"{registration.Name}\0{rawKey}")}";
+        }
+
+        if (registration.Options.Unique)
+        {
+            return $"kern:uniq:{KernJobRedactor.ComputeKeyHash($"{registration.Name}\0{payloadJson}")}";
+        }
+
+        return null;
+    }
+
+    private static void RecordDeduplication(string jobType, string queue, string outcome, string dedupKey)
+    {
+        TagList tags = new()
+        {
+            { "kern.job.type", jobType },
+            { "kern.job.queue", queue },
+            { "kern.job.dedup_outcome", outcome },
+            { "kern.job.dedup_hash", KernJobRedactor.ComputeTelemetryHash(dedupKey) },
+        };
+        KernDiagnostics.JobsDeduplicated.Add(1, tags);
     }
 }

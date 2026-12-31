@@ -457,6 +457,12 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Rejected ideas:**
   - *Allowing bypass secrets to be viewed or set via Admin forms without redaction:* Risks leaking maintenance bypass secrets in browser history, DOM, or proxy logs (Rule 14); secrets remain `--secret-stdin`-only via CLI.
 
+### 59. Tag-Driven Releases Without Version-Bump Commits (Rules 11, 37, 38 & 39)
+- **Decision:** Keep releases strictly tag-driven (`vX.Y.Z` git tags as the sole version source of truth) without committing version bumps back to `main`. Stop mutating `Directory.Build.props` during `.github/workflows/release.yml` runs; instead pass `-p:VersionPrefix=<semver>` to `dotnet build` and pass `--version <semver> --output ./artifacts/nupkgs` to `scripts/release-dry-run.sh` (eliminating the duplicate `dotnet pack` pass while still verifying all 18 packages). Add a `concurrency: { group: release, cancel-in-progress: false }` guard to prevent overlapping release dispatches from racing on the same tag, and guard `NuGet/login@v1` behind `github.event_name == 'push' || inputs.dry_run != true` so dry runs never request OIDC credentials.
+- **Rejected ideas:**
+  - *Committing `Directory.Build.props` bumps from CI back to `main`:* Adds bot commits to `main`, breaks under future branch protection / required reviews, and risks non-fast-forward push races if PRs merge while a release is running.
+  - *Adding `MinVer` or `Nerdbank.GitVersioning`:* Adds an external build-time dependency when MSBuild `-p:VersionPrefix` already handles tag-driven release packing cleanly with zero extra packages (Rule 5).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

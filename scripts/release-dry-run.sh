@@ -95,6 +95,46 @@ print(f"    OK: {expected_count} packable src/*/*.csproj projects match EXPECTED
 PY
 
 bash scripts/assemble-changelog.sh --dry-run > /dev/null
+if git rev-parse -q --verify refs/tags/v0.0.1 > /dev/null && git rev-parse -q --verify refs/tags/v0.0.2 > /dev/null; then
+  v001_notes="$(bash scripts/assemble-changelog.sh --version 0.0.1 --since none --to v0.0.1)"
+  v002_notes="$(bash scripts/assemble-changelog.sh --version 0.0.2 --since v0.0.1 --to v0.0.2)"
+  python3 - "$v001_notes" "$v002_notes" <<'PY'
+import re
+import sys
+
+v001, v002 = sys.argv[1], sys.argv[2]
+
+def fail(msg: str) -> None:
+    sys.stderr.write(f"ERROR: {msg}\n")
+    sys.exit(1)
+
+if "Added `Kern.Core` with explicit single-file wiring" not in v001:
+    fail("v0.0.1 notes missing initial Kern.Core entry.")
+if re.search(r"^# ", v001, re.MULTILINE):
+    fail("v0.0.1 notes contain unexpected top-level '# ' heading.")
+if "https://github.com/antosubash/kern/commits/v0.0.1" not in v001:
+    fail("v0.0.1 notes missing Full Changelog commits link.")
+
+if "Kern.Admin" not in v002 or "Sometimes<T>" not in v002:
+    fail("v0.0.2 notes missing expected v0.0.2 entries.")
+if "Added `Kern.Core` with explicit single-file wiring" in v002:
+    fail("v0.0.2 notes must not repeat v0.0.1 initial Kern.Core entry.")
+if "Set initial release version to `0.0.1`" in v002:
+    fail("v0.0.2 notes must not re-emit renamed v0.0.1 fragment.")
+if re.search(r"^# ", v002, re.MULTILINE) or "### Added" in v002:
+    fail("v0.0.2 notes contain unnormalized fragment headings.")
+if "https://github.com/antosubash/kern/compare/v0.0.1...v0.0.2" not in v002:
+    fail("v0.0.2 notes missing Full Changelog compare link.")
+PY
+fi
+if bash scripts/assemble-changelog.sh --bogus > /dev/null 2>&1; then
+  printf 'ERROR: assemble-changelog.sh must reject unknown flag --bogus.\n' >&2
+  exit 1
+fi
+if bash scripts/assemble-changelog.sh --version 0.0.1 --version 0.0.2 > /dev/null 2>&1; then
+  printf 'ERROR: assemble-changelog.sh must reject duplicate --version flags.\n' >&2
+  exit 1
+fi
 printf '    OK: changelog fragments assembled cleanly.\n'
 
 assert_next_version() {

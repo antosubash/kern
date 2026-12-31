@@ -2,6 +2,7 @@ using Kern.Core;
 using Kern.Data.Commands;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Kern.Data;
 
@@ -21,7 +22,13 @@ public static class KernDataExtensions
 
         string normalizedConnectionString = ApplyDefaultPerformanceSettings(options.ConnectionString);
 
-        services.AddDbContextPool<TContext>(dbOptions =>
+        if (options.EnableEntityConventions)
+        {
+            services.TryAddSingleton(TimeProvider.System);
+            services.TryAddSingleton<Conventions.KernEntityConventionsInterceptor>();
+        }
+
+        services.AddDbContextPool<TContext>((serviceProvider, dbOptions) =>
         {
             dbOptions.UseNpgsql(normalizedConnectionString, npgsql =>
             {
@@ -35,6 +42,11 @@ public static class KernDataExtensions
                     npgsql.CommandTimeout(options.CommandTimeoutSeconds.Value);
                 }
             });
+
+            if (options.EnableEntityConventions)
+            {
+                dbOptions.AddInterceptors(serviceProvider.GetRequiredService<Conventions.KernEntityConventionsInterceptor>());
+            }
 
             if (options.EnableDetailedErrors)
             {

@@ -14,6 +14,8 @@ public sealed class KernPostgresOptions
 
     public bool CheckPendingMigrations { get; set; } = true;
 
+    public bool EnableEntityConventions { get; set; } = true;
+
     public Seeding.KernSeederOptions Seeders { get; } = new();
 
     public KernPostgresOptions AddSeeder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)] TSeeder>()

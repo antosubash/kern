@@ -31,7 +31,7 @@ ensureInitialPageScript("app");
 const cspNonce = document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce || undefined;
 
 void createInertiaApp({
-  nonce: cspNonce,
+  ...(cspNonce ? { nonce: cspNonce } : {}),
   resolve(name) {
     const module = pages[`./pages/${name}.tsx`];
     if (!module) {

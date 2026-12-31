@@ -12,6 +12,22 @@ internal static class PostgresQueueSql
         "VALUES (@queue, @jobType, @payload, @maxAttempts, @now + make_interval(secs => @delaySeconds), @dedupKey, @now) " +
         "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL DO NOTHING RETURNING id;";
 
+    public const string PushReplaceDbClock =
+        "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
+        "VALUES (@queue, @jobType, @payload, @maxAttempts, now() + make_interval(secs => @delaySeconds), @dedupKey, now()) " +
+        "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL " +
+        "DO UPDATE SET job_type = EXCLUDED.job_type, payload = EXCLUDED.payload, " +
+        "max_attempts = EXCLUDED.max_attempts, available_at = EXCLUDED.available_at " +
+        "WHERE kern_jobs.reserved_until IS NULL RETURNING id;";
+
+    public const string PushReplaceClientClock =
+        "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
+        "VALUES (@queue, @jobType, @payload, @maxAttempts, @now + make_interval(secs => @delaySeconds), @dedupKey, @now) " +
+        "ON CONFLICT (queue, deduplication_key) WHERE deduplication_key IS NOT NULL " +
+        "DO UPDATE SET job_type = EXCLUDED.job_type, payload = EXCLUDED.payload, " +
+        "max_attempts = EXCLUDED.max_attempts, available_at = EXCLUDED.available_at " +
+        "WHERE kern_jobs.reserved_until IS NULL RETURNING id;";
+
     public const string PushBulkDbClock =
         "INSERT INTO kern_jobs (queue, job_type, payload, max_attempts, available_at, deduplication_key, created_at) " +
         "SELECT q, jt, p, ma, now() + make_interval(secs => d), dk, now() " +

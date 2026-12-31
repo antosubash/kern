@@ -444,10 +444,10 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         QueueEnqueueItem item,
         CancellationToken cancellationToken)
     {
-        await using NpgsqlCommand command = new(
-            _useClientClock ? PostgresQueueSql.PushClientClock : PostgresQueueSql.PushDbClock,
-            connection,
-            transaction);
+        string sql = item.ReplaceExisting && item.DeduplicationKey is not null
+            ? (_useClientClock ? PostgresQueueSql.PushReplaceClientClock : PostgresQueueSql.PushReplaceDbClock)
+            : (_useClientClock ? PostgresQueueSql.PushClientClock : PostgresQueueSql.PushDbClock);
+        await using NpgsqlCommand command = new(sql, connection, transaction);
         command.Parameters.Add("queue", NpgsqlDbType.Text).Value = item.Queue;
         command.Parameters.Add("jobType", NpgsqlDbType.Text).Value = item.JobType;
         command.Parameters.Add("payload", NpgsqlDbType.Jsonb).Value = item.PayloadJson;

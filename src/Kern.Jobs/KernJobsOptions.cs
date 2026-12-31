@@ -1,3 +1,4 @@
+using Kern.Jobs.Middleware;
 using Kern.Jobs.Scheduling;
 using Kern.Jobs.Ticks;
 using Kern.Jobs.Workflows;
@@ -56,6 +57,15 @@ public sealed class KernJobsOptions
     public IList<KernScheduleRegistration> Schedules { get; } = [];
 
     public IList<KernTick> Ticks { get; } = [];
+
+    public IList<Type> MiddlewareTypes { get; } = [];
+
+    public KernJobsOptions UseMiddleware<TMiddleware>()
+        where TMiddleware : class, IKernJobMiddleware
+    {
+        MiddlewareTypes.Add(typeof(TMiddleware));
+        return this;
+    }
 
     public KernJobsOptions RegisterJob<TJob, THandler>(
         string? name = null,

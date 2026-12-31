@@ -121,6 +121,17 @@ public static class KernRedisExtensions
                     ownsConnection: false)));
         }
 
+        if (options.UseQueue)
+        {
+            services.Replace(ServiceDescriptor.Singleton<Kern.Jobs.IQueueDriver>(sp =>
+                new RedisQueueDriver(
+                    sp.GetRequiredService<IConnectionMultiplexer>(),
+                    sp.GetRequiredService<TimeProvider>(),
+                    options.KeyPrefix,
+                    useClientClock: options.UseClientClock,
+                    ownsConnection: false)));
+        }
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()

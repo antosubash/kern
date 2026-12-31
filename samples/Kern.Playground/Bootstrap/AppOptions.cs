@@ -13,6 +13,7 @@ using Kern.Core.Pagination;
 using Kern.Core.Security;
 using Kern.Core.UI;
 using Kern.Data;
+using Kern.Data.Audit;
 using Kern.Data.Features;
 using Kern.Data.Idempotency;
 using Kern.Data.Locks;
@@ -20,6 +21,7 @@ using Kern.Data.Notifications;
 using Kern.Data.Outbox;
 using Kern.Inertia;
 using Kern.Jobs;
+using Kern.Jobs.Audit;
 using Kern.Jobs.Webhooks;
 using Kern.Mail;
 using Kern.Observability;
@@ -209,6 +211,14 @@ public static class AppOptions
             }
         }));
 
+        options.Packages.Add(new KernAuditPackage(audit =>
+        {
+            if (usePostgres)
+            {
+                audit.PostgresConnectionString = databaseConnectionString;
+            }
+        }));
+
         options.Packages.Add(new KernJobsPackage(jobs =>
         {
             if (usePostgres)
@@ -232,6 +242,10 @@ public static class AppOptions
             jobs.ScheduleOrphanUploadCleanup(
                 name: "playground.storage-orphan-cleanup",
                 cronExpression: "15 * * * *",
+                timeZone: "UTC");
+            jobs.ScheduleAuditPrune(
+                name: "playground.audit-prune",
+                cronExpression: "30 2 * * *",
                 timeZone: "UTC");
             jobs.RegisterWorkflow<TaskApprovalWorkflow, TaskApprovalWorkflowHandler>(name: "playground.task-approval");
             jobs.RegisterWorkflow<TaskAssistantWorkflow, TaskAssistantWorkflowHandler>(name: TaskAssistantWorkflowHandler.AgentName);

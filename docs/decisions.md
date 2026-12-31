@@ -392,6 +392,13 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Custom CORS middleware:* Duplicates ASP.NET Core's battle-tested CORS middleware and endpoint metadata (`.RequireCors(...)`) (Rules 5 & 8).
   - *Allowing `'unsafe-inline'` or `'unsafe-eval'` by default:* Weakens XSS protection; per-request 128-bit nonces cover Vite/Blazor script and style tags safely by default.
 
+### 48. Multi-Node Audit Trail (`Kern.Core.Audit` & `Kern.Data.Audit`) (Rules 5, 9, 10, 11, 13, 14, 19 & 20)
+- **Decision:** Add multi-node audit trail abstractions (`IKernAuditLog`, `IAuditStore`, `InMemoryAuditStore`, `KernAuditLog`, `KernAuditOptions`, `KernAuditValidator`, `KernAuditRedactor`, `[KernAuditable]`, `[KernAuditedProperty]`, and `audit:list` / `audit:prune` CLI commands) inside `src/Kern.Core/Audit/`; add the PostgreSQL append-only store (`PostgresAuditStore`, `PostgresAuditSchema` with lock-free `to_regclass` fast-path and advisory lock `739182663`, authoritative DB `now()`), `KernAuditPackage`, and opt-in allowlisted EF Core `KernAuditSaveChangesInterceptor` inside `src/Kern.Data/Audit/`; add `AuditPruneJob` / `KernJobsOptions.ScheduleAuditPrune` in `src/Kern.Jobs/Audit/`; and expose a read-only redacted Audit section in `src/Kern.Admin/`. Zero new NuGet packages and zero new packable projects. Enforce Rule 14 by SHA-256 hashing `ActorId` and `ResourceId` before persistence, rejecting forbidden secret/PII metadata keys in `KernAuditRedactor`, requiring explicit `[KernAuditedProperty]` opt-in on EF Core entities, and emitting only `kern.audit.action` and `kern.audit.outcome` tags on `KernDiagnostics.AuditSource` / `kern.audit.events`.
+- **Rejected ideas:**
+  - *Adding a separate `Kern.Audit` packable NuGet package:* Adds avoidable packaging overhead when core abstractions fit naturally in `Kern.Core` and PostgreSQL persistence fits in `Kern.Data` (mirroring `Kern.Core.Locks` / `Kern.Data.Locks`).
+  - *Automatic full-entity EF Core diffing for all tracked entities:* Risks dumping passwords, tokens, emails, or arbitrary PII into the audit table (Rule 14); explicit `[KernAuditable]` + `[KernAuditedProperty]` allowlisting keeps entity auditing safe by default.
+  - *Logging raw user IDs, emails, or metadata values in OpenTelemetry spans or Admin views:* Violates Rule 14 privacy hygiene.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

@@ -51,6 +51,44 @@ public sealed class KernAuditLog : IKernAuditLog
         return recorded;
     }
 
+    public async Task<IReadOnlyList<AuditEvent>> RecordBatchAsync(
+        IReadOnlyList<AuditEventInput> inputs,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+
+        if (inputs.Count == 0)
+        {
+            return [];
+        }
+
+        string? ambientTraceId = Activity.Current?.TraceId.ToString();
+        List<AuditEventWrite> writes = new(inputs.Count);
+        foreach (AuditEventInput input in inputs)
+        {
+            ArgumentNullException.ThrowIfNull(input);
+            AuditEventInput effectiveInput = string.IsNullOrWhiteSpace(input.TraceId) && ambientTraceId is not null
+                ? input with { TraceId = ambientTraceId }
+                : input;
+            writes.Add(KernAuditRedactor.ValidateAndRedact(effectiveInput, _options));
+        }
+
+        using Activity? activity = KernDiagnostics.AuditSource.StartActivity("kern.audit.record_batch");
+        activity?.SetTag("kern.audit.batch_size", writes.Count);
+
+        IReadOnlyList<AuditEvent> recorded = await _store.AppendBatchAsync(writes, cancellationToken);
+
+        foreach (AuditEventWrite write in writes)
+        {
+            KernDiagnostics.AuditEvents.Add(
+                1,
+                new KeyValuePair<string, object?>("kern.audit.action", write.Action),
+                new KeyValuePair<string, object?>("kern.audit.outcome", KernAuditRedactor.ToLowerString(write.Outcome)));
+        }
+
+        return recorded;
+    }
+
     public Task<IReadOnlyList<AuditEvent>> QueryAsync(AuditQuery? query = null, CancellationToken cancellationToken = default)
     {
         AuditQuery validated = KernAuditRedactor.ValidateQuery(query);

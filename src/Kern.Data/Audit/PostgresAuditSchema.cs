@@ -26,7 +26,7 @@ internal static class PostgresAuditSchema
 
     private const string _createOccurredAtIndexSql = """
         CREATE INDEX IF NOT EXISTS ix_kern_audit_events_occurred_at
-        ON kern_audit_events (occurred_at DESC, id DESC);
+        ON kern_audit_events (occurred_at DESC, id DESC) INCLUDE (outcome);
         """;
 
     private const string _createActionIndexSql = """

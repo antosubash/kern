@@ -54,6 +54,47 @@ public sealed class InMemoryAuditStore : IAuditStore
         return Task.FromResult(created);
     }
 
+    public Task<IReadOnlyList<AuditEvent>> AppendBatchAsync(
+        IReadOnlyList<AuditEventWrite> records,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (records.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<AuditEvent>>([]);
+        }
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        List<AuditEvent> created = new(records.Count);
+
+        lock (_gate)
+        {
+            foreach (AuditEventWrite record in records)
+            {
+                ArgumentNullException.ThrowIfNull(record);
+                long id = ++_nextId;
+                AuditEvent evt = new(
+                    id,
+                    now,
+                    record.Action,
+                    record.ActorType,
+                    record.ActorIdHash,
+                    record.ResourceType,
+                    record.ResourceIdHash,
+                    record.ResourceKey,
+                    record.Outcome,
+                    record.TraceId,
+                    new Dictionary<string, string>(record.Metadata, StringComparer.Ordinal));
+                _events.Add(evt);
+                created.Add(evt);
+            }
+        }
+
+        return Task.FromResult<IReadOnlyList<AuditEvent>>(created);
+    }
+
     public Task<IReadOnlyList<AuditEvent>> QueryAsync(AuditQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);

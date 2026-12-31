@@ -77,21 +77,40 @@ public sealed class KernAuditSaveChangesInterceptor : SaveChangesInterceptor
             (AuditActorType actorType, string? actorId) = _actorAccessor?.GetCurrentActor()
                 ?? (AuditActorType.System, null);
 
-            foreach (PendingAuditEntry entry in pending)
+            if (pending.Count == 1)
             {
-                string? resourceId = ResolvePrimaryKey(entry.EntityEntry);
-                AuditEventInput input = new()
+                PendingAuditEntry entry = pending[0];
+                await _auditLog.RecordAsync(
+                    new AuditEventInput
+                    {
+                        Action = entry.Action,
+                        ActorType = actorType,
+                        ActorId = actorId,
+                        ResourceType = entry.ResourceType,
+                        ResourceId = ResolvePrimaryKey(entry.EntityEntry),
+                        Outcome = AuditOutcome.Success,
+                        Metadata = entry.Metadata,
+                    },
+                    cancellationToken);
+            }
+            else if (pending.Count > 1)
+            {
+                List<AuditEventInput> batch = new(pending.Count);
+                foreach (PendingAuditEntry entry in pending)
                 {
-                    Action = entry.Action,
-                    ActorType = actorType,
-                    ActorId = actorId,
-                    ResourceType = entry.ResourceType,
-                    ResourceId = resourceId,
-                    Outcome = AuditOutcome.Success,
-                    Metadata = entry.Metadata,
-                };
+                    batch.Add(new AuditEventInput
+                    {
+                        Action = entry.Action,
+                        ActorType = actorType,
+                        ActorId = actorId,
+                        ResourceType = entry.ResourceType,
+                        ResourceId = ResolvePrimaryKey(entry.EntityEntry),
+                        Outcome = AuditOutcome.Success,
+                        Metadata = entry.Metadata,
+                    });
+                }
 
-                await _auditLog.RecordAsync(input, cancellationToken);
+                _ = await _auditLog.RecordBatchAsync(batch, cancellationToken);
             }
         }
 

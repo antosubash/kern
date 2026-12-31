@@ -96,6 +96,37 @@ public sealed class AuditStoreContractTests
         IReadOnlyList<AuditEvent> afterPrune = await log.QueryAsync(cancellationToken: ct);
         Assert.Single(afterPrune);
         Assert.Equal(second.Id, afterPrune[0].Id);
+
+        // RecordBatchAsync persists all events atomically with strictly increasing IDs.
+        IReadOnlyList<AuditEvent> batchEvents = await log.RecordBatchAsync(
+            [
+                new AuditEventInput
+                {
+                    Action = "batch.step",
+                    ActorType = AuditActorType.Job,
+                    ActorId = "worker-1",
+                    ResourceType = "batch",
+                    ResourceKey = "item-1",
+                    Outcome = AuditOutcome.Success,
+                },
+                new AuditEventInput
+                {
+                    Action = "batch.step",
+                    ActorType = AuditActorType.Job,
+                    ActorId = "worker-1",
+                    ResourceType = "batch",
+                    ResourceKey = "item-2",
+                    Outcome = AuditOutcome.Failure,
+                    Metadata = new Dictionary<string, string> { ["attempt"] = "2" },
+                },
+            ],
+            ct);
+
+        Assert.Equal(2, batchEvents.Count);
+        Assert.True(batchEvents[1].Id > batchEvents[0].Id);
+        Assert.Equal("item-1", batchEvents[0].ResourceKey);
+        Assert.Equal("item-2", batchEvents[1].ResourceKey);
+        Assert.Equal("2", batchEvents[1].Metadata["attempt"]);
     }
 
     private static async Task<StoreHarness?> TryCreateStoreAsync(string storeKind, CancellationToken ct)

@@ -152,6 +152,139 @@ public sealed class PostgresAuditStore : IAuditStore, IAsyncDisposable, IDisposa
             new Dictionary<string, string>(record.Metadata, StringComparer.Ordinal));
     }
 
+    public async Task<IReadOnlyList<AuditEvent>> AppendBatchAsync(
+        IReadOnlyList<AuditEventWrite> records,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(records);
+
+        if (records.Count == 0)
+        {
+            return [];
+        }
+
+        if (records.Count == 1)
+        {
+            return [await AppendAsync(records[0], cancellationToken)];
+        }
+
+        await EnsureSchemaIfNeededAsync(cancellationToken);
+
+        int count = records.Count;
+        string[] actions = new string[count];
+        string[] actorTypes = new string[count];
+        string?[] actorIdHashes = new string?[count];
+        string?[] resourceTypes = new string?[count];
+        string?[] resourceIdHashes = new string?[count];
+        string?[] resourceKeys = new string?[count];
+        string[] outcomes = new string[count];
+        string?[] traceIds = new string?[count];
+        string[] metadataJsons = new string[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            AuditEventWrite rec = records[i];
+            ArgumentNullException.ThrowIfNull(rec);
+            actions[i] = rec.Action;
+            actorTypes[i] = KernAuditRedactor.ToSnakeCase(rec.ActorType);
+            actorIdHashes[i] = rec.ActorIdHash;
+            resourceTypes[i] = rec.ResourceType;
+            resourceIdHashes[i] = rec.ResourceIdHash;
+            resourceKeys[i] = rec.ResourceKey;
+            outcomes[i] = KernAuditRedactor.ToLowerString(rec.Outcome);
+            traceIds[i] = rec.TraceId;
+            metadataJsons[i] = JsonSerializer.Serialize(rec.Metadata, _jsonOptions);
+        }
+
+        string sql = _useClientClock
+            ? """
+              INSERT INTO kern_audit_events (
+                  occurred_at, action, actor_type, actor_id_hash,
+                  resource_type, resource_id_hash, resource_key,
+                  outcome, trace_id, metadata_json
+              )
+              SELECT
+                  @occurred_at, u.action, u.actor_type, u.actor_id_hash,
+                  u.resource_type, u.resource_id_hash, u.resource_key,
+                  u.outcome, u.trace_id, u.metadata_json
+              FROM unnest(
+                  @actions, @actor_types, @actor_id_hashes,
+                  @resource_types, @resource_id_hashes, @resource_keys,
+                  @outcomes, @trace_ids, @metadata_jsons
+              ) AS u(
+                  action, actor_type, actor_id_hash,
+                  resource_type, resource_id_hash, resource_key,
+                  outcome, trace_id, metadata_json
+              )
+              RETURNING id, occurred_at;
+              """
+            : """
+              INSERT INTO kern_audit_events (
+                  occurred_at, action, actor_type, actor_id_hash,
+                  resource_type, resource_id_hash, resource_key,
+                  outcome, trace_id, metadata_json
+              )
+              SELECT
+                  now(), u.action, u.actor_type, u.actor_id_hash,
+                  u.resource_type, u.resource_id_hash, u.resource_key,
+                  u.outcome, u.trace_id, u.metadata_json
+              FROM unnest(
+                  @actions, @actor_types, @actor_id_hashes,
+                  @resource_types, @resource_id_hashes, @resource_keys,
+                  @outcomes, @trace_ids, @metadata_jsons
+              ) AS u(
+                  action, actor_type, actor_id_hash,
+                  resource_type, resource_id_hash, resource_key,
+                  outcome, trace_id, metadata_json
+              )
+              RETURNING id, occurred_at;
+              """;
+
+        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+#pragma warning disable CA2100 // SQL is selected between two compile-time constant INSERT templates.
+        await using NpgsqlCommand command = new(sql, connection);
+#pragma warning restore CA2100
+
+        if (_useClientClock)
+        {
+            command.Parameters.AddWithValue("occurred_at", _timeProvider.GetUtcNow());
+        }
+
+        command.Parameters.Add("actions", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = actions;
+        command.Parameters.Add("actor_types", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = actorTypes;
+        command.Parameters.Add("actor_id_hashes", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = actorIdHashes;
+        command.Parameters.Add("resource_types", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = resourceTypes;
+        command.Parameters.Add("resource_id_hashes", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = resourceIdHashes;
+        command.Parameters.Add("resource_keys", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = resourceKeys;
+        command.Parameters.Add("outcomes", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = outcomes;
+        command.Parameters.Add("trace_ids", NpgsqlDbType.Array | NpgsqlDbType.Text).Value = traceIds;
+        command.Parameters.Add("metadata_jsons", NpgsqlDbType.Array | NpgsqlDbType.Jsonb).Value = metadataJsons;
+
+        List<AuditEvent> results = new(count);
+        await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        int idx = 0;
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            long id = reader.GetInt64(0);
+            DateTimeOffset occurredAt = await reader.GetFieldValueAsync<DateTimeOffset>(1, cancellationToken);
+            AuditEventWrite rec = records[idx++];
+            results.Add(new AuditEvent(
+                id,
+                occurredAt,
+                rec.Action,
+                rec.ActorType,
+                rec.ActorIdHash,
+                rec.ResourceType,
+                rec.ResourceIdHash,
+                rec.ResourceKey,
+                rec.Outcome,
+                rec.TraceId,
+                new Dictionary<string, string>(rec.Metadata, StringComparer.Ordinal)));
+        }
+
+        return results;
+    }
+
     public async Task<IReadOnlyList<AuditEvent>> QueryAsync(AuditQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -277,19 +410,33 @@ public sealed class PostgresAuditStore : IAuditStore, IAsyncDisposable, IDisposa
         string sql = _useClientClock
             ? """
               SELECT
-                  COUNT(*),
-                  COUNT(*) FILTER (WHERE occurred_at >= @cutoff),
-                  COUNT(*) FILTER (WHERE occurred_at >= @cutoff AND outcome = 'denied'),
-                  COUNT(*) FILTER (WHERE occurred_at >= @cutoff AND outcome = 'failure')
-              FROM kern_audit_events;
+                  (SELECT COUNT(*) FROM kern_audit_events),
+                  recent.total_24h,
+                  recent.denied_24h,
+                  recent.failure_24h
+              FROM (
+                  SELECT
+                      COUNT(*) AS total_24h,
+                      COUNT(*) FILTER (WHERE outcome = 'denied') AS denied_24h,
+                      COUNT(*) FILTER (WHERE outcome = 'failure') AS failure_24h
+                  FROM kern_audit_events
+                  WHERE occurred_at >= @cutoff
+              ) AS recent;
               """
             : """
               SELECT
-                  COUNT(*),
-                  COUNT(*) FILTER (WHERE occurred_at >= now() - interval '24 hours'),
-                  COUNT(*) FILTER (WHERE occurred_at >= now() - interval '24 hours' AND outcome = 'denied'),
-                  COUNT(*) FILTER (WHERE occurred_at >= now() - interval '24 hours' AND outcome = 'failure')
-              FROM kern_audit_events;
+                  (SELECT COUNT(*) FROM kern_audit_events),
+                  recent.total_24h,
+                  recent.denied_24h,
+                  recent.failure_24h
+              FROM (
+                  SELECT
+                      COUNT(*) AS total_24h,
+                      COUNT(*) FILTER (WHERE outcome = 'denied') AS denied_24h,
+                      COUNT(*) FILTER (WHERE outcome = 'failure') AS failure_24h
+                  FROM kern_audit_events
+                  WHERE occurred_at >= now() - interval '24 hours'
+              ) AS recent;
               """;
 
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);

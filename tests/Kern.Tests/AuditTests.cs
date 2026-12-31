@@ -212,6 +212,29 @@ public sealed class AuditTests
     }
 
     [Fact]
+    public async Task RecordBatchAsync_RejectsForbiddenMetadataAtomicallyWithoutPartialWrite()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        FakeTimeProvider time = new(_fixedNow);
+        InMemoryAuditStore store = new(time);
+        KernAuditLog auditLog = new(store, new KernAuditOptions(), time);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => auditLog.RecordBatchAsync(
+            [
+                new AuditEventInput { Action = "task.created" },
+                new AuditEventInput
+                {
+                    Action = "task.updated",
+                    Metadata = new Dictionary<string, string> { ["password"] = "secret" },
+                },
+            ],
+            ct));
+
+        IReadOnlyList<AuditEvent> stored = await auditLog.QueryAsync(cancellationToken: ct);
+        Assert.Empty(stored);
+    }
+
+    [Fact]
     public async Task CliCommands_ListAndPruneEnforceStrictParsingAndForceFlag()
     {
         CancellationToken ct = TestContext.Current.CancellationToken;

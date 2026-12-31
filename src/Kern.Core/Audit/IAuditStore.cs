@@ -12,6 +12,8 @@ public interface IAuditStore
 
     Task<AuditEvent> AppendAsync(AuditEventWrite record, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<AuditEvent>> AppendBatchAsync(IReadOnlyList<AuditEventWrite> records, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<AuditEvent>> QueryAsync(AuditQuery query, CancellationToken cancellationToken = default);
 
     Task<long> PruneAsync(DateTimeOffset olderThan, CancellationToken cancellationToken = default);
@@ -25,6 +27,8 @@ public interface IAuditStore
 public interface IKernAuditLog
 {
     Task<AuditEvent> RecordAsync(AuditEventInput input, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<AuditEvent>> RecordBatchAsync(IReadOnlyList<AuditEventInput> inputs, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<AuditEvent>> QueryAsync(AuditQuery? query = null, CancellationToken cancellationToken = default);
 

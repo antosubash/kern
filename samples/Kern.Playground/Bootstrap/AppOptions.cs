@@ -8,6 +8,7 @@ using Kern.Cache;
 using Kern.Core;
 using Kern.Core.Authorization;
 using Kern.Core.Notifications;
+using Kern.Core.OpenApi;
 using Kern.Core.Pagination;
 using Kern.Core.UI;
 using Kern.Data;
@@ -376,6 +377,12 @@ public static class AppOptions
         {
             admin.AuthorizationPolicy = "KernAdmin";
             admin.Title = "Kern Playground Admin";
+        }));
+        options.Packages.Add(new KernOpenApiPackage(static openApi =>
+        {
+            openApi.Title = "Kern Playground API";
+            openApi.Version = "1.0.0";
+            openApi.Description = "Reference API for Kern Playground tasks, auth, storage, notifications, and webhooks.";
         }));
         options.Packages.Add(new KernVerifyPackage(PlaygroundVerification.Configure));
 

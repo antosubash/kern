@@ -68,6 +68,9 @@ public static class PlaygroundVerification
             // Protected Web routes
             matrix.RequireAuthenticated("GET", "/account", expectedStatus: StatusCodes.Status200OK, expectInertia: true);
 
+            // /openapi/v1.json is intentionally unmapped in Production (fail-closed) and verified explicitly by OpenApiTests.
+            matrix.IgnoredRoutePrefixes.Add("/openapi/");
+
             // Public API routes
             matrix.AllowAnonymous("GET", "/api/ping", expectedStatus: StatusCodes.Status200OK);
             matrix.AllowAnonymous("GET", "/api/features/status", expectedStatus: StatusCodes.Status404NotFound);

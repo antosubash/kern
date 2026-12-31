@@ -62,7 +62,11 @@ public static class TaskRoutes
                     cancellationToken);
                 return TypedResults.Ok(paginated);
             })
-            .WithName("api.tasks.index");
+            .WithName("api.tasks.index")
+            .WithTags("Tasks")
+            .WithSummary("List tasks (full list, offset page, or cursor page)")
+            .Produces<IReadOnlyList<TaskItem>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
 
         routes.MapGet(
             "/tasks/search",
@@ -85,7 +89,11 @@ public static class TaskRoutes
                     cancellationToken);
                 return TypedResults.Ok(results);
             })
-            .WithName("api.tasks.search");
+            .WithName("api.tasks.search")
+            .WithTags("Tasks")
+            .WithSummary("Full-text search tasks")
+            .Produces<Paginated<SearchHit<TaskItem>>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem();
 
         routes.MapGet(
             "/tasks/stats",
@@ -94,7 +102,10 @@ public static class TaskRoutes
                 ITaskRepository repository,
                 CancellationToken cancellationToken) =>
                 TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
-            .WithName("api.tasks.stats");
+            .WithName("api.tasks.stats")
+            .WithTags("Tasks")
+            .WithSummary("Get cached task statistics")
+            .Produces<TaskStats>(StatusCodes.Status200OK);
 
         routes.MapPost(
             "/tasks",
@@ -111,7 +122,11 @@ public static class TaskRoutes
                 return TypedResults.Created($"/api/tasks/{task.Id}", task);
             })
             .RequireIdempotency()
-            .WithName("api.tasks.store");
+            .WithName("api.tasks.store")
+            .WithTags("Tasks")
+            .WithSummary("Create a new task")
+            .Produces<TaskItem>(StatusCodes.Status201Created)
+            .ProducesValidationProblem();
 
         routes.MapPatch(
             "/tasks/{id:int}",
@@ -168,7 +183,12 @@ public static class TaskRoutes
                 return TypedResults.Ok(updated);
             })
             .RequireAuthorization()
-            .WithName("api.tasks.update");
+            .WithName("api.tasks.update")
+            .WithTags("Tasks")
+            .WithSummary("Partially update a task (omitted fields stay unchanged; explicit null clears notes)")
+            .Produces<TaskItem>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound)
+            .ProducesValidationProblem();
 
         routes.MapDelete(
             "/tasks/{id:int}",
@@ -207,7 +227,11 @@ public static class TaskRoutes
                 return TypedResults.NoContent();
             })
             .RequireAuthorization()
-            .WithName("api.tasks.delete");
+            .WithName("api.tasks.delete")
+            .WithTags("Tasks")
+            .WithSummary("Delete a task")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces(StatusCodes.Status404NotFound);
 
         routes.MapPost(
             "/tasks/{id:int}/approval",
@@ -233,6 +257,10 @@ public static class TaskRoutes
                     $"/api/workflows/{result.RunId}",
                     new { runId = result.RunId, created = result.Created });
             })
-            .WithName("api.tasks.approval");
+            .WithName("api.tasks.approval")
+            .WithTags("Tasks")
+            .WithSummary("Start a durable approval workflow for a task")
+            .Produces(StatusCodes.Status202Accepted)
+            .Produces(StatusCodes.Status404NotFound);
     }
 }

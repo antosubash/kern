@@ -16,6 +16,10 @@ public sealed class KernOptions
 
     public bool EnableStaticAssets { get; set; } = true;
 
+    public KernAppRole Role { get; set; } = KernAppRole.All;
+
+    public TimeSpan? ShutdownTimeout { get; set; }
+
     public IConfiguration? Configuration { get; set; }
 
     public IList<IKernPackage> Packages { get; } = [];

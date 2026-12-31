@@ -56,7 +56,8 @@ internal sealed class KernQueueWorkerSettlement(
 
         if (failureException is null)
         {
-            await TryReleaseAsync(job, TimeSpan.Zero, preserveAttempt: false);
+            // Host shutdown interrupted job execution; preserve the attempt count so another worker retries immediately.
+            await TryReleaseAsync(job, TimeSpan.Zero, preserveAttempt: true);
             RecordTelemetry(activity, job, "cancelled", startTimestamp);
             return;
         }

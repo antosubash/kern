@@ -84,6 +84,11 @@ public static partial class KernJobsValidator
             errors.Add("SchedulePollInterval must be greater than zero.");
         }
 
+        if (options.ShutdownDrainTimeout < TimeSpan.Zero)
+        {
+            errors.Add("ShutdownDrainTimeout must not be negative.");
+        }
+
         ValidatePostgresConnectionString(options.PostgresConnectionString, errors);
         ValidateJobs(options.Jobs, errors);
         ValidateWorkflows(options.Workflows, errors);

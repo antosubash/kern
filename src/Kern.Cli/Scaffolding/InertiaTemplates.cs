@@ -30,6 +30,8 @@ internal static class InertiaTemplates
             ["vite.config.ts"] = ViteConfigTs(),
             ["tsconfig.json"] = TsConfigJson(),
             ["biome.json"] = BiomeJson(),
+            ["Dockerfile"] = ContainerTemplates.InertiaDockerfile(appName),
+            [".dockerignore"] = ContainerTemplates.DockerIgnore(),
             ["AGENTS.md"] = AgentsMd(appName),
             ["CLAUDE.md"] = "@AGENTS.md\n",
         };

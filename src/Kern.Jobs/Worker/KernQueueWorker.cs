@@ -80,18 +80,28 @@ public sealed class KernQueueWorker
         return claimed.Count;
     }
 
-    public async Task RunAsync(
+    public Task RunAsync(
         string? queue = null,
         int? concurrency = null,
         int? batchSize = null,
+        CancellationToken cancellationToken = default) =>
+        RunAsync(queue, concurrency, batchSize, shutdownDrainTimeout: null, cancellationToken);
+
+    public async Task RunAsync(
+        string? queue,
+        int? concurrency,
+        int? batchSize,
+        TimeSpan? shutdownDrainTimeout,
         CancellationToken cancellationToken = default)
     {
         string targetQueue = ValidateQueue(queue ?? _options.DefaultQueue);
         int workerCount = concurrency ?? _options.MaxConcurrency;
         int effectiveBatchSize = batchSize ?? _options.BatchSize;
+        TimeSpan effectiveDrainTimeout = shutdownDrainTimeout ?? _options.ShutdownDrainTimeout;
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workerCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(effectiveBatchSize);
+        ArgumentOutOfRangeException.ThrowIfLessThan(effectiveDrainTimeout, TimeSpan.Zero);
 
         if (!await EnsureSchemaWithRetryAsync(cancellationToken))
         {
@@ -107,10 +117,11 @@ public sealed class KernQueueWorker
                 SingleReader = false
             });
 
+        using CancellationTokenSource inFlightCts = new();
         Task[] consumers = new Task[workerCount];
         for (int i = 0; i < workerCount; i++)
         {
-            consumers[i] = ConsumeLoopAsync(channel.Reader, cancellationToken);
+            consumers[i] = ConsumeLoopAsync(channel.Reader, cancellationToken, inFlightCts.Token);
         }
 
         try
@@ -120,7 +131,8 @@ public sealed class KernQueueWorker
         finally
         {
             channel.Writer.TryComplete();
-            await Task.WhenAll(consumers);
+            await DrainUnreadAsync(channel.Reader);
+            await AwaitConsumersWithDrainAsync(consumers, inFlightCts, effectiveDrainTimeout);
             await DrainUnreadAsync(channel.Reader);
         }
     }
@@ -197,9 +209,23 @@ public sealed class KernQueueWorker
                 if (claimed.Count > 0)
                 {
                     idleDelay = _options.IdlePollMin;
-                    foreach (ReservedJob job in claimed)
+                    for (int i = 0; i < claimed.Count; i++)
                     {
-                        await writer.WriteAsync(job, cancellationToken);
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            await ReleaseBatchAsync(claimed, i);
+                            return;
+                        }
+
+                        try
+                        {
+                            await writer.WriteAsync(claimed[i], cancellationToken);
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            await ReleaseBatchAsync(claimed, i);
+                            return;
+                        }
                     }
 
                     continue;
@@ -226,18 +252,61 @@ public sealed class KernQueueWorker
         }
     }
 
-    private async Task ConsumeLoopAsync(ChannelReader<ReservedJob> reader, CancellationToken cancellationToken)
+    private async Task ConsumeLoopAsync(
+        ChannelReader<ReservedJob> reader,
+        CancellationToken stopClaimingToken,
+        CancellationToken inFlightToken)
     {
-        try
+        await foreach (ReservedJob job in reader.ReadAllAsync(CancellationToken.None))
         {
-            await foreach (ReservedJob job in reader.ReadAllAsync(cancellationToken))
+            if (stopClaimingToken.IsCancellationRequested)
             {
-                await ExecuteJobAsync(job, cancellationToken);
+                await _settlement.TryReleaseAsync(job, TimeSpan.Zero, preserveAttempt: true);
+                break;
             }
+
+            await ExecuteJobAsync(job, inFlightToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    }
+
+    private async Task AwaitConsumersWithDrainAsync(
+        Task[] consumers,
+        CancellationTokenSource inFlightCts,
+        TimeSpan drainTimeout)
+    {
+        Task allConsumers = Task.WhenAll(consumers);
+        if (allConsumers.IsCompleted)
         {
-            // Graceful shutdown requested.
+            await allConsumers;
+            return;
+        }
+
+        if (drainTimeout == TimeSpan.Zero)
+        {
+            await inFlightCts.CancelAsync();
+            await allConsumers;
+            return;
+        }
+
+        using CancellationTokenSource delayCts = new();
+        Task delayTask = Task.Delay(drainTimeout, _timeProvider, delayCts.Token);
+        Task finished = await Task.WhenAny(allConsumers, delayTask);
+        if (finished == allConsumers)
+        {
+            await delayCts.CancelAsync();
+            await allConsumers;
+            return;
+        }
+
+        await inFlightCts.CancelAsync();
+        await allConsumers;
+    }
+
+    private async Task ReleaseBatchAsync(IReadOnlyList<ReservedJob> claimed, int startIndex)
+    {
+        for (int i = startIndex; i < claimed.Count; i++)
+        {
+            await _settlement.TryReleaseAsync(claimed[i], TimeSpan.Zero, preserveAttempt: true);
         }
     }
 

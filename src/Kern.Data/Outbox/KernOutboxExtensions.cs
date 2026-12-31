@@ -8,7 +8,13 @@ public static class KernOutboxExtensions
 {
     public static IServiceCollection AddKernOutbox(
         this IServiceCollection services,
-        Action<KernOutboxOptions>? configure = null)
+        Action<KernOutboxOptions>? configure = null) =>
+        AddKernOutboxCore(services, configure, enableBackgroundRelay: true);
+
+    internal static IServiceCollection AddKernOutboxCore(
+        this IServiceCollection services,
+        Action<KernOutboxOptions>? configure,
+        bool enableBackgroundRelay)
     {
         ArgumentNullException.ThrowIfNull(services);
 
@@ -40,7 +46,7 @@ public static class KernOutboxExtensions
         services.AddSingleton<IKernOutbox, KernOutbox>();
         services.AddSingleton<KernOutboxRelayService>();
 
-        if (options.EnableBackgroundRelay)
+        if (enableBackgroundRelay && options.EnableBackgroundRelay)
         {
             services.AddSingleton<IHostedService>(static sp => sp.GetRequiredService<KernOutboxRelayService>());
         }

@@ -8,9 +8,10 @@ internal static class KernPackagePipeline
     public static KernPackageRegistrationResult Execute(
         KernOptions options,
         IConfiguration configuration,
-        IHostEnvironment? environment)
+        IHostEnvironment? environment,
+        KernAppRole role = KernAppRole.All)
     {
-        KernPackageRegistrar registrar = new(configuration, environment);
+        KernPackageRegistrar registrar = new(configuration, environment, role);
         List<string> errors = [];
         HashSet<Type> seenTypes = [];
         HashSet<Type> seenTopLevel = [];

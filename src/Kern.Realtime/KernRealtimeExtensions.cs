@@ -12,7 +12,13 @@ public static class KernRealtimeExtensions
 {
     public static IServiceCollection AddKernRealtime(
         this IServiceCollection services,
-        Action<KernRealtimeOptions> configure)
+        Action<KernRealtimeOptions> configure) =>
+        AddKernRealtimeCore(services, configure, enableBridgeService: true);
+
+    internal static IServiceCollection AddKernRealtimeCore(
+        this IServiceCollection services,
+        Action<KernRealtimeOptions> configure,
+        bool enableBridgeService)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
@@ -45,7 +51,10 @@ public static class KernRealtimeExtensions
         services.AddSingleton<IKernRealtimeRevoker, KernRealtimeRevoker>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Core.Notifications.INotificationChannel, Notifications.RealtimeNotificationChannel>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.RealtimeOutboxHandler>());
-        services.AddHostedService<KernRealtimeBridgeService>();
+        if (enableBridgeService)
+        {
+            services.AddHostedService<KernRealtimeBridgeService>();
+        }
 
         return services;
     }

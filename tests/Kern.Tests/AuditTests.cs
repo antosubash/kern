@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Kern.Admin;
@@ -149,17 +150,17 @@ public sealed class AuditTests
         InMemoryAuditStore store = new(time);
         KernAuditLog auditLog = new(store, new KernAuditOptions(), time);
 
-        List<Activity> activities = [];
+        ConcurrentQueue<Activity> activities = new();
         using ActivityListener activityListener = new()
         {
             ShouldListenTo = source => source.Name == KernDiagnostics.AuditName,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activities.Add,
+            ActivityStopped = activities.Enqueue,
         };
         ActivitySource.AddActivityListener(activityListener);
 
         long counterTotal = 0;
-        Dictionary<string, object?> lastTags = [];
+        ConcurrentQueue<KeyValuePair<string, object?>[]> recordedTags = new();
         using MeterListener meterListener = new();
         meterListener.InstrumentPublished = (instrument, listener) =>
         {
@@ -170,12 +171,8 @@ public sealed class AuditTests
         };
         meterListener.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
         {
-            counterTotal += measurement;
-            lastTags.Clear();
-            foreach (KeyValuePair<string, object?> tag in tags)
-            {
-                lastTags[tag.Key] = tag.Value;
-            }
+            Interlocked.Add(ref counterTotal, measurement);
+            recordedTags.Enqueue(tags.ToArray());
         });
         meterListener.Start();
 
@@ -199,15 +196,19 @@ public sealed class AuditTests
         Assert.Equal(64, recorded.ResourceIdHash.Length);
         Assert.DoesNotContain("999", recorded.ResourceIdHash, StringComparison.Ordinal);
 
-        Assert.True(counterTotal >= 1);
-        Assert.Equal("task.deleted", lastTags["kern.audit.action"]);
-        Assert.Equal("denied", lastTags["kern.audit.outcome"]);
-        Assert.Equal(2, lastTags.Count);
+        Assert.True(Interlocked.Read(ref counterTotal) >= 1);
+        KeyValuePair<string, object?>[]? matchingTags = recordedTags
+            .LastOrDefault(static t =>
+                t.Length == 2
+                && t.Any(static kv => kv.Key == "kern.audit.action" && string.Equals(kv.Value as string, "task.deleted", StringComparison.Ordinal))
+                && t.Any(static kv => kv.Key == "kern.audit.outcome" && string.Equals(kv.Value as string, "denied", StringComparison.Ordinal)));
+        Assert.NotNull(matchingTags);
 
-        Activity? span = activities.LastOrDefault(a => a.OperationName == "kern.audit.record");
+        Activity? span = activities.LastOrDefault(static a =>
+            a.OperationName == "kern.audit.record"
+            && string.Equals(a.GetTagItem("kern.audit.action") as string, "task.deleted", StringComparison.Ordinal)
+            && string.Equals(a.GetTagItem("kern.audit.outcome") as string, "denied", StringComparison.Ordinal));
         Assert.NotNull(span);
-        Assert.Equal("task.deleted", span.GetTagItem("kern.audit.action"));
-        Assert.Equal("denied", span.GetTagItem("kern.audit.outcome"));
         Assert.DoesNotContain(span.TagObjects, t => t.Value?.ToString()?.Contains("user-secret-42", StringComparison.Ordinal) == true);
     }
 

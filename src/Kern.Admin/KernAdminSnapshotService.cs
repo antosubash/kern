@@ -364,6 +364,5 @@ public sealed class KernAdminSnapshotService
         }
 
         return entry.ResourceType;
->>>>>>> 63cde43 (Add multi-node audit trail (Kern.Core.Audit and Kern.Data.Audit))
     }
 }

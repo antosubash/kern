@@ -85,6 +85,33 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
             return 0;
         }
 
+        bool hasReplaceExisting = false;
+        for (int i = 0; i < items.Count; i++)
+        {
+            ValidateEnqueueItem(items[i]);
+            if (items[i].ReplaceExisting && items[i].DeduplicationKey is not null)
+            {
+                hasReplaceExisting = true;
+            }
+        }
+
+        if (hasReplaceExisting)
+        {
+            await using NpgsqlConnection txConnection = await _dataSource.OpenConnectionAsync(cancellationToken);
+            await using NpgsqlTransaction transaction = await txConnection.BeginTransactionAsync(cancellationToken);
+            int affected = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if ((await ExecutePushAsync(txConnection, transaction, items[i], cancellationToken)).Enqueued)
+                {
+                    affected++;
+                }
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return affected;
+        }
+
         string[] queues = new string[items.Count];
         string[] jobTypes = new string[items.Count];
         string[] payloads = new string[items.Count];
@@ -95,8 +122,6 @@ public sealed class PostgresQueueDriver : IQueueDriver, IAsyncDisposable
         for (int i = 0; i < items.Count; i++)
         {
             QueueEnqueueItem item = items[i];
-            ValidateEnqueueItem(item);
-
             queues[i] = item.Queue;
             jobTypes[i] = item.JobType;
             payloads[i] = item.PayloadJson;

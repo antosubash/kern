@@ -354,14 +354,22 @@ public sealed class RedisQueueDriver : IQueueDriver, IAsyncDisposable, IDisposab
         ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (failedJobId is <= 0)
+        {
+            return 0;
+        }
+
         string targetId = failedJobId.HasValue
             ? failedJobId.Value.ToString(CultureInfo.InvariantCulture)
+            : string.Empty;
+        string paddedId = failedJobId.HasValue
+            ? FormatPaddedId(failedJobId.Value)
             : string.Empty;
 
         long retried = (long)await _connection.GetDatabase().ScriptEvaluateAsync(
             RedisQueueLuaScripts.RetryFailed,
             [_seqKey, _failedIndexKey],
-            [_jobKeyPrefix, _failedKeyPrefix, _queuePrefix, targetId, _useClientClockFlag, CurrentClientNowMs()]);
+            [_jobKeyPrefix, _failedKeyPrefix, _queuePrefix, targetId, _useClientClockFlag, CurrentClientNowMs(), paddedId]);
 
         return checked((int)retried);
     }
@@ -379,11 +387,14 @@ public sealed class RedisQueueDriver : IQueueDriver, IAsyncDisposable, IDisposab
         string targetId = failedJobId.HasValue
             ? failedJobId.Value.ToString(CultureInfo.InvariantCulture)
             : string.Empty;
+        string paddedId = failedJobId.HasValue
+            ? FormatPaddedId(failedJobId.Value)
+            : string.Empty;
 
         long forgotten = (long)await _connection.GetDatabase().ScriptEvaluateAsync(
             RedisQueueLuaScripts.ForgetFailed,
             [_failedIndexKey],
-            [_failedKeyPrefix, _queuePrefix, targetId]);
+            [_failedKeyPrefix, _queuePrefix, targetId, paddedId]);
 
         return checked((int)forgotten);
     }

@@ -227,11 +227,12 @@ internal static class RedisQueueLuaScripts
             local t = redis.call('TIME')
             nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
         end
-        local function requeue(paddedFid)
-            local fidStr = tostring(tonumber(paddedFid))
+        local function requeue(paddedFid, rawFid)
+            local fidStr = rawFid or tostring(tonumber(paddedFid))
             local fkey = ARGV[2] .. fidStr
             local vals = redis.call('HMGET', fkey, 'q', 't', 'p', 'a', 'ma')
             if not vals[1] then
+                redis.call('ZREM', KEYS[2], paddedFid)
                 return 0
             end
             local q, t, p = vals[1], vals[2], vals[3]
@@ -248,22 +249,23 @@ internal static class RedisQueueLuaScripts
             return 1
         end
         if ARGV[4] ~= '' then
-            return requeue(string.format('%016d', tonumber(ARGV[4])))
+            return requeue(ARGV[7], ARGV[4])
         end
         local all = redis.call('ZRANGE', KEYS[2], 0, -1)
         local count = 0
         for i = 1, #all do
-            count = count + requeue(all[i])
+            count = count + requeue(all[i], nil)
         end
         return count
         """;
 
     public const string ForgetFailed = """
-        local function forget(paddedFid)
-            local fidStr = tostring(tonumber(paddedFid))
+        local function forget(paddedFid, rawFid)
+            local fidStr = rawFid or tostring(tonumber(paddedFid))
             local fkey = ARGV[1] .. fidStr
             local q = redis.call('HGET', fkey, 'q')
             if not q then
+                redis.call('ZREM', KEYS[1], paddedFid)
                 return 0
             end
             redis.call('DEL', fkey)
@@ -272,12 +274,12 @@ internal static class RedisQueueLuaScripts
             return 1
         end
         if ARGV[3] ~= '' then
-            return forget(string.format('%016d', tonumber(ARGV[3])))
+            return forget(ARGV[4], ARGV[3])
         end
         local all = redis.call('ZRANGE', KEYS[1], 0, -1)
         local count = 0
         for i = 1, #all do
-            count = count + forget(all[i])
+            count = count + forget(all[i], nil)
         end
         return count
         """;

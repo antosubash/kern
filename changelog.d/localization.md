@@ -1,0 +1,1 @@
+- Added first-class localization and fail-closed culture resolution (`KernLocalizationPackage`, `KernLocalizationMiddleware`, `IKernLocalizer`, `KernLocalizer`, and `InertiaLocalization.ShareTranslations()`) backed by immutable `FrozenDictionary` catalogs with JSON file loading, pluralization, and automatic `KernUiContext` synchronization.

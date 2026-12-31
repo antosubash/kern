@@ -42,4 +42,16 @@ public static class DiagnosticDescriptors
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "[KernPermissions] and [KernRoles] enums must define at least one member with unique, valid canonical keys and a valid generated class name.");
+
+    /// <summary>
+    /// Diagnostic emitted when <c>[KernSettings]</c> is misapplied or declares invalid public setting types.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidKernSettingsDeclaration = new(
+        id: "KERN004",
+        title: "Invalid KernSettings declaration",
+        messageFormat: "Type '{0}' has an invalid [KernSettings] declaration: {1}",
+        category: "Kern.Generators",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "[KernSettings] classes must be partial, declare at least one strongly-typed setting key member, and use TypeScript-mappable types for public settings.");
 }

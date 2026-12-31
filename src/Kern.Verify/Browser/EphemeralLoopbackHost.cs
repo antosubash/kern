@@ -36,6 +36,7 @@ public sealed class EphemeralLoopbackHost : IAsyncDisposable
         {
             AppName = sourceOptions.AppName,
             HealthPath = sourceOptions.HealthPath,
+            ReadinessPath = sourceOptions.ReadinessPath,
             EnableRazorComponents = sourceOptions.EnableRazorComponents,
             EnableStaticAssets = sourceOptions.EnableStaticAssets,
             Role = sourceOptions.Role,

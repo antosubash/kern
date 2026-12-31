@@ -11,4 +11,6 @@ public sealed class KernPostgresOptions
     public int? CommandTimeoutSeconds { get; set; }
 
     public int MaxRetryCount { get; set; } = 3;
+
+    public bool CheckPendingMigrations { get; set; } = true;
 }

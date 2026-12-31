@@ -1,11 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Kern.Core.Commands;
+using Kern.Core.Health;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Validation;
@@ -240,7 +244,33 @@ public static class KernApp
 
         if (options.HealthPath is not null)
         {
-            app.MapHealthChecks(options.HealthPath);
+            app.MapHealthChecks(options.HealthPath, new HealthCheckOptions
+            {
+                Predicate = static registration =>
+                    registration.Tags.Contains(KernHealthTags.Live, StringComparer.OrdinalIgnoreCase),
+                ResultStatusCodes =
+                {
+                    [HealthStatus.Healthy] = StatusCodes.Status200OK,
+                    [HealthStatus.Degraded] = StatusCodes.Status200OK,
+                    [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable,
+                },
+            });
+        }
+
+        if (options.ReadinessPath is not null)
+        {
+            app.MapHealthChecks(options.ReadinessPath, new HealthCheckOptions
+            {
+                Predicate = static registration =>
+                    registration.Tags.Contains(KernHealthTags.Ready, StringComparer.OrdinalIgnoreCase),
+                ResponseWriter = KernReadinessResponseWriter.WriteAsync,
+                ResultStatusCodes =
+                {
+                    [HealthStatus.Healthy] = StatusCodes.Status200OK,
+                    [HealthStatus.Degraded] = StatusCodes.Status200OK,
+                    [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable,
+                },
+            });
         }
 
         if (runsWeb)
@@ -300,6 +330,7 @@ public static class KernApp
             ["serve"] = new ServeCommand(),
             ["list"] = new ListCommand(),
             ["route:list"] = new RouteListCommand(),
+            ["doctor"] = new DoctorCommand(),
         };
 
         foreach (IKernCommand packageCommand in registrar.RegisteredCommands)

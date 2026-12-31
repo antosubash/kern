@@ -50,6 +50,14 @@ public static class KernMailExtensions
             services.AddSingleton<IMailTransport>(static sp => sp.GetRequiredService<InMemoryMailTransport>());
         }
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Kern.Core.Health.IKernDoctorCheck, MailDoctorCheck>());
+
+        if (options.RegisterHealthCheck)
+        {
+            services.AddHealthChecks()
+                .AddCheck<KernMailHealthCheck>("kern_mail", tags: [Kern.Core.Health.KernHealthTags.Ready]);
+        }
+
         return services;
     }
 }

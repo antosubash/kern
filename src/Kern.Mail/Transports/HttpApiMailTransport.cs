@@ -78,6 +78,42 @@ public sealed class HttpApiMailTransport : IMailTransport
         return new MailSendResult(messageId, TransportName, _timeProvider.GetUtcNow());
     }
 
+    public async Task CheckHealthAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        HttpClient client = _httpClientFactory.CreateClient(_http.HttpClientName);
+        // Intentionally omit API key / Authorization headers during readiness probes (Rule 14).
+        using HttpRequestMessage request = new(HttpMethod.Head, _http.Endpoint);
+
+        TimeSpan probeTimeout = _http.Timeout < TimeSpan.FromSeconds(5)
+            ? _http.Timeout
+            : TimeSpan.FromSeconds(5);
+        using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(probeTimeout);
+
+        try
+        {
+            using HttpResponseMessage response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token);
+
+            // Any non-5xx response (including 401/403/404/405) proves TCP/TLS reachability without sending mail.
+            if ((int)response.StatusCode >= 500)
+            {
+                throw new HttpRequestException(
+                    $"Mail HTTP transport '{TransportName}' health check failed with HTTP {(int)response.StatusCode}.",
+                    inner: null,
+                    statusCode: response.StatusCode);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Mail HTTP transport '{TransportName}' health check timed out.");
+        }
+    }
+
     private static string SerializePayload(KernMailMessage message, KernHttpMailProvider provider)
     {
         return provider switch

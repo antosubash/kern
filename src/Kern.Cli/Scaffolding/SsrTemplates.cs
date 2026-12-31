@@ -111,6 +111,7 @@ internal static class SsrTemplates
                         {
                             AppName = AppName,
                             HealthPath = "/up",
+                            ReadinessPath = "/ready",
                             EnableRazorComponents = true,
                             EnableStaticAssets = true,
                             Packages =
@@ -149,6 +150,7 @@ internal static class SsrTemplates
                     {
                         AppName = AppName,
                         HealthPath = "/up",
+                        ReadinessPath = "/ready",
                         EnableRazorComponents = true,
                         EnableStaticAssets = true,
                         ConfigureServices = static services =>
@@ -252,8 +254,8 @@ internal static class SsrTemplates
                         <p>Map endpoints in <code>Routes/WebRoutes.cs</code> and <code>Routes/ApiRoutes.cs</code> to handlers under <code>Handlers/</code>.</p>
                     </article>
                     <article class="card">
-                        <h2>Health check</h2>
-                        <p>Built-in readiness probe available at <a href="/up"><code>/up</code></a>.</p>
+                        <h2>Health &amp; readiness</h2>
+                        <p>Liveness at <a href="/up"><code>/up</code></a> and readiness at <a href="/ready"><code>/ready</code></a>.</p>
                     </article>
                 </section>
 
@@ -405,6 +407,7 @@ internal static class SsrTemplates
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
         - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
+        - `dotnet run -- doctor` (or `kern doctor`) — check backing-service connectivity and configuration sanity (redacted).
         - `kern verify` — run build, format, and framework verification checks.
         - `kern dev` — start the development server with hot reload (`dotnet watch`).
         - `kern info` — display Kern, .NET SDK, and project diagnostics.

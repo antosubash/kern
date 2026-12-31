@@ -113,7 +113,7 @@ public static class KernRedisExtensions
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()
-                .AddCheck<KernRedisHealthCheck>("kern_redis");
+                .AddCheck<KernRedisHealthCheck>("kern_redis", tags: [Kern.Core.Health.KernHealthTags.Ready]);
         }
 
         return services;

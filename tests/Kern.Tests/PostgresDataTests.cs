@@ -339,7 +339,10 @@ public sealed partial class PostgresDataTests
         await app.StartAsync(cancellationToken);
 
         using HttpClient client = app.GetTestClient();
-        using HttpResponseMessage response = await client.GetAsync(new Uri("/up", UriKind.Relative), cancellationToken);
+        using HttpResponseMessage liveResponse = await client.GetAsync(new Uri("/up", UriKind.Relative), cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, liveResponse.StatusCode);
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/ready", UriKind.Relative), cancellationToken);
         string body = await response.Content.ReadAsStringAsync(cancellationToken);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);

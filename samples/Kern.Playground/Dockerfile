@@ -37,6 +37,6 @@ COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
 COPY --from=frontend --chown=$APP_UID:$APP_UID /app/wwwroot/build/.vite ./wwwroot/build/.vite
 COPY --from=frontend --chown=$APP_UID:$APP_UID /app/Resources/views ./Resources/views
 
-# Chiseled images contain no shell or curl; probe GET /up externally from your orchestrator.
+# Chiseled images contain no shell or curl; probe GET /up (liveness) and GET /ready (readiness) externally.
 # Override role with `-e KERN_ROLE=web|worker` or command args `--role web|worker`.
 ENTRYPOINT ["dotnet", "Kern.Playground.dll"]

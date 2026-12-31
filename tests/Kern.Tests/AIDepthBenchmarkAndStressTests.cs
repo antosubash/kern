@@ -1,10 +1,10 @@
+using System.Text.Json;
 using Kern.AI.Embeddings;
 using Kern.AI.Failover;
 using Kern.AI.Streaming;
 using Kern.Data.Testing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.AI;
-using System.Text.Json;
 
 namespace Kern.Tests;
 

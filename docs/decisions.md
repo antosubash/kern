@@ -424,6 +424,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Passing bypass secrets via CLI flag (`app:down --secret <value>`):* Leaks secrets into `ps` output, container logs, and shell history (Rule 14); `--secret-stdin` avoids argument exposure.
   - *Pausing background queue workers automatically on `app:down`:* Often breaks maintenance workflows, notification drains, or migration backfill jobs; workers stay running by default unless `--pause-workers` is explicitly passed.
 
+### 54. EF Core Entity Conventions — Timestamps, Soft Deletes & PostgreSQL `xmin` Optimistic Concurrency (`Kern.Data.Conventions`) (Rules 4, 5, 9, 13, 14 & 16)
+- **Decision:** Add opt-in compile-time entity interfaces in `src/Kern.Data/Conventions/`: `ITimestampedEntity` (`CreatedAt`/`UpdatedAt` driven by injected `TimeProvider`), `ISoftDeletable` (`DeletedAt` with `ForceRemove` / `Restore` helpers scoped per-`DbContext` via `ConditionalWeakTable`), and `IConcurrencyEntity` (`uint RowVersion` mapped to PostgreSQL's native `xmin` system column via `IsRowVersion()` with zero extra migration columns). Auto-register `KernEntityConventionsInterceptor` in `AddKernPostgres<TContext>` (`EnableEntityConventions = true`), apply soft-delete query filters and `xmin` configuration via `modelBuilder.ApplyKernConventions()`, and expose `.HandleConcurrencyConflicts(resource)` Minimal API endpoint filter translating `DbUpdateConcurrencyException` into Rule 16 `KernConflictProblem` (`409 Conflict`) without leaking SQL or entity data (Rule 14). Zero new NuGet packages.
+- **Rejected ideas:**
+  - *Reflection-based base classes or automatic `xmin` on every entity without opt-in:* Forces hidden inheritance hierarchies and unexpected concurrency checks on append-only tables; explicit interfaces (`ITimestampedEntity`, `ISoftDeletable`, `IConcurrencyEntity`) stay compile-time safe and opt-in.
+  - *Storing a separate integer version column for concurrency:* Requires extra DDL migrations and manual increment logic; PostgreSQL's built-in `xmin` system column enforces optimistic concurrency natively in the database engine (Rule 13).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

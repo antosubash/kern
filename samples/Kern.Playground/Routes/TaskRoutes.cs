@@ -5,6 +5,7 @@ using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
 using Kern.Core.Webhooks;
+using Kern.Data.Conventions;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Authorization;
 using Kern.Playground.Models;
@@ -197,11 +198,13 @@ public static class TaskRoutes
                 return TypedResults.Ok(updated);
             })
             .RequireAuthorization()
+            .HandleConcurrencyConflicts("task")
             .WithName("api.tasks.update")
             .WithTags("Tasks")
             .WithSummary("Partially update a task (omitted fields stay unchanged; explicit null clears notes)")
             .Produces<TaskItem>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem();
 
         routes.MapDelete(

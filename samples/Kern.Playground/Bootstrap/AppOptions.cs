@@ -138,6 +138,14 @@ public static class AppOptions
             }
         }));
 
+        options.Packages.Add(new Kern.Core.Events.KernEventsPackage(static events =>
+        {
+            events.Listen<Kern.Playground.Events.TaskCreatedEvent, Kern.Playground.Listeners.InvalidateTaskStatsOnCreatedListener>();
+            Kern.Jobs.Events.KernJobsEventsExtensions.ListenQueued<Kern.Playground.Events.TaskCreatedEvent, AuditTaskCreatedJob>(
+                events,
+                static e => new AuditTaskCreatedJob(e.TaskId, e.Title));
+        }));
+
         options.Packages.Add(new KernObservabilityPackage(static otel =>
         {
             otel.ServiceName = "kern-playground";

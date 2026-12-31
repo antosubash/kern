@@ -132,6 +132,7 @@ public static class KernJobsExtensions
         services.AddSingleton<KernQueueWorker>();
         services.TryAddScoped<INotificationDispatcher, QueueNotificationDispatcher>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<Kern.Data.Outbox.IOutboxHandler, Outbox.JobOutboxHandler>());
+        services.TryAddScoped<Kern.Data.Events.IKernQueuedEventOutboxStager, Events.KernQueuedEventOutboxStager>();
 
         if (enableHostedServices)
         {

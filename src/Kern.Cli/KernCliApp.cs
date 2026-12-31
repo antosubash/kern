@@ -22,6 +22,8 @@ public static class KernCliApp
             "make:workflow",
             "make:package",
             "make:seeder",
+            "make:event",
+            "make:listener",
             "-h",
             "--help",
             "-v",
@@ -99,6 +101,14 @@ public static class KernCliApp
             config.AddCommand<MakeSeederCommand>("make:seeder")
                 .WithDescription("Generate an idempotent IKernSeeder under Data/Seeders/")
                 .WithExample("make:seeder", "DemoTasks");
+
+            config.AddCommand<MakeEventCommand>("make:event")
+                .WithDescription("Generate a typed IKernEvent record under Events/")
+                .WithExample("make:event", "OrderPlaced");
+
+            config.AddCommand<MakeListenerCommand>("make:listener")
+                .WithDescription("Generate a typed IKernEventListener<TEvent> under Listeners/")
+                .WithExample("make:listener", "SendOrderReceipt");
 
             config.AddCommand<DevCommand>("dev")
                 .WithDescription("Run the development server (and Vite when present)")

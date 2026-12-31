@@ -102,3 +102,22 @@ await File.WriteAllTextAsync(
 
 string dashboardInterface = KernGeneratedTypeScriptProps.Interfaces["DashboardProps"];
 ```
+
+## Type-Safe Route Generation (`[KernRoutes]` & `KERN005`)
+
+Declare named routes on a single `partial` class (e.g., `Routes/AppRoutes.cs`) using `[KernRoutes]` and `[KernRoute]`:
+
+```csharp
+using Kern.Core.Routing;
+
+[KernRoutes]
+[KernRoute("tasks.index", "/tasks", "GET")]
+[KernRoute("api.tasks.patch", "/api/tasks/{id:int}", "PATCH")]
+public static partial class AppRoutes;
+```
+
+`KernRoutesGenerator` emits:
+- **C# URL builders & patterns:** `AppRoutes.TasksIndex()`, `AppRoutes.ApiTasksPatch(int id)`, `AppRoutes.ApiTasksPatchPattern`, and `AppRoutes.All`.
+- **Strict TypeScript helpers (`KernGeneratedTypeScriptRoutes.Content`):** `routes.apiTasksPatch(id)` returning `{ readonly url: string; readonly method: "patch" }`.
+- **Startup parity verification:** Register `options.Routes.DeclareRoutes(AppRoutes.All)` in `Bootstrap/AppOptions.cs` so `KernRoutesStartupValidator` fails startup if any declared route is not mapped in `EndpointDataSource`.
+- **Diagnostic `KERN005`:** Fails compile time on non-partial classes, duplicate route names, invalid HTTP methods, malformed templates, or unsupported parameter constraints (supported: `int`, `long`, `guid`, `bool`, `alpha`, `string`).

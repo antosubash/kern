@@ -43,11 +43,31 @@ public sealed class GenerateTypesCommand : IKernCommand
             + Kern.Generated.KernGeneratedTypeScriptSettings.Content;
         await File.WriteAllTextAsync(permissionsAndSettingsPath, permissionsAndSettingsContent, _utf8NoBom, cancellationToken);
 
-        int count = KernGeneratedTypeScriptProps.Interfaces.Count;
-        string noun = count == 1 ? "interface" : "interfaces";
-        string escapedPath = Markup.Escape(outputPath);
+        string routesOutputPath = Path.Combine(
+            context.App.Environment.ContentRootPath,
+            "Resources",
+            "js",
+            "generated",
+            "routes.ts");
 
-        Panel panel = new(new Markup($"[green]Generated {count} TypeScript {noun}:[/]\n{escapedPath}"))
+        string? routesDir = Path.GetDirectoryName(routesOutputPath);
+        if (!string.IsNullOrEmpty(routesDir))
+        {
+            Directory.CreateDirectory(routesDir);
+        }
+
+        await File.WriteAllTextAsync(routesOutputPath, KernGeneratedTypeScriptRoutes.Content, _utf8NoBom, cancellationToken);
+
+        int count = KernGeneratedTypeScriptProps.Interfaces.Count;
+        int routeCount = KernGeneratedTypeScriptRoutes.RouteNames.Count;
+        string noun = count == 1 ? "interface" : "interfaces";
+        string routeNoun = routeCount == 1 ? "route" : "routes";
+        string escapedPath = Markup.Escape(outputPath);
+        string escapedPermissionsPath = Markup.Escape(permissionsAndSettingsPath);
+        string escapedRoutesPath = Markup.Escape(routesOutputPath);
+
+        Panel panel = new(new Markup(
+            $"[green]Generated {count} TypeScript {noun} and {routeCount} typed {routeNoun}:[/]\n{escapedPath}\n{escapedPermissionsPath}\n{escapedRoutesPath}"))
         {
             Border = BoxBorder.Rounded,
             BorderStyle = new Style(Color.Green),

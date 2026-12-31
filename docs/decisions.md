@@ -399,6 +399,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Automatic full-entity EF Core diffing for all tracked entities:* Risks dumping passwords, tokens, emails, or arbitrary PII into the audit table (Rule 14); explicit `[KernAuditable]` + `[KernAuditedProperty]` allowlisting keeps entity auditing safe by default.
   - *Logging raw user IDs, emails, or metadata values in OpenTelemetry spans or Admin views:* Violates Rule 14 privacy hygiene.
 
+### 49. Compile-Time Type-Safe Route Generation (`Kern.Core.Routing` & `Kern.Generators`) (Rules 5, 10, 11 & 20)
+- **Decision:** Add `[KernRoutes]`, `[KernRoute(name, pattern, method)]`, `KernDeclaredRoute`, `KernRouteOptions.DeclareRoutes(...)`, and `KernRoutesStartupValidator` inside `src/Kern.Core/Routing/`, paired with Roslyn `IIncrementalGenerator` `KernRoutesGenerator` (`KERN005`) in `src/Kern.Generators/` with **zero new NuGet or npm packages** and **zero new packable projects**. Declare routes explicitly on a single `partial` class (`Routes/AppRoutes.cs`), mirroring single-file explicit wiring (Rule 10). Emit strongly-typed C# URL builders (using `Uri.EscapeDataString` for string parameters and `CultureInfo.InvariantCulture` for numeric types) alongside strict TypeScript route helpers (`KernGeneratedTypeScriptRoutes.Content`, returning `{ readonly url: string; readonly method: ... }` compatible with Inertia and `fetch`). Fail compile time with `KERN005` on duplicate names, non-partial classes, invalid HTTP methods, malformed templates, or unsupported parameter constraints, and fail startup via `KernRoutesStartupValidator` if any declared route is not mapped in `EndpointDataSource`.
+- **Rejected ideas:**
+  - *Runtime reflection route scanning (`Assembly.GetTypes()` / dynamic route manifest endpoints):* Violates Rule 10 explicit wiring, adds runtime startup overhead, and loses compile-time TypeScript/C# safety.
+  - *Silently emitting `any` or untyped `string` for unknown route parameter constraints:* Violates Rule 11; unknown constraints fail compile time with `KERN005`.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

@@ -54,4 +54,17 @@ public sealed class KernRouteOptions
     public Action<IEndpointRouteBuilder>? Bare { get; set; }
 
     public string ApiPrefix { get; set; } = "/api";
+
+    public IList<Routing.KernDeclaredRoute> DeclaredRoutes { get; } = [];
+
+    public KernRouteOptions DeclareRoutes(IEnumerable<Routing.KernDeclaredRoute> routes)
+    {
+        ArgumentNullException.ThrowIfNull(routes);
+        foreach (Routing.KernDeclaredRoute route in routes)
+        {
+            DeclaredRoutes.Add(route);
+        }
+
+        return this;
+    }
 }

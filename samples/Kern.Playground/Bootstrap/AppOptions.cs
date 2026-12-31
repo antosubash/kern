@@ -114,6 +114,8 @@ public static class AppOptions
             security.ContentSecurityPolicy.DevelopmentExtraConnectSrc.Add("ws://localhost:5173");
         }));
 
+        options.Routes.DeclareRoutes(AppRoutes.All);
+
         if (usePostgres)
         {
             options.Packages.Add(new KernPostgresPackage<PlaygroundDbContext>(

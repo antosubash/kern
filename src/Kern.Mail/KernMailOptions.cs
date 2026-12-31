@@ -77,6 +77,11 @@ public sealed class KernMailOptions
     /// </summary>
     public Func<IServiceProvider, IMailTransport>? TransportFactory { get; set; }
 
+    /// <summary>
+    /// Registers the <c>kern_mail</c> readiness health check when true (default).
+    /// </summary>
+    public bool RegisterHealthCheck { get; set; } = true;
+
     public KernMailOptions UseSmtp(Action<KernSmtpOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);

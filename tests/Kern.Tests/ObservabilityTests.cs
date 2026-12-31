@@ -72,8 +72,8 @@ public sealed class ObservabilityTests
         Assert.Contains(blankEx.Errors, static e => e.Contains("userinfo", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(blankEx.Errors, static e => e.Contains("AdditionalSources[0]", StringComparison.Ordinal));
         Assert.Contains(blankEx.Errors, static e => e.Contains("AdditionalMeters[0]", StringComparison.Ordinal));
-        Assert.Contains(blankEx.Errors, static e => e.Contains("ExcludedPaths[1]", StringComparison.Ordinal) && e.Contains("'/'", StringComparison.Ordinal));
-        Assert.Contains(blankEx.Errors, static e => e.Contains("ExcludedPaths[2]", StringComparison.Ordinal) && e.Contains("'?'", StringComparison.Ordinal));
+        Assert.Contains(blankEx.Errors, static e => e.Contains("ExcludedPaths[2]", StringComparison.Ordinal) && e.Contains("'/'", StringComparison.Ordinal));
+        Assert.Contains(blankEx.Errors, static e => e.Contains("ExcludedPaths[3]", StringComparison.Ordinal) && e.Contains("'?'", StringComparison.Ordinal));
         Assert.DoesNotContain("secret_user", blankEx.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("secret_pass", blankEx.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("pass", blankEx.Message, StringComparison.OrdinalIgnoreCase);

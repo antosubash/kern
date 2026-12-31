@@ -53,8 +53,23 @@ public sealed class HealthFrameworkVerifier : IKernVerifier
             }
         }
 
+        string? readinessPath = context.AppOptions.ReadinessPath;
+        if (!string.IsNullOrWhiteSpace(readinessPath))
+        {
+            using HttpResponseMessage readyResponse = await context.Http.GetAsync(
+                new Uri(readinessPath, UriKind.Relative),
+                cancellationToken);
+            context.Evidence.Add("readinessPath", readinessPath);
+            context.Evidence.Add("readinessHttpStatus", (int)readyResponse.StatusCode);
+
+            if (readyResponse.StatusCode != HttpStatusCode.OK)
+            {
+                failures.Add($"GET {readinessPath} returned {(int)readyResponse.StatusCode} instead of 200.");
+            }
+        }
+
         return failures.Count == 0
-            ? VerifyOutcome.Pass("Health checks and endpoint are healthy.")
+            ? VerifyOutcome.Pass("Health checks and endpoints are healthy.")
             : VerifyOutcome.Fail(string.Join(" ", failures));
     }
 }

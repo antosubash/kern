@@ -55,6 +55,7 @@ public static class AppOptions
         {
             AppName = "Kern Playground",
             HealthPath = "/up",
+            ReadinessPath = "/ready",
             ConfigureServices = services =>
             {
                 // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.

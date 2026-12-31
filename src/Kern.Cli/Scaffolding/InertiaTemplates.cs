@@ -114,6 +114,7 @@ internal static class InertiaTemplates
                     {
                         AppName = AppName,
                         HealthPath = "/up",
+                        ReadinessPath = "/ready",
             {{configureServices}}        };
 
             {{packageWiring}}        options.Packages.Add(new KernInertiaPackage(static inertia =>
@@ -277,11 +278,15 @@ internal static class InertiaTemplates
                   </p>
                 </article>
                 <article className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                  <h2 className="font-semibold">Health check</h2>
+                  <h2 className="font-semibold">Health &amp; readiness</h2>
                   <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-                    Built-in readiness probe available at{" "}
+                    Liveness at{" "}
                     <a className="text-teal-600 underline dark:text-teal-400" href="/up">
                       /up
+                    </a>{" "}
+                    and readiness at{" "}
+                    <a className="text-teal-600 underline dark:text-teal-400" href="/ready">
+                      /ready
                     </a>
                     .
                   </p>
@@ -463,6 +468,7 @@ internal static class InertiaTemplates
 
         - `dotnet build -warnaserror` — compile and check warnings/analyzers.
         - `dotnet run -- route:list` (or `kern route:list`) — list registered routes from the single app binary.
+        - `dotnet run -- doctor` (or `kern doctor`) — check backing-service connectivity and configuration sanity (redacted).
         - `npm install` — install frontend dependencies.
         - `npm run types:check` — strict TypeScript 7 type checking.
         - `npm run check` — strict Biome 2 lint and format check (`--error-on-warnings`).

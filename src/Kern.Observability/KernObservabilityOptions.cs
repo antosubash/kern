@@ -11,7 +11,7 @@ public sealed class KernObservabilityOptions
 
     private readonly List<string> _additionalSources = [];
     private readonly List<string> _additionalMeters = [];
-    private readonly List<string> _excludedPaths = ["/up"];
+    private readonly List<string> _excludedPaths = ["/up", "/ready"];
 
     public string ServiceName { get; set; } = "kern-app";
 

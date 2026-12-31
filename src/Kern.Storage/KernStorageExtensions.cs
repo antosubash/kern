@@ -66,10 +66,12 @@ public static class KernStorageExtensions
                 options,
                 sp.GetRequiredService<TimeProvider>()));
 
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Kern.Core.Health.IKernDoctorCheck, StorageDoctorCheck>());
+
         if (options.RegisterHealthCheck)
         {
             services.AddHealthChecks()
-                .AddCheck<KernStorageHealthCheck>("kern_storage");
+                .AddCheck<KernStorageHealthCheck>("kern_storage", tags: [Kern.Core.Health.KernHealthTags.Ready]);
         }
 
         return services;

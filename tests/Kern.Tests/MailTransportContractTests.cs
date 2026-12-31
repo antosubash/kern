@@ -270,6 +270,24 @@ public abstract class MailTransportContractTests
             },
             cts.Token));
     }
+
+    [Fact]
+    public async Task CheckHealthAsync_HealthyAndHonorsCancelledToken()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        KernMailOptions options = new()
+        {
+            DefaultFrom = new KernMailAddress("noreply@example.com"),
+        };
+        IMailTransport transport = CreateTransport(options, new FakeTimeProvider(FixedNow));
+
+        await transport.CheckHealthAsync(ct);
+
+        using CancellationTokenSource cts = new();
+        await cts.CancelAsync();
+
+        _ = await Assert.ThrowsAsync<OperationCanceledException>(() => transport.CheckHealthAsync(cts.Token));
+    }
 }
 
 public sealed class InMemoryMailTransportContractTests : MailTransportContractTests
@@ -356,6 +374,22 @@ public sealed class SmtpMailTransportContractTests : MailTransportContractTests
         Assert.Equal("SMTP Test", sent.Subject);
         Assert.Equal("noreply@example.com", sent.From.Mailboxes.Single().Address);
         Assert.Equal("alice@example.com", sent.To.Mailboxes.Single().Address);
+    }
+
+    [Fact]
+    public async Task SmtpTransport_CheckHealthAsync_ConnectsAndDisconnectsWithoutSendingMail()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        KernMailOptions options = new() { DefaultFrom = new KernMailAddress("noreply@example.com", "Kern") };
+        IMailTransport transport = CreateTransport(options, new FakeTimeProvider(FixedNow));
+
+        await transport.CheckHealthAsync(ct);
+
+        FakeSmtpClient client = Assert.Single(_createdClients);
+        Assert.Equal("smtp.example.test", client.ConnectedHost);
+        Assert.True(client.WasDisconnected);
+        Assert.False(client.WasAuthenticated);
+        Assert.Empty(client.SentMessages);
     }
 
     private sealed class FakeSmtpClient : SmtpClient
@@ -482,6 +516,44 @@ public sealed class HttpApiMailTransportContractTests : MailTransportContractTes
             ct));
 
         Assert.Contains("422", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(_secretApiKey, ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("alice@example.com", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HttpApiTransport_CheckHealthAsync_UsesHeadWithoutApiKeyAndRedacts5xx()
+    {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        HttpMethod? capturedMethod = null;
+        bool hadAuthHeader = false;
+
+        KernMailOptions options = new() { DefaultFrom = new KernMailAddress("noreply@example.com") };
+        options.UseResend(_secretApiKey, new Uri("https://mail.example.test/emails"));
+
+        HttpApiMailTransport probe = new(
+            options,
+            new FakeHttpClientFactory(new FakeHttpMessageHandler((req, _) =>
+            {
+                capturedMethod = req.Method;
+                hadAuthHeader = req.Headers.Contains("Authorization");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.MethodNotAllowed));
+            })),
+            new FakeTimeProvider(FixedNow));
+
+        await probe.CheckHealthAsync(ct);
+        Assert.Equal(HttpMethod.Head, capturedMethod);
+        Assert.False(hadAuthHeader);
+
+        HttpApiMailTransport failing = new(
+            options,
+            new FakeHttpClientFactory(new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent($"error {_secretApiKey} alice@example.com", Encoding.UTF8, "text/plain"),
+            }))),
+            new FakeTimeProvider(FixedNow));
+
+        HttpRequestException ex = await Assert.ThrowsAsync<HttpRequestException>(() => failing.CheckHealthAsync(ct));
+        Assert.Contains("503", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(_secretApiKey, ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("alice@example.com", ex.Message, StringComparison.Ordinal);
     }

@@ -12,6 +12,8 @@ public sealed class KernOptions
 
     public string? HealthPath { get; set; } = "/up";
 
+    public string? ReadinessPath { get; set; } = "/ready";
+
     public bool EnableRazorComponents { get; set; } = true;
 
     public bool EnableStaticAssets { get; set; } = true;

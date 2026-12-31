@@ -8,7 +8,7 @@ namespace Kern.Core;
 public static partial class KernStartupValidator
 {
     internal static readonly FrozenSet<string> BuiltInCommandNames =
-        new[] { "serve", "list", "route:list" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        new[] { "serve", "list", "route:list", "doctor" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     public static void Validate(KernOptions options)
     {
@@ -67,6 +67,18 @@ public static partial class KernStartupValidator
         if (options.HealthPath is not null)
         {
             ValidateRoutePath(options.HealthPath, "HealthPath", errors);
+        }
+
+        if (options.ReadinessPath is not null)
+        {
+            ValidateRoutePath(options.ReadinessPath, "ReadinessPath", errors);
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.HealthPath)
+            && !string.IsNullOrWhiteSpace(options.ReadinessPath)
+            && string.Equals(options.HealthPath, options.ReadinessPath, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"ReadinessPath ('{options.ReadinessPath}') must differ from HealthPath ('{options.HealthPath}').");
         }
 
         ValidateRoutePath(options.Routes.ApiPrefix, "Routes.ApiPrefix", errors);

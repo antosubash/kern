@@ -12,7 +12,12 @@ Every project generated with `kern new` (`--template ssr` or `--template inertia
 | Build | `mcr.microsoft.com/dotnet/sdk:11.0` | Restores and publishes the .NET 11 application in `Release` mode. |
 | Runtime | `mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra` | Minimal non-root (`USER $APP_UID`) Ubuntu chiseled runtime on port `8080` with ICU and `tzdata` included (required by Npgsql, IANA time zones, and `Cronos`). |
 
-Chiseled runtime images do not include a shell, `curl`, or `wget`. Configure external HTTP readiness/liveness probes against `GET /up` on port `8080`.
+Chiseled runtime images do not include a shell, `curl`, or `wget`. Configure external HTTP probes on port `8080`:
+
+- **Liveness:** `GET /up` — executes only checks tagged `KernHealthTags.Live` (`"live"`), staying cheap with zero external I/O by default.
+- **Readiness:** `GET /ready` — executes all checks tagged `KernHealthTags.Ready` (`"ready"`) across Postgres (`postgres`, `postgres_migrations`), Redis (`kern_redis`), object storage (`kern_storage`), and mail transport reachability (`kern_mail`), returning redacted JSON `{ status, checks: [{ name, status, description, durationMs }] }` (`200` for Healthy/Degraded, `503` for Unhealthy, `Cache-Control: no-store, no-cache`).
+
+Both `/up` and `/ready` are excluded from default observability tracing/metrics (`KernObservabilityOptions`) and global rate limiting (`KernRateLimitingOptions`).
 
 ## Runtime Roles
 
@@ -22,11 +27,34 @@ Select the process role with `--role <all|web|worker>` or the `KERN_ROLE` enviro
 
 | Role | HTTP & SignalR | Background Workers |
 | --- | --- | --- |
-| `all` (default) | Serves `/up`, web UI, API routes, static assets, and SignalR hubs. | Runs `KernSchedulerHostedService`, `KernTickHostedService`, and `KernOutboxRelayService` when configured. Set `KernJobsOptions.EnableEmbeddedWorker = true` (or run `queue:work`) to execute queued jobs in-process. |
-| `web` | Serves `/up`, web UI, API routes, static assets, and SignalR hubs. | Skips queue worker, scheduler, tick, and outbox relay hosted services. Producer APIs (`IKernQueue`, `IKernOutbox`, `IKernBroadcaster`) remain registered so requests can enqueue work. |
-| `worker` | Exposes only the lightweight health endpoint (`/up`); skips web UI, API routes, middleware, static assets, and SignalR hub mapping. | Automatically runs `KernQueueWorkerHostedService`, `KernSchedulerHostedService`, `KernTickHostedService`, and `KernOutboxRelayService`. `IKernBroadcaster` and `IRealtimeBackplane` remain available so jobs can push broadcasts to web nodes. |
+| `all` (default) | Serves `/up`, `/ready`, web UI, API routes, static assets, and SignalR hubs. | Runs `KernSchedulerHostedService`, `KernTickHostedService`, and `KernOutboxRelayService` when configured. Set `KernJobsOptions.EnableEmbeddedWorker = true` (or run `queue:work`) to execute queued jobs in-process. |
+| `web` | Serves `/up`, `/ready`, web UI, API routes, static assets, and SignalR hubs. | Skips queue worker, scheduler, tick, and outbox relay hosted services. Producer APIs (`IKernQueue`, `IKernOutbox`, `IKernBroadcaster`) remain registered so requests can enqueue work. |
+| `worker` | Exposes only `/up` (liveness) and `/ready` (readiness); skips web UI, API routes, middleware, static assets, and SignalR hub mapping. | Automatically runs `KernQueueWorkerHostedService`, `KernSchedulerHostedService`, `KernTickHostedService`, and `KernOutboxRelayService`. `IKernBroadcaster` and `IRealtimeBackplane` remain available so jobs can push broadcasts to web nodes. |
 
 Unknown, blank, whitespace-only, missing, or duplicate role values fail startup loudly with `KernStartupException` alongside all other startup validation errors.
+
+## Connectivity Checks with `doctor`
+
+Run the built-in `doctor` command before traffic cutover or when diagnosing a deployment:
+
+```bash
+# Pretty table output (exit 0 for Healthy/Degraded, exit 1 for Unhealthy)
+dotnet run -- doctor
+# Or via the global CLI tool
+kern doctor
+
+# Machine-readable JSON output
+kern doctor --json
+```
+
+`doctor` executes all `ready`-tagged `HealthCheckService` checks plus configuration sanity checks (extensible via DI-registered `IKernDoctorCheck`), including:
+
+- Active runtime role and environment (`config:runtime_role`).
+- Liveness and readiness endpoint configuration (`config:health_endpoints`).
+- Graceful shutdown timeout sanity (`config:shutdown_timeout`).
+- Warnings (`Degraded`) when in-memory core stores, storage driver, or mail transport are active in `Production`.
+
+All readiness and `doctor` descriptions are passed through `KernDoctorRedactor` so connection string passwords, bearer/basic tokens, URI credentials, API keys, sensitive headers, long hex secrets, and email addresses are never emitted (Rule 14). Unknown, duplicate, blank, positional, or oversized arguments are rejected with exit code `1`.
 
 ## Two-Node `web` + `worker` Deployment Example
 

@@ -56,5 +56,7 @@ public sealed class PlaygroundDbContext : DbContext
                 SearchDefaults.DefaultConfig,
                 "IX_Tasks_SearchVector");
         });
+
+        Kern.Data.Conventions.KernModelBuilderExtensions.ApplyKernConventions(modelBuilder);
     }
 }

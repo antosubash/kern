@@ -105,6 +105,16 @@ public static class PlaygroundVerification
                 "/api/tasks/{id:int}/approval",
                 samplePath: "/api/tasks/999999/approval",
                 expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/tasks/{id:int}/share",
+                samplePath: "/api/tasks/999999/share",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/tasks/{id:int}/shared",
+                samplePath: "/api/tasks/999999/shared",
+                expectedStatus: StatusCodes.Status403Forbidden);
 
             // Resource authorization matrix (Persona x Resource x Action, fail-closed)
             TaskAuthMatrixVerification.Configure(matrix);

@@ -1,11 +1,14 @@
 using Kern.Cache.Commands;
 using Kern.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Kern.Cache;
 
 /// <summary>
 /// Installs distributed caching (<see cref="IKernCacheStore"/>, <c>IDistributedCache</c>,
-/// and <c>HybridCache</c>) along with cache maintenance CLI commands as a single <see cref="IKernPackage"/>.
+/// <c>HybridCache</c>, and multi-node ASP.NET Core <c>OutputCache</c>) along with cache
+/// maintenance CLI commands as a single <see cref="IKernPackage"/>.
 /// </summary>
 public sealed class KernCachePackage : IKernPackage
 {
@@ -28,10 +31,19 @@ public sealed class KernCachePackage : IKernPackage
         });
 
         app.ConfigureServices(services => services.AddKernCache(_configure));
+        app.ConfigureMiddleware(static webApp =>
+        {
+            KernCacheOptions? options = webApp.Services.GetService<KernCacheOptions>();
+            if (options is { EnableOutputCache: true })
+            {
+                webApp.UseOutputCache();
+            }
+        });
 
         app.Commands(
             new CacheStatsCommand(),
             new CachePruneCommand(),
-            new CacheClearCommand());
+            new CacheClearCommand(),
+            new CacheEvictCommand());
     }
 }

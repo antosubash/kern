@@ -1,0 +1,1 @@
+- Added multi-node ASP.NET Core `OutputCache` backed by `IKernCacheStore` (`KernOutputCacheStore` with O(1) epoch-based tag eviction over PostgreSQL, Redis, and InMemory, plus `cache:evict <tag>` CLI command) and `WithWeakETag()` Minimal API endpoint filter for automatic weak SHA-256 `ETag` and `304 Not Modified` conditional responses.

@@ -1,10 +1,13 @@
 using System.Globalization;
 using System.Security.Claims;
 using Kern.Core.Audit;
+using Kern.Core.Http;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
+using Kern.Core.Signing;
 using Kern.Core.Webhooks;
+using Kern.Data.Conventions;
 using Kern.Jobs.Workflows;
 using Kern.Playground.Authorization;
 using Kern.Playground.Models;
@@ -104,6 +107,8 @@ public static class TaskRoutes
                 ITaskRepository repository,
                 CancellationToken cancellationToken) =>
                 TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
+            .CacheOutput(static policy => policy.Expire(TimeSpan.FromSeconds(30)).Tag("task-stats"))
+            .WithWeakETag()
             .WithName("api.tasks.stats")
             .WithTags("Tasks")
             .WithSummary("Get cached task statistics")
@@ -154,6 +159,13 @@ public static class TaskRoutes
                     ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
                     : null;
                 TaskItem task = await taskWriter.CreateAsync(request.Title, request.Notes, cancellationToken, ownerId);
+                Microsoft.AspNetCore.OutputCaching.IOutputCacheStore? outputCache =
+                    httpContext.RequestServices.GetService<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>();
+                if (outputCache is not null)
+                {
+                    await outputCache.EvictByTagAsync("task-stats", cancellationToken);
+                }
+
                 await auditLog.RecordAsync(
                     new AuditEventInput
                     {
@@ -215,6 +227,11 @@ public static class TaskRoutes
                 }
 
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
+                if (httpContext.RequestServices.GetService<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>() is { } patchOutputCache)
+                {
+                    await patchOutputCache.EvictByTagAsync("task-stats", cancellationToken);
+                }
+
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
 
                 if (!existing.Done && updated.Done)
@@ -229,11 +246,13 @@ public static class TaskRoutes
                 return TypedResults.Ok(updated);
             })
             .RequireAuthorization()
+            .HandleConcurrencyConflicts("task")
             .WithName("api.tasks.update")
             .WithTags("Tasks")
             .WithSummary("Partially update a task (omitted fields stay unchanged; explicit null clears notes)")
             .Produces<TaskItem>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem();
 
         routes.MapDelete(
@@ -269,6 +288,11 @@ public static class TaskRoutes
                 }
 
                 await TaskStatsCache.InvalidateAsync(cache, cancellationToken);
+                if (httpContext.RequestServices.GetService<Microsoft.AspNetCore.OutputCaching.IOutputCacheStore>() is { } deleteOutputCache)
+                {
+                    await deleteOutputCache.EvictByTagAsync("task-stats", cancellationToken);
+                }
+
                 await broadcaster.InvalidateAsync("tasks", cancellationToken);
                 return TypedResults.NoContent();
             })
@@ -307,6 +331,54 @@ public static class TaskRoutes
             .WithTags("Tasks")
             .WithSummary("Start a durable approval workflow for a task")
             .Produces(StatusCodes.Status202Accepted)
+            .Produces(StatusCodes.Status404NotFound);
+
+        routes.MapPost(
+            "/tasks/{id:int}/share",
+            static async (
+                int id,
+                ITaskRepository repository,
+                Kern.Core.Signing.IKernUrlSigner urlSigner,
+                TimeProvider timeProvider,
+                CancellationToken cancellationToken) =>
+            {
+                IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
+                TaskItem? task = tasks.FirstOrDefault(item => item.Id == id);
+                if (task is null)
+                {
+                    return Results.NotFound();
+                }
+
+                DateTimeOffset expiresAt = timeProvider.GetUtcNow().AddMinutes(15);
+                string signedUrl = urlSigner.SignPath(
+                    $"/api/tasks/{task.Id}/shared",
+                    expiresAt);
+
+                return Results.Ok(new { url = signedUrl, expiresAt });
+            })
+            .WithName("api.tasks.share")
+            .WithTags("Tasks")
+            .WithSummary("Generate a temporary signed share URL for a task")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
+
+        routes.MapGet(
+            "/tasks/{id:int}/shared",
+            static async (
+                int id,
+                ITaskRepository repository,
+                CancellationToken cancellationToken) =>
+            {
+                IReadOnlyList<TaskItem> tasks = await repository.GetAllAsync(cancellationToken);
+                TaskItem? task = tasks.FirstOrDefault(item => item.Id == id);
+                return task is null ? Results.NotFound() : TypedResults.Ok(task);
+            })
+            .RequireValidSignature()
+            .WithName("api.tasks.shared")
+            .WithTags("Tasks")
+            .WithSummary("Read a task via a valid temporary signed share URL")
+            .Produces<TaskItem>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
     }
 }

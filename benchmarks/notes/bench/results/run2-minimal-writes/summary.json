@@ -1,0 +1,63 @@
+{
+  "config": {
+    "app_cpus": "0,1",
+    "pg_cpus": "2",
+    "load_cpus": "3",
+    "nodb_load_cpus": "2,3",
+    "duration": 10,
+    "warmup": 3,
+    "concurrency": 64,
+    "out": "/home/antigravity/antosubash/kern/benchmarks/notes/bench/results/run2-minimal-writes",
+    "skip_build": true
+  },
+  "machine": {
+    "nproc": 4,
+    "kernel": "6.18.65"
+  },
+  "apps": {
+    "minimal-api": {
+      "info": {
+        "startup_seconds": 2.4031883119996564,
+        "database": "notes_bench_minimal_api",
+        "idle_rss_kb": 130500,
+        "final_rss_kb": 238956
+      },
+      "scenarios": {
+        "note-patch-session": {
+          "rps": 665.9,
+          "requests": 6659,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "200": 6659
+          },
+          "p50_ms": 92.235462,
+          "p90_ms": 121.877934,
+          "p99_ms": 178.764813,
+          "avg_ms": 95.78651009055423,
+          "app_cpu_cores": 1.959,
+          "pg_cpu_cores": 0.6874937999999986,
+          "peak_rss_mb": 203.59765625,
+          "concurrency": 64
+        },
+        "note-create-session": {
+          "rps": 972.7,
+          "requests": 9727,
+          "non_2xx": 0,
+          "transport_errors": 0,
+          "statuses": {
+            "201": 9727
+          },
+          "p50_ms": 50.18444100000001,
+          "p90_ms": 102.365122,
+          "p99_ms": 366.051321,
+          "avg_ms": 65.63441379017198,
+          "app_cpu_cores": 1.4950000000000003,
+          "pg_cpu_cores": 0.7120991000000003,
+          "peak_rss_mb": 233.34375,
+          "concurrency": 64
+        }
+      }
+    }
+  }
+}

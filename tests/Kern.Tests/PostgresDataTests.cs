@@ -477,4 +477,20 @@ public sealed partial class PostgresDataTests
             return Task.FromResult(0);
         }
     }
+
+    [Fact]
+    public void ApplyDefaultPerformanceSettings_SetsAutoPrepareAndNoResetByDefaultAndRespectsExplicitOverrides()
+    {
+        string defaulted = KernDataExtensions.ApplyDefaultPerformanceSettings("Host=127.0.0.1;Database=kern_app");
+        NpgsqlConnectionStringBuilder defaultedBuilder = new(defaulted);
+        Assert.Equal(64, defaultedBuilder.MaxAutoPrepare);
+        Assert.Equal(2, defaultedBuilder.AutoPrepareMinUsages);
+        Assert.True(defaultedBuilder.NoResetOnClose);
+
+        string overridden = KernDataExtensions.ApplyDefaultPerformanceSettings(
+            "Host=127.0.0.1;Database=kern_app;Max Auto Prepare=0;No Reset On Close=false");
+        NpgsqlConnectionStringBuilder overriddenBuilder = new(overridden);
+        Assert.Equal(0, overriddenBuilder.MaxAutoPrepare);
+        Assert.False(overriddenBuilder.NoResetOnClose);
+    }
 }

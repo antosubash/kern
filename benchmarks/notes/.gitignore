@@ -1,0 +1,6 @@
+# Published build outputs and binaries
+out/
+bin/
+obj/
+__pycache__/
+*.server.log

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
 
 namespace Kern.Auth;
 
@@ -29,11 +30,17 @@ public sealed class KernAuthTicketStore : ITicketStore
         _timeProvider = timeProvider;
     }
 
-    public async Task<string> StoreAsync(AuthenticationTicket ticket)
+    public Task<string> StoreAsync(AuthenticationTicket ticket) =>
+        StoreAsync(ticket, CancellationToken.None);
+
+    public Task<string> StoreAsync(AuthenticationTicket ticket, HttpContext httpContext, CancellationToken cancellationToken) =>
+        StoreAsync(ticket, cancellationToken);
+
+    public async Task<string> StoreAsync(AuthenticationTicket ticket, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ticket);
 
-        await _store.EnsureSchemaAsync();
+        await _store.EnsureSchemaAsync(cancellationToken);
 
         string? userId = ticket.Principal.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId))
@@ -48,19 +55,25 @@ public sealed class KernAuthTicketStore : ITicketStore
             ?? _timeProvider.GetUtcNow().Add(_options.SessionLifetime);
 
         byte[] ticketBytes = TicketSerializer.Default.Serialize(ticketToPersist);
-        await _store.CreateAsync(sessionId, HashSessionKey(sessionKey), userId, ticketBytes, expiresAt);
+        await _store.CreateAsync(sessionId, HashSessionKey(sessionKey), userId, ticketBytes, expiresAt, cancellationToken);
 
         return sessionKey;
     }
 
-    public async Task<AuthenticationTicket?> RetrieveAsync(string key)
+    public Task<AuthenticationTicket?> RetrieveAsync(string key) =>
+        RetrieveAsync(key, CancellationToken.None);
+
+    public Task<AuthenticationTicket?> RetrieveAsync(string key, HttpContext httpContext, CancellationToken cancellationToken) =>
+        RetrieveAsync(key, cancellationToken);
+
+    public async Task<AuthenticationTicket?> RetrieveAsync(string key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(key))
         {
             return null;
         }
 
-        AuthSessionRecord? record = await _store.GetActiveByKeyHashAsync(HashSessionKey(key));
+        AuthSessionRecord? record = await _store.GetActiveByKeyHashAsync(HashSessionKey(key), cancellationToken);
         if (record is null)
         {
             return null;
@@ -69,7 +82,13 @@ public sealed class KernAuthTicketStore : ITicketStore
         return TicketSerializer.Default.Deserialize(record.TicketBytes);
     }
 
-    public async Task RenewAsync(string key, AuthenticationTicket ticket)
+    public Task RenewAsync(string key, AuthenticationTicket ticket) =>
+        RenewAsync(key, ticket, CancellationToken.None);
+
+    public Task RenewAsync(string key, AuthenticationTicket ticket, HttpContext httpContext, CancellationToken cancellationToken) =>
+        RenewAsync(key, ticket, cancellationToken);
+
+    public async Task RenewAsync(string key, AuthenticationTicket ticket, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(ticket);
 
@@ -82,24 +101,39 @@ public sealed class KernAuthTicketStore : ITicketStore
             ?? _timeProvider.GetUtcNow().Add(_options.SessionLifetime);
 
         byte[] ticketBytes = TicketSerializer.Default.Serialize(ticket);
-        await _store.RenewByKeyHashAsync(HashSessionKey(key), ticketBytes, expiresAt);
+        await _store.RenewByKeyHashAsync(HashSessionKey(key), ticketBytes, expiresAt, cancellationToken);
     }
 
-    public async Task RemoveAsync(string key)
+    public Task RemoveAsync(string key) =>
+        RemoveAsync(key, CancellationToken.None);
+
+    public Task RemoveAsync(string key, HttpContext httpContext, CancellationToken cancellationToken) =>
+        RemoveAsync(key, cancellationToken);
+
+    public async Task RemoveAsync(string key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(key))
         {
             return;
         }
 
-        await _store.RevokeByKeyHashAsync(HashSessionKey(key));
+        await _store.RevokeByKeyHashAsync(HashSessionKey(key), cancellationToken);
     }
 
     internal static string HashSessionKey(string sessionKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionKey);
 
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sessionKey));
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        if (sessionKey.Length <= 128)
+        {
+            Span<byte> utf8 = stackalloc byte[Encoding.UTF8.GetMaxByteCount(sessionKey.Length)];
+            int written = Encoding.UTF8.GetBytes(sessionKey.AsSpan(), utf8);
+            SHA256.HashData(utf8[..written], hash);
+            return Convert.ToHexStringLower(hash);
+        }
+
+        SHA256.HashData(Encoding.UTF8.GetBytes(sessionKey), hash);
         return Convert.ToHexStringLower(hash);
     }
 

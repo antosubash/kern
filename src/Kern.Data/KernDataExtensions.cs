@@ -19,9 +19,11 @@ public static class KernDataExtensions
         configure(options);
         KernPostgresValidator.Validate(options);
 
-        services.AddDbContext<TContext>(dbOptions =>
+        string normalizedConnectionString = ApplyDefaultPerformanceSettings(options.ConnectionString);
+
+        services.AddDbContextPool<TContext>(dbOptions =>
         {
-            dbOptions.UseNpgsql(options.ConnectionString, npgsql =>
+            dbOptions.UseNpgsql(normalizedConnectionString, npgsql =>
             {
                 if (options.MaxRetryCount > 0)
                 {
@@ -49,6 +51,26 @@ public static class KernDataExtensions
             .AddCheck<KernPostgresHealthCheck<TContext>>("postgres");
 
         return services;
+    }
+
+    public static string ApplyDefaultPerformanceSettings(string connectionString)
+    {
+        Npgsql.NpgsqlConnectionStringBuilder builder = new(connectionString);
+        if (!builder.ShouldSerialize("Max Auto Prepare"))
+        {
+            builder.MaxAutoPrepare = 64;
+            if (!builder.ShouldSerialize("Auto Prepare Min Usages"))
+            {
+                builder.AutoPrepareMinUsages = 2;
+            }
+        }
+
+        if (!builder.ShouldSerialize("No Reset On Close"))
+        {
+            builder.NoResetOnClose = true;
+        }
+
+        return builder.ConnectionString;
     }
 
     public static KernOptions AddKernDatabaseCommands<TContext>(this KernOptions options)

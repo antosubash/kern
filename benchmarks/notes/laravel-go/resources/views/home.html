@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Notes</title>
+</head>
+<body>
+    <h1>Latest public notes</h1>
+    <ul id="notes">
+        {{range .}}<li><strong>{{.Title}}</strong> by {{.Author.Name}}</li>{{end}}
+    </ul>
+</body>
+</html>

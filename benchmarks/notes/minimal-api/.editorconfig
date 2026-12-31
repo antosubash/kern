@@ -1,0 +1,9 @@
+# Mirrors the repository's tests/** tuning for this benchmark app, which lives outside tests/.
+[Notes.MinimalApi.Tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA2000.severity = none
+
+# EF Core tool output.
+[Notes.MinimalApi/Migrations/**.cs]
+generated_code = true
+dotnet_diagnostic.RS0030.severity = none

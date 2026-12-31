@@ -1,0 +1,1 @@
+- Updated `.github/workflows/release.yml` and `scripts/release-dry-run.sh` to be cleanly tag-driven without mutating `Directory.Build.props` in CI: pass `-p:VersionPrefix` to `dotnet build` and `--version` / `--output` to `scripts/release-dry-run.sh` (eliminating duplicate `dotnet pack` runs), add a `release` concurrency group, and skip `NuGet/login` during `dry_run` executions.

@@ -12,7 +12,8 @@ public sealed record QueueEnqueueItem(
     string PayloadJson,
     int MaxAttempts,
     TimeSpan Delay,
-    string? DeduplicationKey);
+    string? DeduplicationKey,
+    bool ReplaceExisting = false);
 
 public sealed record QueueEnqueueResult(bool Enqueued, long? JobId);
 

@@ -54,6 +54,12 @@ public sealed class KernRedisOptions
     public bool UseMaintenance { get; set; } = true;
 
     /// <summary>
+    /// When <c>true</c>, replaces <c>IQueueDriver</c> with <c>RedisQueueDriver</c>.
+    /// Defaults to <c>false</c> so durable PostgreSQL queues remain the default unless explicitly opted in.
+    /// </summary>
+    public bool UseQueue { get; set; }
+
+    /// <summary>
     /// Maximum UTF-8 byte length of a serialized realtime envelope published via Redis Pub/Sub.
     /// </summary>
     public int MaxRealtimePayloadBytes { get; set; } = 7_000;

@@ -81,6 +81,11 @@ public static class KernJobsExtensions
             services.TryAddScoped(serviceType, registration.HandlerType);
         }
 
+        foreach (Type middlewareType in options.MiddlewareTypes)
+        {
+            services.TryAddScoped(middlewareType);
+        }
+
         services.TryAddScoped<IKernJobHandler<WorkflowAdvanceJob>, WorkflowAdvanceJobHandler>();
         services.TryAddScoped<IKernJobHandler<BatchEnvelopeJob>, BatchEnvelopeJobHandler>();
         services.TryAddScoped<IKernJobHandler<SendNotificationJob>, SendNotificationJobHandler>();

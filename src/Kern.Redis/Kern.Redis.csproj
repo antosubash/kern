@@ -9,6 +9,7 @@
     <ProjectReference Include="..\Kern.Auth\Kern.Auth.csproj" />
     <ProjectReference Include="..\Kern.Cache\Kern.Cache.csproj" />
     <ProjectReference Include="..\Kern.Core\Kern.Core.csproj" />
+    <ProjectReference Include="..\Kern.Jobs\Kern.Jobs.csproj" />
     <ProjectReference Include="..\Kern.RateLimiting\Kern.RateLimiting.csproj" />
     <ProjectReference Include="..\Kern.Realtime\Kern.Realtime.csproj" />
     <PackageReference Include="StackExchange.Redis" />

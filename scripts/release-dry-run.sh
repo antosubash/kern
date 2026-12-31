@@ -4,12 +4,93 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+release_version=""
+output_dir=""
+seen_version=false
+seen_output=false
+
+usage() {
+  printf 'Usage: %s [--version <semver>] [--output <dir>]\n' "$0" >&2
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --version)
+      if [[ "$seen_version" == true ]]; then
+        printf 'ERROR: Duplicate --version option.\n' >&2
+        exit 2
+      fi
+      if (( $# < 2 )) || [[ -z "$2" ]] || [[ "$2" == --* ]]; then
+        printf 'ERROR: --version requires a non-empty SemVer value.\n' >&2
+        exit 2
+      fi
+      release_version="$2"
+      seen_version=true
+      shift 2
+      ;;
+    --version=*)
+      if [[ "$seen_version" == true ]]; then
+        printf 'ERROR: Duplicate --version option.\n' >&2
+        exit 2
+      fi
+      release_version="${1#--version=}"
+      if [[ -z "$release_version" ]]; then
+        printf 'ERROR: --version requires a non-empty SemVer value.\n' >&2
+        exit 2
+      fi
+      seen_version=true
+      shift
+      ;;
+    --output)
+      if [[ "$seen_output" == true ]]; then
+        printf 'ERROR: Duplicate --output option.\n' >&2
+        exit 2
+      fi
+      if (( $# < 2 )) || [[ -z "$2" ]] || [[ "$2" == --* ]]; then
+        printf 'ERROR: --output requires a non-empty directory path.\n' >&2
+        exit 2
+      fi
+      output_dir="$2"
+      seen_output=true
+      shift 2
+      ;;
+    --output=*)
+      if [[ "$seen_output" == true ]]; then
+        printf 'ERROR: Duplicate --output option.\n' >&2
+        exit 2
+      fi
+      output_dir="${1#--output=}"
+      if [[ -z "$output_dir" ]]; then
+        printf 'ERROR: --output requires a non-empty directory path.\n' >&2
+        exit 2
+      fi
+      seen_output=true
+      shift
+      ;;
+    *)
+      printf 'ERROR: Unknown argument: %s\n' "$1" >&2
+      usage
+      exit 2
+      ;;
+  esac
+done
+
+if [[ -n "$release_version" ]]; then
+  bash scripts/next-version.sh --version "$release_version" > /dev/null
+fi
+
 CONFIGURATION="${CONFIGURATION:-Release}"
 WORK_DIR="$(mktemp -d)"
-NUPKG_DIR="$WORK_DIR/nupkgs"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-mkdir -p "$NUPKG_DIR"
+if [[ -n "$output_dir" ]]; then
+  mkdir -p "$output_dir"
+  NUPKG_DIR="$(cd "$output_dir" && pwd)"
+  find "$NUPKG_DIR" -maxdepth 1 -type f -name 'Kern.*.nupkg' -delete
+else
+  NUPKG_DIR="$WORK_DIR/nupkgs"
+  mkdir -p "$NUPKG_DIR"
+fi
 
 EXPECTED_PACKAGES=(
   Kern.Core
@@ -75,7 +156,7 @@ expected_count = len(expected_set)
 workflow_path = Path(".github/workflows/release.yml")
 workflow_text = workflow_path.read_text(encoding="utf-8")
 checks = [
-    ("step title", r"Pack all (\d+) Kern\.\* packages"),
+    ("step title", r"(?:Pack|Verify) all (\d+) Kern\.\* packages"),
     ("count assertion", r'\[\[\s*"\$count"\s*!=\s*"(\d+)"\s*\]\]'),
     ("error message", r"Expected (\d+) Kern\.\*"),
 ]
@@ -94,7 +175,11 @@ for label, pattern in checks:
 print(f"    OK: {expected_count} packable src/*/*.csproj projects match EXPECTED_PACKAGES and {workflow_path}.")
 PY
 
-bash scripts/assemble-changelog.sh --dry-run > /dev/null
+if [[ -n "$release_version" ]]; then
+  bash scripts/assemble-changelog.sh --dry-run --version "$release_version" > /dev/null
+else
+  bash scripts/assemble-changelog.sh --dry-run > /dev/null
+fi
 if git rev-parse -q --verify refs/tags/v0.0.1 > /dev/null && git rev-parse -q --verify refs/tags/v0.0.2 > /dev/null; then
   v001_notes="$(bash scripts/assemble-changelog.sh --version 0.0.1 --since none --to v0.0.1)"
   v002_notes="$(bash scripts/assemble-changelog.sh --version 0.0.2 --since v0.0.1 --to v0.0.2)"
@@ -168,9 +253,14 @@ if bash scripts/next-version.sh --bump bogus > /dev/null 2>&1; then
 fi
 printf '    OK: next-version.sh defaults to patch (initial %s) and rejects invalid bump.\n' "$current_prefix"
 
-printf '==> [2/5] Packing all %d Kern.* packages (%s)...\n' "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION"
+printf '==> [2/5] Packing all %d Kern.* packages (%s%s)...\n' \
+  "${#EXPECTED_PACKAGES[@]}" "$CONFIGURATION" "${release_version:+, version $release_version}"
 pack_log="$WORK_DIR/dotnet-pack.log"
-dotnet pack Kern.slnx -c "$CONFIGURATION" --no-restore -o "$NUPKG_DIR" -warnaserror | tee "$pack_log"
+pack_args=(Kern.slnx -c "$CONFIGURATION" --no-restore -o "$NUPKG_DIR" -warnaserror)
+if [[ -n "$release_version" ]]; then
+  pack_args+=("-p:VersionPrefix=$release_version")
+fi
+dotnet pack "${pack_args[@]}" | tee "$pack_log"
 
 if grep -Fq "is missing a readme" "$pack_log"; then
   printf 'ERROR: dotnet pack reported one or more packages missing a readme.\n' >&2
@@ -179,9 +269,14 @@ fi
 
 package_paths=()
 for pkg in "${EXPECTED_PACKAGES[@]}"; do
-  mapfile -t matches < <(find "$NUPKG_DIR" -maxdepth 1 -type f -name "${pkg}.[0-9]*.nupkg" | LC_ALL=C sort)
+  if [[ -n "$release_version" ]]; then
+    pkg_glob="${pkg}.${release_version}.nupkg"
+  else
+    pkg_glob="${pkg}.[0-9]*.nupkg"
+  fi
+  mapfile -t matches < <(find "$NUPKG_DIR" -maxdepth 1 -type f -name "$pkg_glob" | LC_ALL=C sort)
   if (( ${#matches[@]} != 1 )); then
-    printf 'ERROR: Expected exactly 1 package for %s, found %d.\n' "$pkg" "${#matches[@]}" >&2
+    printf 'ERROR: Expected exactly 1 package matching %s, found %d.\n' "$pkg_glob" "${#matches[@]}" >&2
     ls -la "$NUPKG_DIR" >&2 || true
     exit 1
   fi

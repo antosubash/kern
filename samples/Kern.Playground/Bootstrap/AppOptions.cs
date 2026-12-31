@@ -208,11 +208,30 @@ public static class AppOptions
             settings.Register(Kern.Playground.Configuration.AppSettings.All);
         }));
 
+        options.Packages.Add(new Kern.Core.Localization.KernLocalizationPackage(static loc =>
+        {
+            loc.DefaultCulture = "en";
+            loc.SupportedCultures.Add("de");
+            loc.AddCatalog("en", new Dictionary<string, string>
+            {
+                ["tasks.title"] = "Tasks",
+                ["tasks.count.one"] = "{0} task",
+                ["tasks.count.other"] = "{0} tasks",
+            });
+            loc.AddCatalog("de", new Dictionary<string, string>
+            {
+                ["tasks.title"] = "Aufgaben",
+                ["tasks.count.one"] = "{0} Aufgabe",
+                ["tasks.count.other"] = "{0} Aufgaben",
+            });
+        }));
+
         options.Register = static registrar => registrar
             .ShareFeatureFlags()
             .SharePermissions()
             .SharePublicSettings()
-            .ShareFlash();
+            .ShareFlash()
+            .ShareTranslations();
 
         options.Packages.Add(new KernIdempotencyPackage(idempotency =>
         {

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.Extensions.Caching.Hybrid;
 
 namespace Kern.Cache;
@@ -17,4 +18,8 @@ public sealed class KernCacheOptions
     public string? KeyPrefix { get; set; }
 
     public Action<HybridCacheOptions>? ConfigureHybridCache { get; set; }
+
+    public bool EnableOutputCache { get; set; } = true;
+
+    public Action<OutputCacheOptions>? ConfigureOutputCache { get; set; }
 }

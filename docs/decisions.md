@@ -424,6 +424,12 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Passing bypass secrets via CLI flag (`app:down --secret <value>`):* Leaks secrets into `ps` output, container logs, and shell history (Rule 14); `--secret-stdin` avoids argument exposure.
   - *Pausing background queue workers automatically on `app:down`:* Often breaks maintenance workflows, notification drains, or migration backfill jobs; workers stay running by default unless `--pause-workers` is explicitly passed.
 
+### 55. Multi-Node Output Caching & Conditional HTTP (`ETag` / `304`) (`Kern.Cache` & `Kern.Core`) (Rules 5, 8, 9, 14 & 19)
+- **Decision:** Wire ASP.NET Core's built-in `OutputCache` (`Microsoft.AspNetCore.App`, zero new NuGet packages) to `KernOutputCacheStore : IOutputCacheStore` backed directly by `IKernCacheStore`, so output caching works seamlessly across InMemory, PostgreSQL (`kern_cache_entries`), and Redis (`RedisCacheStore`). Implement O(1) cross-node `EvictByTagAsync` using per-tag monotonic epoch tokens stored in `IKernCacheStore`, SHA-256 hash all cache keys and tags before storage (Rule 14), expose `cache:evict <tag>`, and rely on ASP.NET Core's safe defaults (never caching requests with `Authorization`/`Cookie` headers or responses with `Set-Cookie`). Add `WithWeakETag()` Minimal API endpoint filter in `src/Kern.Core/Http/KernETagEndpointExtensions.cs` computing weak SHA-256 `ETag` (`W/"..."`) headers for `200 OK` `GET`/`HEAD` responses without `Set-Cookie` and short-circuiting matching `If-None-Match` requests with `304 Not Modified`.
+- **Rejected ideas:**
+  - *Adding a separate output-cache table or Redis-only output cache driver:* Duplicates `IKernCacheStore` and breaks zero-extra-infrastructure PostgreSQL deployments (Rules 4 & 5).
+  - *Scanning keys on tag eviction:* Unbounded latency on large stores; epoch tokens give O(1) invalidation across all drivers.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

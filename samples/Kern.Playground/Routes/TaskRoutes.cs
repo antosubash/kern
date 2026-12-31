@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Kern.Core.Audit;
+using Kern.Core.Http;
 using Kern.Core.Idempotency;
 using Kern.Core.Pagination;
 using Kern.Core.Search;
@@ -104,6 +105,8 @@ public static class TaskRoutes
                 ITaskRepository repository,
                 CancellationToken cancellationToken) =>
                 TypedResults.Ok(await TaskStatsCache.GetAsync(cache, repository, cancellationToken)))
+            .CacheOutput(static policy => policy.Expire(TimeSpan.FromSeconds(30)).Tag("task-stats"))
+            .WithWeakETag()
             .WithName("api.tasks.stats")
             .WithTags("Tasks")
             .WithSummary("Get cached task statistics")

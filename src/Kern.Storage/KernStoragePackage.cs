@@ -5,6 +5,7 @@ namespace Kern.Storage;
 
 /// <summary>
 /// Installs multi-node object storage (<see cref="IKernStorage"/>), startup validation,
+/// presigned upload coordination (<see cref="Kern.Storage.Uploads.IKernUploadCoordinator"/>),
 /// health checks, and <c>storage:info</c> / <c>storage:check</c> CLI commands as a single <see cref="IKernPackage"/>.
 /// </summary>
 public sealed class KernStoragePackage : IKernPackage

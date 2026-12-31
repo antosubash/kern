@@ -39,6 +39,27 @@ export interface AssistantToolSummary {
   readonly description: string;
 }
 
+export interface AttachmentItem {
+  readonly id: string;
+  readonly taskId: number;
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly size: number;
+  readonly uploadMode: string;
+  readonly uploadedAt: string;
+  readonly downloadPath: string;
+}
+
+export interface AttachmentsPageProps {
+  readonly appName: string;
+  readonly taskCount: number;
+  readonly selectedTaskId: number | null;
+  readonly tasks: readonly AssistantTaskSummary[];
+  readonly attachments: readonly AttachmentItem[];
+  readonly maxUploadBytes: number;
+  readonly allowedExtensions: readonly string[];
+}
+
 export interface AuthCapabilities {
   readonly manageAccount: boolean;
 }

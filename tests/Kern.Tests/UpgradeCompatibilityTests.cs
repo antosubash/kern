@@ -328,6 +328,8 @@ public sealed partial class UpgradeCompatibilityTests
             Assert.True(completed);
         }
 
+        Guid pendingUploadId = await SeedPendingUploadAsync(database.ConnectionString, timeProvider, cancellationToken);
+
         // Phase 2: simulate upgraded nodes re-running migrations/schema init on the same database.
         await using (PlaygroundDbContext upgradedDbContext = CreateDbContext(database.ConnectionString))
         {
@@ -525,6 +527,7 @@ public sealed partial class UpgradeCompatibilityTests
             idempotencyRequestHash,
             batchId,
             jobId,
+            pendingUploadId,
             cancellationToken);
     }
 

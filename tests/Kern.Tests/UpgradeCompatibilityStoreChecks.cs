@@ -5,11 +5,40 @@ using Kern.Data.Idempotency;
 using Kern.Data.Locks;
 using Kern.Data.Outbox;
 using Kern.Jobs.Batches;
+using Kern.Storage;
+using Kern.Storage.Uploads;
 
 namespace Kern.Tests;
 
 public sealed partial class UpgradeCompatibilityTests
 {
+    private static async Task<Guid> SeedPendingUploadAsync(
+        string connectionString,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        Guid uploadId = Guid.CreateVersion7();
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        await using PostgresPendingUploadStore store = new(connectionString, timeProvider, useClientClock: true);
+        await store.EnsureSchemaAsync(cancellationToken);
+        await store.CreateAsync(
+            new PendingUploadRecord(
+                UploadId: uploadId,
+                ObjectKey: $"uploads/{uploadId:N}/upgrade.pdf",
+                SafeFileName: "upgrade.pdf",
+                DeclaredContentType: "application/pdf",
+                DeclaredSize: 2048,
+                OwnerId: _sessionUserId,
+                Status: PendingUploadStatus.Pending,
+                CreatedAt: now,
+                ExpiresAt: now.AddHours(1),
+                ConfirmedAt: null,
+                CustomMetadata: StorageObjectMetadata.EmptyMetadata),
+            cancellationToken);
+
+        return uploadId;
+    }
+
     private static async Task VerifyUpgradedStoresAsync(
         string connectionString,
         TimeProvider timeProvider,
@@ -19,6 +48,7 @@ public sealed partial class UpgradeCompatibilityTests
         string idempotencyRequestHash,
         Guid batchId,
         long? jobId,
+        Guid pendingUploadId,
         CancellationToken cancellationToken)
     {
         await using (PostgresLockStore upgradedLockStore = new(
@@ -101,6 +131,20 @@ public sealed partial class UpgradeCompatibilityTests
             Assert.Equal(JobBatchItemStatus.Dispatched, persistedItems[0].Status);
             Assert.Equal(jobId, persistedItems[0].QueueJobId);
             Assert.Equal(JobBatchItemStatus.Pending, persistedItems[1].Status);
+        }
+
+        await using (PostgresPendingUploadStore upgradedPendingUploads = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedPendingUploads.EnsureSchemaAsync(cancellationToken);
+            PendingUploadRecord? persistedUpload = await upgradedPendingUploads.GetAsync(pendingUploadId, cancellationToken);
+            Assert.NotNull(persistedUpload);
+            Assert.Equal("upgrade.pdf", persistedUpload.SafeFileName);
+            Assert.Equal("application/pdf", persistedUpload.DeclaredContentType);
+            Assert.Equal(2048, persistedUpload.DeclaredSize);
+            Assert.Equal(PendingUploadStatus.Pending, persistedUpload.Status);
         }
     }
 }

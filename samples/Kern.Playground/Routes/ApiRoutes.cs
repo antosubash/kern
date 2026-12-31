@@ -24,6 +24,7 @@ public static class ApiRoutes
         MapAuthRoutes(routes);
         AuthAccountRoutes.Map(routes);
         StorageRoutes.Map(routes);
+        AttachmentRoutes.MapApi(routes);
         TaskRoutes.Map(routes);
         TaskBatchRoutes.Map(routes);
 

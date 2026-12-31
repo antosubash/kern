@@ -52,7 +52,11 @@ public static class PlaygroundVerification
             matrix.AllowAnonymous("GET", "/tasks", expectInertia: true);
             matrix.AllowAnonymous("POST", "/tasks", expectedStatus: StatusCodes.Status400BadRequest);
             matrix.AllowAnonymous("GET", "/assistant", expectInertia: true);
+            matrix.AllowAnonymous("GET", "/attachments", expectInertia: true);
+            matrix.AllowAnonymous("POST", "/attachments", expectedStatus: StatusCodes.Status400BadRequest);
             matrix.AllowAnonymous("GET", "/ssr");
+            matrix.AllowAnonymous("GET", "/ssr/attachments");
+            matrix.AllowAnonymous("POST", "/ssr/attachments", expectedStatus: StatusCodes.Status400BadRequest);
             matrix.AllowAnonymous("GET", "/inspire");
 
             // Protected Web routes
@@ -148,6 +152,39 @@ public static class PlaygroundVerification
                 "DELETE",
                 "/api/storage/files/{*key}",
                 samplePath: "/api/storage/files/nonexistent-auth-matrix.txt",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/attachments",
+                expectedStatus: StatusCodes.Status200OK);
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/attachments",
+                expectedStatus: StatusCodes.Status400BadRequest);
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/attachments/presign",
+                expectedStatus: StatusCodes.Status404NotFound,
+                requestBody: """{"taskId":999999,"fileName":"note.txt","contentType":"text/plain","size":12}""");
+            matrix.AllowAnonymous(
+                "PUT",
+                "/api/attachments/direct/{uploadId:guid}",
+                samplePath: $"/api/attachments/direct/{Guid.Empty}",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "POST",
+                "/api/attachments/confirm",
+                expectedStatus: StatusCodes.Status404NotFound,
+                requestBody: $$"""{"uploadId":"{{Guid.Empty}}","taskId":999999}""");
+            matrix.AllowAnonymous(
+                "GET",
+                "/api/attachments/{id:guid}/download",
+                samplePath: $"/api/attachments/{Guid.Empty}/download",
+                expectedStatus: StatusCodes.Status404NotFound);
+            matrix.AllowAnonymous(
+                "DELETE",
+                "/api/attachments/{id:guid}",
+                samplePath: $"/api/attachments/{Guid.Empty}",
                 expectedStatus: StatusCodes.Status404NotFound);
 
             // Authenticated & Role-Protected API routes

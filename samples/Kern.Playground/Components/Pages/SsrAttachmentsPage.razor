@@ -1,0 +1,236 @@
+@using System.Globalization
+@using Kern.Core.UI
+@using Kern.Playground.Models
+
+<!DOCTYPE html>
+<html lang="@EffectiveUiContext.HtmlLang">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@AppName — Task Attachments (Blazor SSR)</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d4ed8'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='system-ui,sans-serif' font-size='20' font-weight='800' fill='%23fff'%3EK%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="@KernUiConventions.StylesheetPath" />
+    <link rel="stylesheet" href="/css/kern.css" />
+</head>
+<body>
+    <a class="kern-skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="kern-header">
+        <div class="kern-container kern-header-inner">
+            <div class="kern-brand">
+                <span class="kern-brand-badge" aria-hidden="true">K</span>
+                <span>@AppName</span>
+            </div>
+            <nav class="kern-nav" aria-label="Primary navigation">
+                <a href="/">Home</a>
+                <a href="/tasks">Tasks</a>
+                <a href="/attachments">Attachments (Inertia)</a>
+                <a href="/ssr">SSR</a>
+                <a href="/ssr/attachments" aria-current="page">SSR Attachments</a>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main-content" class="kern-container kern-main">
+        <section class="hero" aria-labelledby="ssr-attachments-heading">
+            <p class="eyebrow">Blazor SSR · Zero JavaScript · Kern.Storage</p>
+            <h1 id="ssr-attachments-heading">Task attachments</h1>
+            <p class="lead">
+                Upload task attachments with a plain semantic HTML multipart form protected by antiforgery validation,
+                strict unknown-field rejection, extension and MIME checks, and magic-byte verification.
+            </p>
+            <div class="actions">
+                <a class="kern-btn kern-btn-primary" href="/attachments">Open Inertia uploads</a>
+                <a class="kern-btn kern-btn-secondary" href="/ssr">Back to SSR tasks</a>
+            </div>
+        </section>
+
+        @if (!string.IsNullOrEmpty(SuccessMessage))
+        {
+            <p class="kern-alert kern-alert-success" role="status" aria-live="polite">@SuccessMessage</p>
+        }
+
+        @if (Errors is { Count: > 0 })
+        {
+            <div class="kern-alert kern-alert-danger" role="alert">
+                <p style="margin: 0 0 0.5rem;">Upload rejected:</p>
+                <ul style="margin: 0; padding-left: 1.25rem; font-weight: 500;">
+                    @foreach ((string field, string[] messages) in Errors)
+                    {
+                        @foreach (string message in messages)
+                        {
+                            <li><strong>@field</strong>: @message</li>
+                        }
+                    }
+                </ul>
+            </div>
+        }
+
+        <section class="kern-card" aria-labelledby="upload-form-heading">
+            <div class="kern-card-header">
+                <h2 id="upload-form-heading">Upload attachment (multipart/form-data)</h2>
+                <span class="kern-muted">Max @FormatBytes(MaxUploadBytes)</span>
+            </div>
+
+            <form method="post"
+                  action="/ssr/attachments"
+                  enctype="multipart/form-data"
+                  style="padding: 1.25rem; display: grid; gap: 1rem;">
+                <input type="hidden" name="@AntiforgeryFieldName" value="@AntiforgeryToken" />
+
+                <div style="display: grid; gap: 0.375rem;">
+                    <label for="ssr-task-id" style="font-weight: 600;">Task</label>
+                    <select id="ssr-task-id"
+                            name="taskId"
+                            required
+                            aria-invalid="@(HasError("taskId") ? "true" : null)"
+                            aria-describedby="ssr-task-hint"
+                            style="min-height: var(--kern-touch-target); padding: 0.5rem 0.75rem; border-radius: var(--kern-radius-sm); border: 1px solid var(--kern-border); background: var(--kern-surface); color: var(--kern-text); width: 100%; max-width: 28rem;">
+                        @foreach (AssistantTaskSummary task in Tasks)
+                        {
+                            <option value="@task.Id" selected="@(SelectedTaskId == task.Id)">
+                                #@task.Id — @task.Title
+                            </option>
+                        }
+                    </select>
+                    <span id="ssr-task-hint" class="kern-muted" style="font-size: 0.875rem;">
+                        Select the task that owns this attachment.
+                    </span>
+                </div>
+
+                <div style="display: grid; gap: 0.375rem;">
+                    <label for="ssr-file" style="font-weight: 600;">File</label>
+                    <input id="ssr-file"
+                           name="file"
+                           type="file"
+                           required
+                           accept="@AcceptAttribute"
+                           aria-invalid="@(HasError("file") ? "true" : null)"
+                           aria-describedby="ssr-file-hint"
+                           style="min-height: var(--kern-touch-target); padding: 0.5rem; border-radius: var(--kern-radius-sm); border: 1px solid var(--kern-border); background: var(--kern-surface-subtle); color: var(--kern-text); width: 100%; max-width: 32rem;" />
+                    <span id="ssr-file-hint" class="kern-muted kern-wrap" style="font-size: 0.875rem;">
+                        Allowed: @string.Join(", ", AllowedExtensions) · Max @FormatBytes(MaxUploadBytes)
+                    </span>
+                </div>
+
+                <div>
+                    <button type="submit" class="kern-btn kern-btn-primary">Upload file</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="kern-card" aria-labelledby="attachments-list-heading">
+            <div class="kern-card-header">
+                <h2 id="attachments-list-heading">Uploaded attachments</h2>
+                <span class="kern-badge kern-badge-info">@Attachments.Count stored</span>
+            </div>
+
+            @if (Attachments.Count == 0)
+            {
+                <p class="kern-empty-state">No attachments have been uploaded yet.</p>
+            }
+            else
+            {
+                <div class="kern-table-wrapper" role="region" aria-labelledby="attachments-list-heading" tabindex="0">
+                    <table class="kern-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Task</th>
+                                <th scope="col">File</th>
+                                <th scope="col">Type</th>
+                                <th scope="col">Size</th>
+                                <th scope="col">Mode</th>
+                                <th scope="col">Uploaded (@EffectiveUiContext.TimeZoneLabel)</th>
+                                <th scope="col">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (AttachmentItem item in Attachments)
+                            {
+                                <tr>
+                                    <td class="kern-nowrap">#@item.TaskId</td>
+                                    <td class="kern-wrap kern-mono">@item.FileName</td>
+                                    <td class="kern-nowrap">@item.ContentType</td>
+                                    <td class="kern-nowrap">@FormatBytes(item.Size)</td>
+                                    <td>
+                                        <span class="kern-badge @(item.UploadMode == "direct" ? "kern-badge-success" : "kern-badge-info")">
+                                            @item.UploadMode
+                                        </span>
+                                    </td>
+                                    <td class="kern-nowrap">@EffectiveUiContext.FormatTimestamp(item.UploadedAt)</td>
+                                    <td class="kern-nowrap">
+                                        <a href="@item.DownloadPath" class="kern-btn kern-btn-secondary">Download</a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </main>
+
+    <footer class="kern-footer">
+        <div class="kern-container kern-footer-inner">
+            <span>@AppName · Zero-JS Blazor SSR Uploads</span>
+            <span>Time zone: @EffectiveUiContext.TimeZoneLabel</span>
+        </div>
+    </footer>
+</body>
+</html>
+
+@code {
+    [Parameter]
+    public string AppName { get; set; } = "Kern Playground";
+
+    [Parameter]
+    public IReadOnlyList<AssistantTaskSummary> Tasks { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyList<AttachmentItem> Attachments { get; set; } = [];
+
+    [Parameter]
+    public int? SelectedTaskId { get; set; }
+
+    [Parameter]
+    public long MaxUploadBytes { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<string> AllowedExtensions { get; set; } = [];
+
+    [Parameter]
+    public string AntiforgeryFieldName { get; set; } = Kern.Storage.Uploads.KernUploadPolicy.AntiforgeryTokenFieldName;
+
+    [Parameter]
+    public string AntiforgeryToken { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? SuccessMessage { get; set; }
+
+    [Parameter]
+    public IReadOnlyDictionary<string, string[]>? Errors { get; set; }
+
+    [Parameter]
+    public KernUiContext? UiContext { get; set; }
+
+    private KernUiContext EffectiveUiContext => UiContext ?? KernUiContext.Default;
+
+    private string AcceptAttribute => string.Join(",", AllowedExtensions);
+
+    private bool HasError(string field) => Errors?.ContainsKey(field) == true;
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes >= 1024 * 1024)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{bytes / (1024d * 1024d):F1} MiB");
+        }
+
+        if (bytes >= 1024)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024d:F1} KiB");
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{bytes} B");
+    }
+}

@@ -1,5 +1,30 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light dark;
+  --kern-surface: #ffffff;
+  --kern-surface-subtle: #f1f5f9;
+  --kern-text: #0f172a;
+  --kern-border: #cbd5e1;
+  --kern-accent: #1d4ed8;
+  --kern-accent-contrast: #ffffff;
+  --kern-focus: #2563eb;
+  --kern-radius-sm: 0.5rem;
+  --kern-touch-target: 2.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --kern-surface: #111827;
+    --kern-surface-subtle: #1e293b;
+    --kern-text: #f1f5f9;
+    --kern-border: #334155;
+    --kern-accent: #60a5fa;
+    --kern-accent-contrast: #0b1120;
+    --kern-focus: #93c5fd;
+  }
+}
+
 @layer base {
   html,
   body {
@@ -7,13 +32,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid #2563eb;
+    outline: 3px solid var(--kern-focus);
     outline-offset: 2px;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :focus-visible {
-      outline-color: #93c5fd;
-    }
   }
 }

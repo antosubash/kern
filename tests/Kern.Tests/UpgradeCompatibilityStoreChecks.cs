@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Kern.Core.Idempotency;
 using Kern.Core.Locks;
+using Kern.Core.Notifications;
 using Kern.Data.Idempotency;
 using Kern.Data.Locks;
+using Kern.Data.Notifications;
 using Kern.Data.Outbox;
 using Kern.Jobs.Batches;
 using Kern.Storage;
@@ -39,6 +41,36 @@ public sealed partial class UpgradeCompatibilityTests
         return uploadId;
     }
 
+    private static async Task<Guid> SeedNotificationStoreAsync(
+        string connectionString,
+        TimeProvider timeProvider,
+        string recipientId,
+        CancellationToken cancellationToken)
+    {
+        Guid notificationId = Guid.CreateVersion7();
+        await using PostgresNotificationStore store = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true);
+        await store.EnsureSchemaAsync(cancellationToken);
+
+        Assert.True(await store.CreateAsync(
+            new NotificationRecord(
+                notificationId,
+                recipientId,
+                "task.assigned",
+                "Upgrade notification",
+                "Persisted before upgrade rollout.",
+                "/tasks",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["taskId"] = "42" },
+                readAt: null,
+                _fixedNow),
+            cancellationToken));
+
+        _ = await store.SetPreferenceAsync(recipientId, KernNotificationDefaults.MailChannel, enabled: false, cancellationToken);
+        return notificationId;
+    }
+
     private static async Task VerifyUpgradedStoresAsync(
         string connectionString,
         TimeProvider timeProvider,
@@ -49,6 +81,8 @@ public sealed partial class UpgradeCompatibilityTests
         Guid batchId,
         long? jobId,
         Guid pendingUploadId,
+        Guid notificationId,
+        string notificationRecipientId,
         CancellationToken cancellationToken)
     {
         await using (PostgresLockStore upgradedLockStore = new(
@@ -145,6 +179,27 @@ public sealed partial class UpgradeCompatibilityTests
             Assert.Equal("application/pdf", persistedUpload.DeclaredContentType);
             Assert.Equal(2048, persistedUpload.DeclaredSize);
             Assert.Equal(PendingUploadStatus.Pending, persistedUpload.Status);
+        }
+
+        await using (PostgresNotificationStore upgradedNotifications = new(
+            connectionString,
+            timeProvider,
+            useClientClock: true))
+        {
+            await upgradedNotifications.EnsureSchemaAsync(cancellationToken);
+            NotificationRecord? persistedNotification = await upgradedNotifications.GetByIdAsync(
+                notificationId,
+                notificationRecipientId,
+                cancellationToken);
+            Assert.NotNull(persistedNotification);
+            Assert.Equal("Upgrade notification", persistedNotification.Title);
+            Assert.Equal("42", persistedNotification.Data["taskId"]);
+            Assert.False(persistedNotification.IsRead);
+            Assert.Equal(1, await upgradedNotifications.GetUnreadCountAsync(notificationRecipientId, cancellationToken));
+            Assert.False(await upgradedNotifications.IsChannelEnabledAsync(
+                notificationRecipientId,
+                KernNotificationDefaults.MailChannel,
+                cancellationToken));
         }
     }
 }

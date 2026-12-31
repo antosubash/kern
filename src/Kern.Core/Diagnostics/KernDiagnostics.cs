@@ -22,6 +22,7 @@ public static class KernDiagnostics
     public const string LocksName = "Kern.Locks";
     public const string OutboxName = "Kern.Outbox";
     public const string IdempotencyName = "Kern.Idempotency";
+    public const string NotificationsName = "Kern.Notifications";
 
     public const string Version = "1.0.0";
 
@@ -39,6 +40,7 @@ public static class KernDiagnostics
         LocksName,
         OutboxName,
         IdempotencyName,
+        NotificationsName,
     ];
 
     public static IReadOnlyList<string> AllMeterNames { get; } =
@@ -55,6 +57,7 @@ public static class KernDiagnostics
         LocksName,
         OutboxName,
         IdempotencyName,
+        NotificationsName,
     ];
 
     public static ActivitySource JobsSource { get; } = new(JobsName, Version);
@@ -81,6 +84,8 @@ public static class KernDiagnostics
 
     public static ActivitySource IdempotencySource { get; } = new(IdempotencyName, Version);
 
+    public static ActivitySource NotificationsSource { get; } = new(NotificationsName, Version);
+
     public static Meter JobsMeter { get; } = new(JobsName, Version);
 
     public static Meter WorkflowsMeter { get; } = new(WorkflowsName, Version);
@@ -104,6 +109,8 @@ public static class KernDiagnostics
     public static Meter OutboxMeter { get; } = new(OutboxName, Version);
 
     public static Meter IdempotencyMeter { get; } = new(IdempotencyName, Version);
+
+    public static Meter NotificationsMeter { get; } = new(NotificationsName, Version);
 
     public static Counter<long> JobsExecuted { get; } = JobsMeter.CreateCounter<long>(
         "kern.jobs.executed",
@@ -204,6 +211,16 @@ public static class KernDiagnostics
         "kern.idempotency.requests",
         unit: "{request}",
         description: "Number of HTTP requests processed by the Kern idempotency filter.");
+
+    public static Counter<long> NotificationsSent { get; } = NotificationsMeter.CreateCounter<long>(
+        "kern.notifications.sent",
+        unit: "{notification}",
+        description: "Number of multi-channel notification delivery outcomes.");
+
+    public static Histogram<double> NotificationDurationMs { get; } = NotificationsMeter.CreateHistogram<double>(
+        "kern.notifications.duration",
+        unit: "ms",
+        description: "Duration of notification channel delivery in milliseconds.");
 
     /// <summary>
     /// Returns the static prefix of a realtime channel name before the first ':' delimiter

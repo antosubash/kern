@@ -7,11 +7,13 @@ using Kern.Auth;
 using Kern.Cache;
 using Kern.Core;
 using Kern.Core.Authorization;
+using Kern.Core.Notifications;
 using Kern.Core.Pagination;
 using Kern.Core.UI;
 using Kern.Data;
 using Kern.Data.Idempotency;
 using Kern.Data.Locks;
+using Kern.Data.Notifications;
 using Kern.Data.Outbox;
 using Kern.Inertia;
 using Kern.Jobs;
@@ -212,6 +214,21 @@ public static class AppOptions
                         StringComparison.Ordinal)));
         }));
 
+        options.Packages.Add(new KernNotificationsPackage(notifications =>
+        {
+            if (usePostgres)
+            {
+                notifications.PostgresConnectionString = databaseUrl;
+            }
+
+            notifications.DefaultChannels =
+            [
+                KernNotificationDefaults.DatabaseChannel,
+                KernNotificationDefaults.MailChannel,
+                KernNotificationDefaults.RealtimeChannel,
+            ];
+        }));
+
         options.Packages.Add(new KernAIPackage(ai =>
         {
             if (usePostgres)
@@ -233,12 +250,23 @@ public static class AppOptions
                 ITaskRepository repository = httpContext.RequestServices.GetRequiredService<ITaskRepository>();
                 int taskCount = await repository.CountAsync(cancellationToken);
                 AuthUserSummary? currentUser = AuthHandler.GetCurrentUser(httpContext.User);
+                long unreadNotifications = 0;
+                if (currentUser is not null)
+                {
+                    INotificationStore? notificationStore = httpContext.RequestServices.GetService<INotificationStore>();
+                    if (notificationStore is not null)
+                    {
+                        unreadNotifications = await notificationStore.GetUnreadCountAsync(currentUser.Id, cancellationToken);
+                    }
+                }
+
                 return new InertiaProps
                 {
                     ["appName"] = "Kern Playground",
                     ["taskCount"] = taskCount,
                     ["auth.user"] = currentUser,
                     ["auth.can"] = new AuthCapabilities(ManageAccount: currentUser is not null),
+                    ["unreadNotifications"] = unreadNotifications,
                 };
             };
         }));

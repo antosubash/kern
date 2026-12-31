@@ -518,6 +518,12 @@ public sealed partial class UpgradeCompatibilityTests
             Assert.Equal(2, secondHit.CurrentCount);
         }
 
+        Guid notificationId = await SeedNotificationStoreAsync(
+            database.ConnectionString,
+            timeProvider,
+            _sessionUserId,
+            cancellationToken);
+
         await VerifyUpgradedStoresAsync(
             database.ConnectionString,
             timeProvider,
@@ -528,6 +534,8 @@ public sealed partial class UpgradeCompatibilityTests
             batchId,
             jobId,
             pendingUploadId,
+            notificationId,
+            _sessionUserId,
             cancellationToken);
     }
 

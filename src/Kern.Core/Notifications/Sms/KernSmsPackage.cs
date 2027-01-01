@@ -1,3 +1,4 @@
+using Kern.Core.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -49,7 +50,12 @@ public static class KernSmsServiceCollectionExtensions
         if (string.Equals(options.Driver, KernSmsOptions.HttpApiDriver, StringComparison.OrdinalIgnoreCase))
         {
             _ = services.AddHttpClient(HttpApiSmsTransport.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler { AllowAutoRedirect = false });
+                .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler { AllowAutoRedirect = false })
+                .AddKernStandardResilience(resilience =>
+                    KernHttpResilienceExtensions.ApplyBoundedTimeouts(
+                        resilience,
+                        options.Timeout,
+                        disableRetriesForUnsafeMethods: true));
             services.AddSingleton<ISmsTransport>(sp => new HttpApiSmsTransport(
                 options,
                 sp.GetRequiredService<IHttpClientFactory>(),

@@ -1,3 +1,4 @@
+using Kern.Core.Http;
 using Kern.Mail.Rendering;
 using Kern.Mail.Transports;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +37,13 @@ public static class KernMailExtensions
         }
         else if (options.HttpApi is not null)
         {
-            services.AddHttpClient(options.HttpApi.HttpClientName);
+            TimeSpan mailTimeout = options.HttpApi.Timeout;
+            services.AddHttpClient(options.HttpApi.HttpClientName)
+                .AddKernStandardResilience(resilience =>
+                    KernHttpResilienceExtensions.ApplyBoundedTimeouts(
+                        resilience,
+                        mailTimeout,
+                        disableRetriesForUnsafeMethods: true));
             services.AddSingleton<IMailTransport>(sp => new HttpApiMailTransport(
                 options,
                 sp.GetRequiredService<IHttpClientFactory>(),

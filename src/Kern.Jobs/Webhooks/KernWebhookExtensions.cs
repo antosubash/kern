@@ -1,3 +1,4 @@
+using Kern.Core.Http;
 using Kern.Core.Webhooks;
 using Kern.Data.Outbox;
 using Kern.Data.Webhooks;
@@ -24,7 +25,12 @@ public static class KernWebhookExtensions
         services.Replace(ServiceDescriptor.Singleton(options));
 
         services.AddHttpClient(WebhookDefaults.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => WebhookSsrfGuard.CreateSocketsHandler(options.AllowPrivateNetworks));
+            .ConfigurePrimaryHttpMessageHandler(() => WebhookSsrfGuard.CreateSocketsHandler(options.AllowPrivateNetworks))
+            .AddKernStandardResilience(resilience =>
+                KernHttpResilienceExtensions.ApplyBoundedTimeouts(
+                    resilience,
+                    options.RequestTimeout,
+                    disableRetriesForUnsafeMethods: true));
 
         if (!string.IsNullOrWhiteSpace(options.PostgresConnectionString))
         {

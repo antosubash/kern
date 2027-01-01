@@ -101,32 +101,37 @@ public static partial class KernApiVersioningExtensions
             options.SunsetAt,
             normalizedSuccessor);
 
-        // Pre-format static header values once at startup for zero per-request allocation.
-        string? deprecationValue = isDeprecated
-            ? (options.DeprecatedAt.HasValue
-                ? string.Create(CultureInfo.InvariantCulture, $"@{options.DeprecatedAt.Value.ToUnixTimeSeconds()}")
-                : "true")
-            : null;
-        string? sunsetValue = options.SunsetAt?.ToUniversalTime().ToString("R", CultureInfo.InvariantCulture);
+        // Pre-format static StringValues once at startup for zero per-request allocation.
+        Microsoft.Extensions.Primitives.StringValues versionHeader = new(normalizedVersion);
+        Microsoft.Extensions.Primitives.StringValues deprecationHeader = isDeprecated
+            ? new Microsoft.Extensions.Primitives.StringValues(
+                options.DeprecatedAt.HasValue
+                    ? string.Create(CultureInfo.InvariantCulture, $"@{options.DeprecatedAt.Value.ToUnixTimeSeconds()}")
+                    : "true")
+            : Microsoft.Extensions.Primitives.StringValues.Empty;
+        Microsoft.Extensions.Primitives.StringValues sunsetHeader = options.SunsetAt.HasValue
+            ? new Microsoft.Extensions.Primitives.StringValues(
+                options.SunsetAt.Value.ToUniversalTime().ToString("R", CultureInfo.InvariantCulture))
+            : Microsoft.Extensions.Primitives.StringValues.Empty;
         string? linkValue = normalizedSuccessor is not null
             ? $"<{normalizedSuccessor}>; rel=\"successor-version\""
             : null;
 
         RouteGroupBuilder group = endpoints.MapGroup($"/{normalizedVersion}");
         group.WithMetadata(metadata);
-        group.AddEndpointFilter(async (filterContext, next) =>
+        group.AddEndpointFilter((filterContext, next) =>
         {
             HttpResponse response = filterContext.HttpContext.Response;
-            response.Headers[ApiVersionHeaderName] = normalizedVersion;
+            response.Headers[ApiVersionHeaderName] = versionHeader;
 
-            if (deprecationValue is not null)
+            if (deprecationHeader.Count > 0)
             {
-                response.Headers[DeprecationHeaderName] = deprecationValue;
+                response.Headers[DeprecationHeaderName] = deprecationHeader;
             }
 
-            if (sunsetValue is not null)
+            if (sunsetHeader.Count > 0)
             {
-                response.Headers[SunsetHeaderName] = sunsetValue;
+                response.Headers[SunsetHeaderName] = sunsetHeader;
             }
 
             if (linkValue is not null)
@@ -134,7 +139,7 @@ public static partial class KernApiVersioningExtensions
                 response.Headers.Append(LinkHeaderName, linkValue);
             }
 
-            return await next(filterContext);
+            return next(filterContext);
         });
 
         return group;

@@ -13,10 +13,10 @@ public sealed class UiConventionsTests
     public void Conventions_DefineExpectedRule16BreakpointsAndTargets()
     {
         Assert.Equal(360, KernUiConventions.PhoneBreakpointPx);
-        Assert.Equal(768, KernUiConventions.TabletBreakpointPx);
-        Assert.Equal(1280, KernUiConventions.DesktopBreakpointPx);
-        Assert.Equal(24, KernUiConventions.MinTouchTargetPx);
-        Assert.Equal(40, KernUiConventions.RecommendedTouchTargetPx);
+        Assert.Equal(640, KernUiConventions.TabletBreakpointPx);
+        Assert.Equal(1024, KernUiConventions.DesktopBreakpointPx);
+        Assert.Equal(44, KernUiConventions.MinTouchTargetPx);
+        Assert.Equal(48, KernUiConventions.RecommendedTouchTargetPx);
         Assert.Equal("/vendor/kern-ui/kern-ui.css", KernUiConventions.StylesheetPath);
         Assert.Equal(StatusCodes.Status409Conflict, KernUiConventions.ConflictStatusCode);
     }

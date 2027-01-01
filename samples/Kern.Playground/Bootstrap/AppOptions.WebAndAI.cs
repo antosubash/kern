@@ -72,7 +72,10 @@ public static partial class AppOptions
         }));
 
         options.Packages.Add(new InspirePackage());
-        options.Packages.Add(new KernUiPackage());
+        options.Packages.Add(new KernUiPackage(new KernBrand
+        {
+            Name = "Kern Playground",
+        }));
         options.Packages.Add(new KernAdminPackage(static admin =>
         {
             admin.AuthorizationPolicy = "KernAdmin";

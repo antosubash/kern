@@ -10,14 +10,19 @@ public static class KernUiConventions
 {
     public const string AssetNamespace = "kern-ui";
     public const string StylesheetPath = "/vendor/kern-ui/kern-ui.css";
+    public const string FrameStylesheetPath = "/vendor/kern-ui/kern-frame.css";
+    public const string PartsStylesheetPath = "/vendor/kern-ui/kern-parts.css";
+    public const string ThemeStylesheetPath = KernThemeStylesheet.AssetPath;
+    public const string KolamPath = KernKolam.AssetPath;
 
     public const int PhoneBreakpointPx = 360;
-    public const int TabletBreakpointPx = 768;
-    public const int DesktopBreakpointPx = 1280;
+    public const int TabletBreakpointPx = 640;
+    public const int DesktopBreakpointPx = 1024;
 
-    public const int MinTouchTargetPx = 24;
-    public const int RecommendedTouchTargetPx = 40;
+    public const int MinTouchTargetPx = 44;
+    public const int RecommendedTouchTargetPx = 48;
 
+    public const string ThemeCookieName = KernThemePreference.CookieName;
     public const string TimeZoneClaimType = "kern:tz";
     public const string TimeZoneCookieName = "kern.tz";
     public const string TimeZoneHeaderName = "X-Kern-Timezone";

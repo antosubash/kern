@@ -463,6 +463,43 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Committing `Directory.Build.props` bumps from CI back to `main`:* Adds bot commits to `main`, breaks under future branch protection / required reviews, and risks non-fast-forward push races if PRs merge while a release is running.
   - *Adding `MinVer` or `Nerdbank.GitVersioning`:* Adds an external build-time dependency when MSBuild `-p:VersionPrefix` already handles tag-driven release packing cleanly with zero extra packages (Rule 5).
 
+### 60. Typed Domain Events, Queued Listeners & Transactional Outbox Dispatch (`Kern.Core.Events`, `Kern.Jobs`, `Kern.Data.Outbox`, `Kern.Testing`) (Rules 5, 9, 10, 11, 14 & 19)
+- **Decision:** Add compile-time typed domain events directly inside `src/Kern.Core/Events/` (`IKernEvent`, `IKernEventListener<TEvent>`, `IKernEventDispatcher`, `KernEventDispatcher`, `KernEventsPackage`, `KernEventsOptions`, `KernEventsValidator`, `event:list`) with **zero new NuGet packages and zero new packable projects**. Require explicit listener registration in `Bootstrap/AppOptions.cs` (and cross-package via `KernPackageRegistrar.Builder<KernEventsOptions>()`) with no reflection scanning (Rule 10). Support polymorphic/interface event matching, queued async dispatch via `KernJobsEventsExtensions.ListenQueued<TEvent, TJob>` (`src/Kern.Jobs/Events/`), transactional post-commit dispatch via `IKernTransactionalEventDispatcher` (`src/Kern.Data/Outbox/`), `kern make:event` / `kern make:listener` CLI scaffolds, redacted `KernDiagnostics.EventsSource` / `Kern.Events` telemetry (event type name and outcome only — never payloads, Rule 14), and isolated per-host `KernTestApp.Events` assertions in `Kern.Testing`.
+- **Rejected ideas:**
+  - *Adding `MediatR` or reflection-based `INotificationHandler` assembly scanning:* Violates Rules 5 and 10 (explicit single-file wiring, banned `Assembly.GetTypes()`), and lacks native integration with Kern's durable queue and transactional outbox.
+  - *Creating a separate `Kern.Events` packable NuGet package:* Adds unnecessary packaging overhead for a lean core primitive shared across `Kern.Jobs`, `Kern.Data`, and `Kern.Testing`.
+
+### 61. AI SDK Depth — Streaming, Provider Failover, Structured Output & Native PostgreSQL Vector Search (`Kern.AI`) (Rules 4, 5, 8, 9, 11, 14 & 19)
+- **Decision:** Extend `src/Kern.AI` directly on already-approved `Microsoft.Extensions.AI` (`IChatClient`, `IEmbeddingGenerator`) and `Npgsql` with **zero new NuGet packages**:
+  1. **Streaming (`src/Kern.AI/Streaming/`):** Add `KernAIStreamingResults` (HTTP Server-Sent Events `text/event-stream` with JSON frames, `[DONE]` sentinel, and `CancellationToken` propagation) and `KernAIRealtimeBridge` (bridging streamed chunks onto `IKernBroadcaster` channels with monotonic sequence numbers).
+  2. **Provider failover (`src/Kern.AI/Failover/`):** Add `KernFailoverChatClient` wrapping an ordered list of `NamedChatClient` providers, propagating `OperationCanceledException` immediately and emitting redacted `KernDiagnostics.AISource` telemetry (provider name and outcome only — never prompts or outputs, Rule 14).
+  3. **Structured output (`src/Kern.AI/Structured/`):** Add `KernStructuredOutputExtensions.GetStructuredResponseAsync<T>` enforcing `JsonUnmappedMemberHandling.Disallow` (Rule 11) and raising `KernStructuredOutputException` on schema/parse violations.
+  4. **Vector & hybrid search (`src/Kern.AI/Embeddings/`):** Add `IKernVectorStore`, `InMemoryVectorStore`, `ScriptedEmbeddingGenerator`, and `PostgresVectorStore` (`kern_ai_vectors` table with lock-free `to_regclass` fast-path and advisory lock `739182665`, storing `double precision[]` embeddings alongside a stored `tsvector` column for cosine similarity and hybrid FTS+vector ranking with zero external PostgreSQL extensions required).
+- **Rejected packages & ideas:**
+  - *Requiring the `pgvector` PostgreSQL extension or adding a separate vector database (Qdrant, Pinecone, Milvus):* Breaks zero-extra-infrastructure local PostgreSQL development and standard managed Postgres environments where extensions may be restricted; native `double precision[]` + `tsvector` works out of the box behind `IKernVectorStore`, keeping the seam open for external vector drivers later.
+  - *Silently ignoring unmapped JSON fields in structured LLM outputs:* Violates Rule 11 and masks model schema drift.
+
+### 62. Job Middleware Pipeline, Debounced Jobs & Optional `RedisQueueDriver` (`Kern.Jobs`, `Kern.Redis`) (Rules 5, 9, 11, 13, 14 & 19)
+- **Decision:** Extend `Kern.Jobs` and `Kern.Redis` with **zero new NuGet packages**:
+  1. **Job middleware:** Add `IKernJobMiddleware`, `KernJobMiddlewareContext`, and `KernJobsOptions.UseMiddleware<TMiddleware>()` running in explicit registration order inside each job's isolated DI scope (Rule 9).
+  2. **Debounced jobs:** Add `KernDispatchOptions.DebounceKey` and `DebounceWindow` across `InMemoryQueueDriver`, `PostgresQueueDriver`, and `RedisQueueDriver` so repeated dispatches within the window atomically replace the pending payload and slide the availability time forward, hashing debounce keys for Rule 14 telemetry safety.
+  3. **Optional `RedisQueueDriver`:** Implement `IQueueDriver` in `src/Kern.Redis/Drivers/RedisQueueDriver.cs` using atomic Lua scripts, Redis server `TIME`, Cluster-safe hash tags, and fenced `lease_token` values, wired via opt-in `KernRedisOptions.UseQueue` (default `false` so PostgreSQL remains the default durable queue). Validate `RedisQueueDriver` against the shared `QueueDriverContractTests` suite alongside `InMemoryQueueDriver` and `PostgresQueueDriver` (Rule 19).
+- **Rejected ideas:**
+  - *Enabling `RedisQueueDriver` automatically whenever `KernRedisPackage` is registered:* Changing the durable queue store unexpectedly alters operational durability characteristics (Redis vs PostgreSQL WAL); opting in explicitly via `UseQueue = true` keeps defaults safe (Rule 3).
+  - *Implementing debounce via node-local timers:* Breaks multi-node clusters where consecutive requests hit different web nodes (Rule 9).
+
+### 63. Pluggable SMS Notification Channel (`Kern.Core.Notifications.Sms`, `Kern.Testing`) (Rules 5, 9, 10, 11, 14 & 19)
+- **Decision:** Add `KernSmsPackage`, `KernSmsOptions`, `KernSmsValidator`, `ISmsTransport`, `InMemorySmsTransport`, `HttpApiSmsTransport` (via `IHttpClientFactory`), and `SmsNotificationChannel` directly in `src/Kern.Core/Notifications/Sms/`, paired with scoped `KernSmsAssertions` in `src/Kern.Testing/`, with **zero new NuGet packages and zero new packable projects**. Enforce strict E.164 phone-number validation, fail-fast startup validation, and Rule 14 redaction across logs, telemetry, validation errors, and test assertion messages (never exposing phone numbers, SMS bodies, or API keys).
+- **Rejected ideas:**
+  - *Adding provider-specific SDKs (`Twilio`, `Vonage`) to `Kern.Core`:* Pulls heavyweight third-party HTTP/auth stacks into core when `IHttpClientFactory` + `ISmsTransport` covers HTTP API delivery cleanly and lets apps plug in custom transports (Rules 5 & 6).
+  - *Adding a Slack notification channel:* Explicitly excluded from scope per maintainer decision (Issue #135).
+
+### 64. Immutable, Isolated Test Data Factories (`Kern.Testing.Factories`) (Rules 5, 9 & 19)
+- **Decision:** Add `KernFactory<TModel>` and `KernDbFactory<TEntity, TContext>` in `src/Kern.Testing/Factories/` with **zero new NuGet packages**. Keep every factory instance immutable and isolated (per-instance sequence counters, injectable `TimeProvider`, fluent `State`/`With`/`Sequence`/`AfterMaking`/`AfterCreating` composition, and batch EF Core `CreateAsync`/`CreateManyAsync` persistence) so parallel tests never share mutable static state (Rule 9).
+- **Rejected packages & ideas:**
+  - *Pulling `Bogus` or `AutoFixture` into `Kern.Testing`:* Adds external randomness/reflection dependencies when deterministic, explicit C# builders keep tests reproducible and zero-dependency; apps can still call `Bogus` inside their own factory definitions if desired (Rule 5).
+  - *Static global sequence counters or ambient `DbContext` lookups:* Breaks parallel test isolation and violates Rule 9.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

@@ -52,6 +52,18 @@ public static class AdminVerification
             retryRule.PersonaExpectedStatuses["admin"] = StatusCodes.Status400BadRequest;
             matrix.Rules.Add(retryRule);
 
+            AuthMatrixRule forgetRule = new()
+            {
+                Method = "POST",
+                Pattern = $"{KernAdminOptions.DefaultRoutePrefix}/actions/jobs/forget",
+                AllowAnonymous = false,
+            };
+            forgetRule.AllowedRoles.Add("Admin");
+            forgetRule.PersonaExpectedStatuses[VerifyPersona.AnonymousName] = StatusCodes.Status401Unauthorized;
+            forgetRule.PersonaExpectedStatuses["member"] = StatusCodes.Status403Forbidden;
+            forgetRule.PersonaExpectedStatuses["admin"] = StatusCodes.Status400BadRequest;
+            matrix.Rules.Add(forgetRule);
+
             AuthMatrixRule revokeRule = new()
             {
                 Method = "POST",

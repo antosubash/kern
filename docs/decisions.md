@@ -67,6 +67,7 @@ All packages are widely used, actively released within the last 12 months, and p
 | `Microsoft.Agents.AI` | `1.29.0` | MIT | Agent abstraction (`AIAgent`, `AgentSession` serialization) (`Kern.AI`) |
 | `Microsoft.Extensions.AI` | `11.1.0` | MIT | Unified `IChatClient`, `IEmbeddingGenerator`, `AITool`, `ApprovalRequiredAIFunction`, and hosted tools (`Kern.AI`) |
 | `Microsoft.Extensions.Caching.Hybrid` | `11.1.0` | MIT | L1 + L2 `HybridCache` with stampede protection, serialization, and tag invalidation (`Kern.Cache`, `Kern.Core.Features`) |
+| `Microsoft.Extensions.Http.Resilience` | `11.1.0` | MIT | Official .NET standard outbound HTTP resilience pipelines — timeouts, jittered retries, and circuit breakers (`Kern.Core`, `Kern.Mail`, `Kern.Jobs`) |
 | `Microsoft.FeatureManagement` | `4.8.0` | MIT | Official Microsoft feature flag evaluation (`IFeatureManager`, `IVariantFeatureManager`, `IFeatureDefinitionProvider`, `TargetingFilter`, `PercentageFilter`) (`Kern.Core.Features`, `Kern.Data.Features`) |
 | `ModelContextProtocol.Core` | `2.5.0` | MIT | Official MCP C# SDK client transports and `McpClientTool` discovery (`Kern.AI`) |
 | `Npgsql.OpenTelemetry` | `11.0.0` | PostgreSQL | PostgreSQL command tracing for Npgsql (`Kern.Observability`) |
@@ -499,6 +500,12 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Rejected packages & ideas:**
   - *Pulling `Bogus` or `AutoFixture` into `Kern.Testing`:* Adds external randomness/reflection dependencies when deterministic, explicit C# builders keep tests reproducible and zero-dependency; apps can still call `Bogus` inside their own factory definitions if desired (Rule 5).
   - *Static global sequence counters or ambient `DbContext` lookups:* Breaks parallel test isolation and violates Rule 9.
+
+### 65. Standard Outbound HTTP Resilience (`Microsoft.Extensions.Http.Resilience`) (Rules 5, 6 & 8)
+- **Decision:** Add official Microsoft MIT-licensed **`Microsoft.Extensions.Http.Resilience` `11.1.0`** to `Kern.Core` and expose `AddKernStandardResilience(this IHttpClientBuilder, Action<HttpStandardResilienceOptions>?)` returning `IHttpStandardResiliencePipelineBuilder` directly over `AddStandardResilienceHandler` (using the package's own API without renaming it — Rule 8). Wire bounded attempt/total timeouts, circuit breakers, and unsafe-method retry suppression (`Retry.DisableForUnsafeHttpMethods()`) onto `Kern.Core` SMS (`HttpApiSmsTransport`), `Kern.Mail` (`HttpApiMailTransport`), and `Kern.Jobs` webhooks (`WebhookDeliveryJob`) so non-idempotent POSTs are never double-sent while durable job retries and SSRF `SocketsHttpHandler.ConnectCallback` guards remain intact.
+- **Rejected ideas:**
+  - *Writing custom `DelegatingHandler` retry/circuit-breaker loops:* Reinvents `Microsoft.Extensions.Http.Resilience` / Polly v8 and violates Rules 5 & 8.
+  - *Retrying non-idempotent `POST` requests blindly inside SMS, HTTP mail, and webhook HTTP handlers:* Risks duplicate messages or webhook deliveries when durable `Kern.Jobs` retries already manage backoff safely.
 
 ### npm (`samples/Kern.Playground/package.json`)
 

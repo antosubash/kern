@@ -21,12 +21,65 @@ public static partial class KernOpenApiValidator
         ValidateDocumentName(options.DocumentName, errors);
         ValidateRootedPath(options.DocumentPath, "OpenApi.DocumentPath", errors);
         ValidateRootedPath(options.RoutePrefix, "OpenApi.RoutePrefix", errors);
+        ValidateApiVersion(options.ApiVersion, "OpenApi.ApiVersion", errors);
         ValidateBoundedText(options.Version, "OpenApi.Version", MaxVersionLength, required: true, errors);
         ValidateBoundedText(options.Title, "OpenApi.Title", MaxTitleLength, required: false, errors);
         ValidateBearerSchemeName(options.BearerSchemeName, errors);
         ValidatePolicyName(options.RequireAuthorizationPolicy, errors);
 
+        HashSet<string> seenNames = new(StringComparer.Ordinal);
+        HashSet<string> seenPaths = new(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(options.DocumentName))
+        {
+            seenNames.Add(options.DocumentName.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.DocumentPath))
+        {
+            seenPaths.Add(options.DocumentPath.Trim());
+        }
+
+        for (int i = 0; i < options.AdditionalDocuments.Count; i++)
+        {
+            KernOpenApiDocumentOptions doc = options.AdditionalDocuments[i];
+            if (doc is null)
+            {
+                errors.Add($"OpenApi.AdditionalDocuments[{i}] must not be null.");
+                continue;
+            }
+
+            ValidateDocumentName(doc.DocumentName, errors);
+            ValidateRootedPath(doc.DocumentPath, $"OpenApi.AdditionalDocuments[{i}].DocumentPath", errors);
+            ValidateRootedPath(doc.RoutePrefix, $"OpenApi.AdditionalDocuments[{i}].RoutePrefix", errors);
+            ValidateApiVersion(doc.ApiVersion, $"OpenApi.AdditionalDocuments[{i}].ApiVersion", errors);
+            ValidateBoundedText(doc.Version, $"OpenApi.AdditionalDocuments[{i}].Version", MaxVersionLength, required: true, errors);
+            ValidateBoundedText(doc.Title, $"OpenApi.AdditionalDocuments[{i}].Title", MaxTitleLength, required: false, errors);
+
+            if (!string.IsNullOrWhiteSpace(doc.DocumentName) && !seenNames.Add(doc.DocumentName.Trim()))
+            {
+                errors.Add($"Duplicate OpenAPI document name '{doc.DocumentName}'.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(doc.DocumentPath) && !seenPaths.Add(doc.DocumentPath.Trim()))
+            {
+                errors.Add($"Duplicate OpenAPI document path '{doc.DocumentPath}'.");
+            }
+        }
+
         return errors;
+    }
+
+    private static void ValidateApiVersion(string? apiVersion, string settingName, List<string> errors)
+    {
+        if (apiVersion is null)
+        {
+            return;
+        }
+
+        if (!Kern.Core.Routing.KernApiVersioningExtensions.IsValidVersionToken(apiVersion))
+        {
+            errors.Add($"{settingName} ('{apiVersion}') is invalid. Expected format like 'v1', 'v2', or 'v1.1'.");
+        }
     }
 
     public static void Validate(KernOpenApiOptions options)

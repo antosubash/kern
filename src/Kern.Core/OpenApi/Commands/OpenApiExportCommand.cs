@@ -24,18 +24,58 @@ public sealed class OpenApiExportCommand : IKernCommand
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (!TryParseArguments(context.Arguments, out string? outputPath, out string? documentName, out string? parseError))
+        if (!TryParseArguments(context.Arguments, out string? outputPath, out string? documentName, out bool exportAll, out string? parseError))
         {
             context.Console.MarkupLine($"[red]{Markup.Escape(parseError!)}[/]");
             return 1;
         }
 
         KernOpenApiOptions? openApiOptions = context.App.Services.GetService<KernOpenApiOptions>();
-        string resolvedName = documentName ?? openApiOptions?.DocumentName ?? KernOpenApiOptions.DefaultDocumentName;
         OpenApiSpecVersion specVersion = openApiOptions?.SpecVersion ?? OpenApiSpecVersion.OpenApi3_1;
 
-        IEnumerable<KernOpenApiRegisteredDocument> registeredDocuments =
-            context.App.Services.GetServices<KernOpenApiRegisteredDocument>();
+        List<KernOpenApiRegisteredDocument> registeredDocuments =
+            [.. context.App.Services.GetServices<KernOpenApiRegisteredDocument>()];
+
+        // WebApplication defers copying mapped DataSources into DI's CompositeEndpointDataSource until routing/endpoints are built.
+        EndpointDataSource diDataSource = context.App.Services.GetRequiredService<EndpointDataSource>();
+        if (diDataSource.Endpoints.Count == 0)
+        {
+            context.App.UseRouting();
+            ((IApplicationBuilder)context.App).UseEndpoints(static _ => { });
+        }
+
+        if (exportAll)
+        {
+            if (registeredDocuments.Count == 0)
+            {
+                context.Console.MarkupLine("[red]No OpenAPI documents are registered. Add KernOpenApiPackage in Bootstrap/AppOptions.cs.[/]");
+                return 1;
+            }
+
+            string outputDirectory = Path.GetFullPath(outputPath!);
+            Directory.CreateDirectory(outputDirectory);
+
+            foreach (KernOpenApiRegisteredDocument doc in registeredDocuments)
+            {
+                IOpenApiDocumentProvider? docProvider = context.App.Services.GetKeyedService<IOpenApiDocumentProvider>(doc.Name);
+                if (docProvider is null)
+                {
+                    context.Console.MarkupLine(
+                        $"[red]{Markup.Escape($"OpenAPI document '{doc.Name}' provider could not be resolved.")}[/]");
+                    return 1;
+                }
+
+                OpenApiDocument openApiDoc = await docProvider.GetOpenApiDocumentAsync(cancellationToken);
+                string docJson = OpenApiDeterministicSerializer.Serialize(openApiDoc, specVersion);
+                string filePath = Path.Combine(outputDirectory, $"{doc.Name}.json");
+                await File.WriteAllTextAsync(filePath, docJson, _utf8NoBom, cancellationToken);
+                context.Console.MarkupLine($"[green]{Markup.Escape($"Exported OpenAPI document '{doc.Name}' to '{filePath}'.")}[/]");
+            }
+
+            return 0;
+        }
+
+        string resolvedName = documentName ?? openApiOptions?.DocumentName ?? KernOpenApiOptions.DefaultDocumentName;
         bool isRegistered = registeredDocuments.Any(d =>
             string.Equals(d.Name, resolvedName, StringComparison.Ordinal));
 
@@ -44,14 +84,6 @@ public sealed class OpenApiExportCommand : IKernCommand
             context.Console.MarkupLine(
                 $"[red]{Markup.Escape($"OpenAPI document '{resolvedName}' is not registered. Add KernOpenApiPackage in Bootstrap/AppOptions.cs or specify a registered --document <name>.")}[/]");
             return 1;
-        }
-
-        // WebApplication defers copying mapped DataSources into DI's CompositeEndpointDataSource until routing/endpoints are built.
-        EndpointDataSource diDataSource = context.App.Services.GetRequiredService<EndpointDataSource>();
-        if (diDataSource.Endpoints.Count == 0)
-        {
-            context.App.UseRouting();
-            ((IApplicationBuilder)context.App).UseEndpoints(static _ => { });
         }
 
         IOpenApiDocumentProvider? provider = context.App.Services.GetKeyedService<IOpenApiDocumentProvider>(resolvedName);
@@ -88,15 +120,29 @@ public sealed class OpenApiExportCommand : IKernCommand
         IReadOnlyList<string> args,
         out string? outputPath,
         out string? documentName,
+        out bool exportAll,
         out string? error)
     {
         outputPath = null;
         documentName = null;
+        exportAll = false;
         error = null;
 
         for (int index = 0; index < args.Count; index++)
         {
             string arg = args[index];
+
+            if (string.Equals(arg, "--all", StringComparison.Ordinal))
+            {
+                if (exportAll)
+                {
+                    error = "Duplicate option '--all'.";
+                    return false;
+                }
+
+                exportAll = true;
+                continue;
+            }
 
             if (TryMatchOption(args, ref index, arg, "--output", out string? parsedOutput, out string? outputError))
             {
@@ -134,7 +180,19 @@ public sealed class OpenApiExportCommand : IKernCommand
                 continue;
             }
 
-            error = $"Unknown option or argument '{arg}'. Usage: openapi:export [--output <path>] [--document <name>].";
+            error = $"Unknown option or argument '{arg}'. Usage: openapi:export [--output <path>] [--document <name> | --all].";
+            return false;
+        }
+
+        if (exportAll && documentName is not null)
+        {
+            error = "Options '--all' and '--document' cannot be used together.";
+            return false;
+        }
+
+        if (exportAll && string.IsNullOrWhiteSpace(outputPath))
+        {
+            error = "Option '--all' requires '--output <directory>'.";
             return false;
         }
 

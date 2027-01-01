@@ -52,46 +52,100 @@ public static class KernOpenApiExtensions
         KernOpenApiValidator.Validate(options);
 
         string resolvedTitle = string.IsNullOrWhiteSpace(defaultTitle) ? "API" : defaultTitle;
-        string normalizedPrefix = options.ResolveNormalizedRoutePrefix();
-        string normalizedDocumentPath = options.DocumentPath.Trim();
 
         services.TryAddSingleton(options);
-        services.AddSingleton(new KernOpenApiRegisteredDocument(options.DocumentName));
-        services.AddOpenApi(options.DocumentName, openApi =>
+
+        RegisterDocument(
+            services,
+            options,
+            options.DocumentName,
+            options.DocumentPath.Trim(),
+            options.ResolveNormalizedRoutePrefix(),
+            options.ApiVersion?.Trim(),
+            options.Title ?? resolvedTitle,
+            options.Version,
+            options.Description);
+
+        foreach (KernOpenApiDocumentOptions extra in options.AdditionalDocuments)
         {
-            openApi.OpenApiVersion = options.SpecVersion;
-            openApi.ShouldInclude = description => ShouldIncludeEndpoint(description, normalizedPrefix, normalizedDocumentPath);
-
-            openApi.AddDocumentTransformer(new KernOpenApiDocumentTransformer(options, resolvedTitle));
-
-            if (options.EnableSometimesTransformer)
-            {
-                openApi.AddSchemaTransformer<SometimesSchemaTransformer>();
-            }
-
-            if (options.EnableValidationProblemTransformer)
-            {
-                openApi.AddSchemaTransformer<ValidationProblemDetailsSchemaTransformer>();
-            }
-
-            if (options.EnableSecuritySchemeTransformer)
-            {
-                openApi.AddOperationTransformer(new BearerSecurityOperationTransformer(options));
-            }
-
-            if (options.EnableValidationProblemTransformer || options.EnableKernResponseTransformers)
-            {
-                openApi.AddOperationTransformer(new KernResponseOperationTransformer(options));
-            }
-
-            options.ConfigureOpenApi?.Invoke(openApi);
-        });
+            RegisterDocument(
+                services,
+                options,
+                extra.DocumentName.Trim(),
+                extra.DocumentPath.Trim(),
+                KernOpenApiOptions.NormalizeRoutePrefix(extra.RoutePrefix),
+                extra.ApiVersion?.Trim(),
+                extra.Title ?? options.Title ?? resolvedTitle,
+                extra.Version,
+                extra.Description ?? options.Description);
+        }
 
         return services;
     }
 
+    private static void RegisterDocument(
+        IServiceCollection services,
+        KernOpenApiOptions rootOptions,
+        string documentName,
+        string normalizedDocumentPath,
+        string normalizedPrefix,
+        string? apiVersion,
+        string resolvedTitle,
+        string version,
+        string? description)
+    {
+        KernOpenApiOptions docOptions = new()
+        {
+            DocumentName = documentName,
+            DocumentPath = normalizedDocumentPath,
+            RoutePrefix = normalizedPrefix,
+            ApiVersion = apiVersion,
+            Title = resolvedTitle,
+            Version = version,
+            Description = description,
+            BearerSchemeName = rootOptions.BearerSchemeName,
+            SpecVersion = rootOptions.SpecVersion,
+            EnableSometimesTransformer = rootOptions.EnableSometimesTransformer,
+            EnableValidationProblemTransformer = rootOptions.EnableValidationProblemTransformer,
+            EnableSecuritySchemeTransformer = rootOptions.EnableSecuritySchemeTransformer,
+            EnableKernResponseTransformers = rootOptions.EnableKernResponseTransformers,
+        };
+
+        services.AddSingleton(new KernOpenApiRegisteredDocument(documentName));
+        services.AddOpenApi(documentName, openApi =>
+        {
+            openApi.OpenApiVersion = rootOptions.SpecVersion;
+            openApi.ShouldInclude = apiDescription =>
+                ShouldIncludeEndpoint(apiDescription, normalizedPrefix, normalizedDocumentPath, apiVersion);
+
+            openApi.AddDocumentTransformer(new KernOpenApiDocumentTransformer(docOptions, resolvedTitle));
+
+            if (rootOptions.EnableSometimesTransformer)
+            {
+                openApi.AddSchemaTransformer<SometimesSchemaTransformer>();
+            }
+
+            if (rootOptions.EnableValidationProblemTransformer)
+            {
+                openApi.AddSchemaTransformer<ValidationProblemDetailsSchemaTransformer>();
+            }
+
+            if (rootOptions.EnableSecuritySchemeTransformer)
+            {
+                openApi.AddOperationTransformer(new BearerSecurityOperationTransformer(docOptions));
+            }
+
+            if (rootOptions.EnableValidationProblemTransformer || rootOptions.EnableKernResponseTransformers)
+            {
+                openApi.AddOperationTransformer(new KernResponseOperationTransformer(docOptions));
+            }
+
+            rootOptions.ConfigureOpenApi?.Invoke(openApi);
+        });
+    }
+
     /// <summary>
-    /// Maps the OpenAPI document endpoint if allowed in the current environment.
+    /// Maps all configured OpenAPI document endpoints if allowed in the current environment.
     /// Fails closed in Production unless <see cref="KernOpenApiOptions.ExposeInProduction"/> is
     /// <see langword="true"/> or <see cref="KernOpenApiOptions.RequireAuthorizationPolicy"/> is configured.
     /// </summary>
@@ -109,10 +163,33 @@ public static class KernOpenApiExtensions
             return null;
         }
 
-        string documentPath = options.DocumentPath.Trim();
-        string documentName = options.DocumentName;
-        OpenApiSpecVersion specVersion = options.SpecVersion;
+        IEndpointConventionBuilder primary = MapSingleDocument(
+            endpoints,
+            options.DocumentName,
+            options.DocumentPath.Trim(),
+            options.SpecVersion,
+            options.RequireAuthorizationPolicy);
 
+        foreach (KernOpenApiDocumentOptions extra in options.AdditionalDocuments)
+        {
+            _ = MapSingleDocument(
+                endpoints,
+                extra.DocumentName.Trim(),
+                extra.DocumentPath.Trim(),
+                options.SpecVersion,
+                options.RequireAuthorizationPolicy);
+        }
+
+        return primary;
+    }
+
+    private static IEndpointConventionBuilder MapSingleDocument(
+        IEndpointRouteBuilder endpoints,
+        string documentName,
+        string documentPath,
+        OpenApiSpecVersion specVersion,
+        string? authorizationPolicy)
+    {
         IEndpointConventionBuilder builder;
         if (documentPath.Contains("{documentName}", StringComparison.OrdinalIgnoreCase))
         {
@@ -139,9 +216,9 @@ public static class KernOpenApiExtensions
                 .ExcludeFromDescription();
         }
 
-        if (!string.IsNullOrWhiteSpace(options.RequireAuthorizationPolicy))
+        if (!string.IsNullOrWhiteSpace(authorizationPolicy))
         {
-            builder.RequireAuthorization(options.RequireAuthorizationPolicy);
+            builder.RequireAuthorization(authorizationPolicy);
         }
 
         return builder;
@@ -183,8 +260,22 @@ public static class KernOpenApiExtensions
     internal static bool ShouldIncludeEndpoint(
         ApiDescription description,
         string normalizedRoutePrefix,
-        string normalizedDocumentPath)
+        string normalizedDocumentPath,
+        string? apiVersion = null)
     {
+        if (!string.IsNullOrWhiteSpace(apiVersion))
+        {
+            IList<object>? metadata = description.ActionDescriptor?.EndpointMetadata;
+            Kern.Core.Routing.KernApiVersionMetadata? versionMetadata = metadata?
+                .OfType<Kern.Core.Routing.KernApiVersionMetadata>()
+                .LastOrDefault();
+            if (versionMetadata is null
+                || !string.Equals(versionMetadata.Version, apiVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
         string rawRelativePath = description.RelativePath ?? string.Empty;
         int queryIndex = rawRelativePath.IndexOf('?', StringComparison.Ordinal);
         if (queryIndex >= 0)

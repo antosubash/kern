@@ -38,6 +38,14 @@ public sealed class KernResponseOperationTransformer : IOpenApiOperationTransfor
         IList<object> metadata = context.Description.ActionDescriptor.EndpointMetadata;
         operation.Responses ??= [];
 
+        Kern.Core.Routing.KernApiVersionMetadata? versionMetadata = metadata
+            .OfType<Kern.Core.Routing.KernApiVersionMetadata>()
+            .LastOrDefault();
+        if (versionMetadata is { IsDeprecated: true })
+        {
+            operation.Deprecated = true;
+        }
+
         if (_options.EnableValidationProblemTransformer
             && context.Document is not null
             && ShouldDocumentValidationProblem(context, metadata))

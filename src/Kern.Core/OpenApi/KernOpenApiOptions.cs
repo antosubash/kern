@@ -24,6 +24,12 @@ public sealed class KernOpenApiOptions
     public string RoutePrefix { get; set; } = DefaultRoutePrefix;
 
     /// <summary>
+    /// Optional API version token (e.g. <c>"v1"</c>) restricting this document to endpoints tagged
+    /// with matching <see cref="Kern.Core.Routing.KernApiVersionMetadata"/>.
+    /// </summary>
+    public string? ApiVersion { get; set; }
+
+    /// <summary>
     /// When <see langword="false"/> (default), the document HTTP endpoint is not exposed in the
     /// Production environment unless <see cref="RequireAuthorizationPolicy"/> is also configured.
     /// </summary>
@@ -54,6 +60,35 @@ public sealed class KernOpenApiOptions
     public bool EnableKernResponseTransformers { get; set; } = true;
 
     /// <summary>
+    /// Additional OpenAPI documents (for example, per-API-version documents like <c>v2</c>) sharing
+    /// this package's security, transformer, and Production fail-closed policy.
+    /// </summary>
+    public IList<KernOpenApiDocumentOptions> AdditionalDocuments { get; } = [];
+
+    /// <summary>
+    /// Registers an additional OpenAPI document (e.g. <c>"v2"</c>) alongside the primary document.
+    /// </summary>
+    public KernOpenApiOptions AddDocument(
+        string documentName,
+        Action<KernOpenApiDocumentOptions>? configure = null)
+    {
+        KernOpenApiDocumentOptions doc = new()
+        {
+            DocumentName = documentName ?? string.Empty,
+            DocumentPath = string.IsNullOrWhiteSpace(documentName)
+                ? string.Empty
+                : $"/openapi/{documentName.Trim()}.json",
+            RoutePrefix = RoutePrefix,
+            Title = Title,
+            Version = Version,
+            Description = Description,
+        };
+        configure?.Invoke(doc);
+        AdditionalDocuments.Add(doc);
+        return this;
+    }
+
+    /// <summary>
     /// Escape hatch for customizing the underlying ASP.NET Core <see cref="OpenApiOptions"/> (Rule 8).
     /// </summary>
     public Action<OpenApiOptions>? ConfigureOpenApi { get; set; }
@@ -72,9 +107,11 @@ public sealed class KernOpenApiOptions
         return true;
     }
 
-    public string ResolveNormalizedRoutePrefix()
+    public string ResolveNormalizedRoutePrefix() => NormalizeRoutePrefix(RoutePrefix);
+
+    internal static string NormalizeRoutePrefix(string routePrefix)
     {
-        string trimmed = RoutePrefix.Trim();
+        string trimmed = routePrefix.Trim();
         if (trimmed.Length > 1 && trimmed.EndsWith('/', StringComparison.Ordinal))
         {
             return trimmed.TrimEnd('/');
@@ -82,4 +119,24 @@ public sealed class KernOpenApiOptions
 
         return trimmed;
     }
+}
+
+/// <summary>
+/// Configuration for an additional OpenAPI document registered via <see cref="KernOpenApiOptions.AddDocument"/>.
+/// </summary>
+public sealed class KernOpenApiDocumentOptions
+{
+    public string DocumentName { get; set; } = string.Empty;
+
+    public string DocumentPath { get; set; } = string.Empty;
+
+    public string RoutePrefix { get; set; } = KernOpenApiOptions.DefaultRoutePrefix;
+
+    public string? ApiVersion { get; set; }
+
+    public string? Title { get; set; }
+
+    public string Version { get; set; } = KernOpenApiOptions.DefaultVersion;
+
+    public string? Description { get; set; }
 }

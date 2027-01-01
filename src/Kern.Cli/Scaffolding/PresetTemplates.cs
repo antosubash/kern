@@ -33,6 +33,26 @@ internal static class PresetTemplates
             AppendPackageReference(builder, "Kern.AI", packageVersion);
         }
 
+        if (features.Redis)
+        {
+            AppendPackageReference(builder, "Kern.Redis", packageVersion);
+        }
+
+        if (features.Storage)
+        {
+            AppendPackageReference(builder, "Kern.Storage", packageVersion);
+        }
+
+        if (features.Mail)
+        {
+            AppendPackageReference(builder, "Kern.Mail", packageVersion);
+        }
+
+        if (features.Admin)
+        {
+            AppendPackageReference(builder, "Kern.Admin", packageVersion);
+        }
+
         return builder.ToString();
     }
 
@@ -46,6 +66,16 @@ internal static class PresetTemplates
         if (features.Realtime)
         {
             usings.Add("System.Security.Claims");
+        }
+
+        if (features.Storage)
+        {
+            usings.Add("System.Security.Cryptography");
+        }
+
+        if (features.Admin)
+        {
+            usings.Add("Kern.Admin");
         }
 
         usings.Add("Kern.Core");
@@ -76,9 +106,24 @@ internal static class PresetTemplates
             usings.Add("Kern.Jobs");
         }
 
+        if (features.Mail)
+        {
+            usings.Add("Kern.Mail");
+        }
+
         if (features.Realtime)
         {
             usings.Add("Kern.Realtime");
+        }
+
+        if (features.Redis)
+        {
+            usings.Add("Kern.Redis");
+        }
+
+        if (features.Storage)
+        {
+            usings.Add("Kern.Storage");
         }
 
         if (features.Postgres)
@@ -106,21 +151,49 @@ internal static class PresetTemplates
         return FormatUsings(usings);
     }
 
-    public static string BuildDatabaseUrlSetup(ScaffoldFeatures features)
+    public static string BuildConfigureServicesStatements(ScaffoldFeatures features)
     {
-        if (!features.HasAny)
+        if (!features.Admin)
         {
-            return string.Empty;
+            return "                services.AddValidation();";
         }
 
         return """
-                    string? databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
-                    if (string.IsNullOrWhiteSpace(databaseUrl))
-                    {
-                        databaseUrl = null;
-                    }
-
+                            services.AddValidation();
+                            services.AddAuthorizationBuilder()
+                                .AddPolicy("KernAdmin", static policy => policy.RequireRole("Admin"));
             """;
+    }
+
+    public static string BuildDatabaseUrlSetup(ScaffoldFeatures features)
+    {
+        StringBuilder builder = new();
+
+        if (features.NeedsDatabaseUrl)
+        {
+            builder.Append("""
+                        string? databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+                        if (string.IsNullOrWhiteSpace(databaseUrl))
+                        {
+                            databaseUrl = null;
+                        }
+
+                """);
+        }
+
+        if (features.Redis)
+        {
+            builder.Append("""
+                        string? redisUrl = Environment.GetEnvironmentVariable("REDIS_URL");
+                        if (string.IsNullOrWhiteSpace(redisUrl))
+                        {
+                            redisUrl = null;
+                        }
+
+                """);
+        }
+
+        return builder.Length == 0 ? string.Empty : builder + "\n";
     }
 
     public static string BuildPackageWiring(ScaffoldFeatures features)
@@ -145,6 +218,16 @@ internal static class PresetTemplates
                     {
                         jobs.PostgresConnectionString = databaseUrl;
                         jobs.RegisterJob<WelcomeJob, WelcomeJobHandler>(name: "app.welcome");
+                    }));
+            """);
+        }
+
+        if (features.Mail)
+        {
+            blocks.Add("""
+                    options.Packages.Add(new KernMailPackage(static mail =>
+                    {
+                        mail.DefaultFrom = new KernMailAddress("noreply@example.local", AppName);
                     }));
             """);
         }
@@ -187,6 +270,45 @@ internal static class PresetTemplates
                     {
                         ai.PostgresConnectionString = databaseUrl;
                         ai.ChatClientFactory = static _ => new StarterChatClient();
+                    }));
+            """);
+        }
+
+        if (features.Storage)
+        {
+            blocks.Add("""
+                    options.Packages.Add(new KernStoragePackage(storage =>
+                    {
+                        storage.PostgresConnectionString = databaseUrl;
+                        string? signingSecret = Environment.GetEnvironmentVariable("STORAGE_SIGNING_SECRET");
+                        storage.SigningSecret = !string.IsNullOrWhiteSpace(signingSecret)
+                            ? signingSecret
+                            : Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                        storage.UseInMemory();
+                    }));
+            """);
+        }
+
+        if (features.Redis)
+        {
+            blocks.Add("""
+                    if (redisUrl is not null)
+                    {
+                        options.Packages.Add(new KernRedisPackage(redis =>
+                        {
+                            redis.ConnectionString = redisUrl;
+                        }));
+                    }
+            """);
+        }
+
+        if (features.Admin)
+        {
+            blocks.Add("""
+                    options.Packages.Add(new KernAdminPackage(static admin =>
+                    {
+                        admin.AuthorizationPolicy = "KernAdmin";
+                        admin.Title = $"{AppName} Admin";
                     }));
             """);
         }

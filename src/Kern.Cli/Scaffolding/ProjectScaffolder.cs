@@ -11,11 +11,28 @@ public sealed record ScaffoldFeatures(
     bool Auth = false,
     bool Jobs = false,
     bool Realtime = false,
-    bool AI = false)
+    bool AI = false,
+    bool Redis = false,
+    bool Storage = false,
+    bool Mail = false,
+    bool Admin = false)
 {
     public static ScaffoldFeatures None { get; } = new();
 
-    public bool HasAny => Postgres || Auth || Jobs || Realtime || AI;
+    public static ScaffoldFeatures Full { get; } = new(
+        Postgres: true,
+        Auth: true,
+        Jobs: true,
+        Realtime: true,
+        AI: true,
+        Redis: true,
+        Storage: true,
+        Mail: true,
+        Admin: true);
+
+    public bool HasAny => Postgres || Auth || Jobs || Realtime || AI || Redis || Storage || Mail || Admin;
+
+    public bool NeedsDatabaseUrl => Postgres || Auth || Jobs || Realtime || AI || Storage;
 }
 
 /// <summary>

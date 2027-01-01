@@ -18,6 +18,10 @@ public enum MakeArtifactKind
     Seeder,
     Event,
     Listener,
+    Factory,
+    Policy,
+    Notification,
+    JobMiddleware,
 }
 
 /// <summary>
@@ -272,6 +276,10 @@ public static partial class MakeScaffolder
             MakeArtifactKind.Seeder => MakeTemplates.BuildSeeder(name, slug, rootNamespace),
             MakeArtifactKind.Event => MakeTemplates.BuildEvent(name, rootNamespace),
             MakeArtifactKind.Listener => MakeTemplates.BuildListener(name, rootNamespace),
+            MakeArtifactKind.Factory => MakeExtendedTemplates.BuildFactory(name, rootNamespace),
+            MakeArtifactKind.Policy => MakeExtendedTemplates.BuildPolicy(name, slug, rootNamespace),
+            MakeArtifactKind.Notification => MakeExtendedTemplates.BuildNotification(name, slug, rootNamespace),
+            MakeArtifactKind.JobMiddleware => MakeExtendedTemplates.BuildJobMiddleware(name, rootNamespace),
             _ => throw new InvalidOperationException($"Unsupported generator kind '{request.Kind}'."),
         };
     }

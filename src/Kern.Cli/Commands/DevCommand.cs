@@ -15,6 +15,12 @@ public sealed class DevCommandSettings : CommandSettings
     /// </summary>
     [CommandOption("--project <PATH>")]
     public string? Project { get; init; }
+
+    /// <summary>
+    /// Disable automatic <c>types:generate</c> regeneration on startup and C# file changes.
+    /// </summary>
+    [CommandOption("--no-types")]
+    public bool NoTypes { get; init; }
 }
 
 /// <summary>
@@ -22,6 +28,8 @@ public sealed class DevCommandSettings : CommandSettings
 /// </summary>
 public sealed class DevCommand : AsyncCommand<DevCommandSettings>
 {
+    private static readonly TimeSpan _typeRegenDebounce = TimeSpan.FromMilliseconds(400);
+
     private readonly IAnsiConsole _console;
     private readonly TimeProvider _timeProvider;
     private readonly Lock _outputLock = new();
@@ -55,7 +63,10 @@ public sealed class DevCommand : AsyncCommand<DevCommandSettings>
         string projectPath = discovery.ProjectPath;
         string projectDirectory = Path.GetDirectoryName(projectPath) ?? currentDirectory;
         bool hasPackageJson = File.Exists(Path.Combine(projectDirectory, "package.json"));
-        string modeLabel = hasPackageJson ? "Inertia / Hybrid" : "Blazor SSR (zero Node.js)";
+        bool watchTypes = hasPackageJson && !settings.NoTypes && HasTypesGenerateCommand(projectDirectory);
+        string modeLabel = hasPackageJson
+            ? (watchTypes ? "Inertia / Hybrid + TS auto-sync" : "Inertia / Hybrid")
+            : "Blazor SSR (zero Node.js)";
 
         WriteStartupPanel(Path.GetFileName(projectPath), modeLabel);
 
@@ -70,6 +81,15 @@ public sealed class DevCommand : AsyncCommand<DevCommandSettings>
 
         try
         {
+            if (watchTypes)
+            {
+                _ = await RunProcessAsync(
+                    CreateTypesGenerateStartInfo(projectPath, projectDirectory),
+                    "types",
+                    "yellow",
+                    linkedCts.Token);
+            }
+
             List<Task<int>> processTasks =
             [
                 RunProcessAsync(
@@ -88,6 +108,10 @@ public sealed class DevCommand : AsyncCommand<DevCommandSettings>
                     linkedCts.Token));
             }
 
+            Task? typesWatcherTask = watchTypes
+                ? WatchAndRegenerateTypesAsync(projectPath, projectDirectory, linkedCts.Token)
+                : null;
+
             Task<int> firstFinished = await Task.WhenAny(processTasks);
             int firstExitCode = await firstFinished;
 
@@ -97,6 +121,11 @@ public sealed class DevCommand : AsyncCommand<DevCommandSettings>
             }
 
             int[] exitCodes = await Task.WhenAll(processTasks);
+            if (typesWatcherTask is not null)
+            {
+                await typesWatcherTask;
+            }
+
             return linkedCts.IsCancellationRequested && cancellationToken.IsCancellationRequested
                 ? 0
                 : exitCodes.Length > 0 ? exitCodes[0] : firstExitCode;
@@ -108,6 +137,137 @@ public sealed class DevCommand : AsyncCommand<DevCommandSettings>
         finally
         {
             Console.CancelKeyPress -= OnCancelKeyPress;
+        }
+    }
+
+    public static bool HasTypesGenerateCommand(string projectDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(projectDirectory) || !Directory.Exists(projectDirectory))
+        {
+            return false;
+        }
+
+        string commandsDir = Path.Combine(projectDirectory, "Commands");
+        if (!Directory.Exists(commandsDir))
+        {
+            return false;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(commandsDir, "*.cs", SearchOption.AllDirectories))
+        {
+            string content = File.ReadAllText(file);
+            if (content.Contains("\"types:generate\"", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool ShouldTriggerTypeRegeneration(string? relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return false;
+        }
+
+        if (!relativePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string normalized = relativePath.Replace('\\', '/').TrimStart('/');
+        return !normalized.StartsWith("bin/", StringComparison.OrdinalIgnoreCase) &&
+               !normalized.StartsWith("obj/", StringComparison.OrdinalIgnoreCase) &&
+               !normalized.StartsWith("node_modules/", StringComparison.OrdinalIgnoreCase) &&
+               !normalized.StartsWith("wwwroot/", StringComparison.OrdinalIgnoreCase) &&
+               !normalized.Contains("/bin/", StringComparison.OrdinalIgnoreCase) &&
+               !normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static ProcessStartInfo CreateTypesGenerateStartInfo(string projectPath, string workingDirectory)
+    {
+        ProcessStartInfo startInfo = new("dotnet")
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        startInfo.ArgumentList.Add("run");
+        startInfo.ArgumentList.Add("--no-launch-profile");
+        startInfo.ArgumentList.Add("--project");
+        startInfo.ArgumentList.Add(projectPath);
+        startInfo.ArgumentList.Add("--");
+        startInfo.ArgumentList.Add("types:generate");
+        return startInfo;
+    }
+
+    private async Task WatchAndRegenerateTypesAsync(
+        string projectPath,
+        string projectDirectory,
+        CancellationToken cancellationToken)
+    {
+        using SemaphoreSlim signal = new(0, 1);
+        using FileSystemWatcher watcher = new(projectDirectory, "*.cs")
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.CreationTime,
+            EnableRaisingEvents = true,
+        };
+
+        void OnChanged(object? _, FileSystemEventArgs e)
+        {
+            if (ShouldTriggerTypeRegeneration(e.Name))
+            {
+                try
+                {
+                    if (signal.CurrentCount == 0)
+                    {
+                        signal.Release();
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Watcher shutting down.
+                }
+            }
+        }
+
+        watcher.Changed += OnChanged;
+        watcher.Created += OnChanged;
+        watcher.Renamed += OnChanged;
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await signal.WaitAsync(cancellationToken);
+                await Task.Delay(_typeRegenDebounce, _timeProvider, cancellationToken);
+                while (signal.CurrentCount > 0)
+                {
+                    await signal.WaitAsync(0, cancellationToken);
+                }
+
+                _ = await RunProcessAsync(
+                    CreateTypesGenerateStartInfo(projectPath, projectDirectory),
+                    "types",
+                    "yellow",
+                    cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on Ctrl+C / dev shutdown.
+        }
+        finally
+        {
+            watcher.EnableRaisingEvents = false;
+            watcher.Changed -= OnChanged;
+            watcher.Created -= OnChanged;
+            watcher.Renamed -= OnChanged;
         }
     }
 

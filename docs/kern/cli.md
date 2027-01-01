@@ -33,7 +33,8 @@ dotnet run --project src/Kern.Cli -- <command> [options]
 
 ```bash
 kern new <name> [-t|--template <TEMPLATE>] [-o|--output <DIR>] [--force] \
-  [--with-postgres] [--with-auth] [--with-jobs] [--with-realtime] [--with-ai]
+  [--with-postgres] [--with-auth] [--with-jobs] [--with-realtime] [--with-ai] \
+  [--with-redis] [--with-storage] [--with-mail] [--with-admin] [--preset minimal|full]
 ```
 
 - `<name>` — required; 1–64 characters, starts with a letter, contains only letters, digits, `.`, `_`, or `-`, and must not contain `..`, `/`, or `\`.
@@ -45,8 +46,13 @@ kern new <name> [-t|--template <TEMPLATE>] [-o|--output <DIR>] [--force] \
 - `--with-auth` — adds `Kern.Auth`, generates `Handlers/Auth/AuthHandler.cs`, maps `GET /api/auth/me` with `.RequireAuthorization()`, and registers `KernAuthPackage`.
 - `--with-realtime` — adds `Kern.Realtime` and registers public (`updates`) and fail-closed authenticated (`users:{userId}`) channels.
 - `--with-ai` — adds `Kern.AI`, generates a zero-key `Services/StarterChatClient.cs`, and registers `KernAIPackage`.
+- `--with-redis` — adds `Kern.Redis` and registers `KernRedisPackage` when `REDIS_URL` is set.
+- `--with-storage` — adds `Kern.Storage` with a safe in-memory development driver and `STORAGE_SIGNING_SECRET` wiring.
+- `--with-mail` — adds `Kern.Mail` with queued dispatch and a default sender address.
+- `--with-admin` — adds `Kern.Admin` with an explicit fail-closed `KernAdmin` authorization policy.
+- `--preset <minimal|full>` — `full` enables all `--with-*` batteries at once; unknown presets fail loudly.
 
-When one or more presets are enabled, `Bootstrap/AppOptions.cs` wires packages in safe order (`Data -> Jobs -> Auth -> Realtime -> AI -> Inertia`) and calls `services.AddValidation()` inside `ConfigureServices`. Apps fall back to zero-config in-memory stores whenever `DATABASE_URL` is unset.
+When one or more presets are enabled, `Bootstrap/AppOptions.cs` wires packages in safe order (`Data -> Jobs -> Mail -> Auth -> Realtime -> AI -> Storage -> Redis -> Admin -> Inertia`) and calls `services.AddValidation()` inside `ConfigureServices`. Apps fall back to zero-config in-memory stores whenever `DATABASE_URL` is unset.
 
 Validation collects all errors at once (`ProjectScaffolder.Validate`) and prints them in a red error panel with exit code `1`. Every generated file path is verified to remain inside the target directory. On success, `kern new` prints a `Spectre.Console` file `Tree` and a rounded `Next steps` panel with elapsed time from `TimeProvider`.
 
@@ -64,6 +70,13 @@ kern make:handler <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
 kern make:job <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
 kern make:workflow <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
 kern make:package <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:seeder <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:event <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:listener <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:factory <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:policy <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:notification <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
+kern make:job-middleware <name> [-o|--output <DIR>] [-p|--project <PATH>] [--force]
 ```
 
 - `<name>` — required; 1–64 characters, valid ASCII C# identifier starting with a letter, no path separators or traversal segments (`..`, `/`, `\`), and not a C# reserved or contextual keyword.
@@ -77,16 +90,23 @@ Generated files and registration snippets:
 - `make:job <Name>` — creates `Jobs/<Name>Job.cs` containing `<Name>Job : IKernJob` and `<Name>JobHandler : IKernJobHandler<<Name>Job>`.
 - `make:workflow <Name>` — creates `Workflows/<Name>Workflow.cs` containing `<Name>Workflow : IKernWorkflow` and `<Name>WorkflowHandler : IKernWorkflowHandler<<Name>Workflow>`.
 - `make:package <Name>` — creates `Packages/<Name>Options.cs`, `Packages/<Name>Validator.cs`, and `Packages/<Name>Package.cs` wired through `OnAfterRegister` and `registrar.AddProblem(...)`.
+- `make:seeder <Name>` — creates `Data/Seeders/<Name>Seeder.cs` implementing `IKernSeeder`.
+- `make:event <Name>` / `make:listener <Name>` — creates typed `IKernEvent` and `IKernEventListener<TEvent>` files under `Events/` and `Listeners/`.
+- `make:factory <Name>` — creates an immutable `KernFactory<T>` under `Tests/Factories/<Name>Factory.cs`.
+- `make:policy <Name>` — creates a fail-closed resource `AuthorizationHandler` under `Authorization/<Name>AuthorizationHandler.cs`.
+- `make:notification <Name>` — creates a multi-channel `INotification` under `Notifications/<Name>Notification.cs`.
+- `make:job-middleware <Name>` — creates a scoped `IKernJobMiddleware` under `Jobs/Middleware/<Name>JobMiddleware.cs`.
 
 ### `kern dev`
 
 ```bash
-kern dev [--project <PATH>]
+kern dev [--project <PATH>] [--no-types]
 ```
 
 - `--project <PATH>` — optional explicit path to a `.csproj` file. When omitted, the current directory must contain exactly one `.csproj` file.
+- `--no-types` — disable automatic `types:generate` synchronization on startup and C# file changes.
 
-`kern dev` starts `dotnet watch run --project <projectPath>` (output prefixed `[server]` in cyan). If `package.json` exists in the project directory, it also starts `npm run dev` (`npm.cmd` on Windows, prefixed `[vite]` in magenta). Standard error lines are prefixed in red. If either process exits, the other is cancelled and terminated (`Kill(entireProcessTree: true)`). `Ctrl+C` cancels cleanly.
+`kern dev` starts `dotnet watch run --project <projectPath>` (output prefixed `[server]` in cyan). If `package.json` exists in the project directory, it also starts `npm run dev` (`npm.cmd` on Windows, prefixed `[vite]` in magenta), and when a `types:generate` command is present under `Commands/` (unless `--no-types` is passed), automatically runs `types:generate` on startup and on debounced `.cs` file changes (prefixed `[types]` in yellow). Standard error lines are prefixed in red. If either process exits, the other is cancelled and terminated (`Kill(entireProcessTree: true)`). `Ctrl+C` cancels cleanly.
 
 ### `kern info`
 

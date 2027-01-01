@@ -85,12 +85,13 @@ internal static class InertiaTemplates
         string usings = PresetTemplates.BuildAppOptionsUsings(rootNamespace, features, includeInertia: true);
         string databaseUrlSetup = PresetTemplates.BuildDatabaseUrlSetup(features);
         string packageWiring = PresetTemplates.BuildPackageWiring(features);
+        string configureServicesBody = PresetTemplates.BuildConfigureServicesStatements(features);
         string configureServices = features.HasAny
-            ? """
+            ? $$"""
                         ConfigureServices = static services =>
                         {
                             // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
-                            services.AddValidation();
+                {{configureServicesBody}}
                         },
 
                 """

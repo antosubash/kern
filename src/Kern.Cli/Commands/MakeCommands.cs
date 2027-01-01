@@ -276,3 +276,47 @@ public sealed class MakeListenerCommand : MakeCommandBase
     {
     }
 }
+
+/// <summary>
+/// Generates an immutable <c>KernFactory&lt;T&gt;</c> under <c>Tests/Factories/</c>.
+/// </summary>
+public sealed class MakeFactoryCommand : MakeCommandBase
+{
+    public MakeFactoryCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.Factory)
+    {
+    }
+}
+
+/// <summary>
+/// Generates a fail-closed resource <c>AuthorizationHandler</c> under <c>Authorization/</c>.
+/// </summary>
+public sealed class MakePolicyCommand : MakeCommandBase
+{
+    public MakePolicyCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.Policy)
+    {
+    }
+}
+
+/// <summary>
+/// Generates a multi-channel <c>INotification</c> under <c>Notifications/</c>.
+/// </summary>
+public sealed class MakeNotificationCommand : MakeCommandBase
+{
+    public MakeNotificationCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.Notification)
+    {
+    }
+}
+
+/// <summary>
+/// Generates a scoped <c>IKernJobMiddleware</c> under <c>Jobs/Middleware/</c>.
+/// </summary>
+public sealed class MakeJobMiddlewareCommand : MakeCommandBase
+{
+    public MakeJobMiddlewareCommand(IAnsiConsole console, TimeProvider timeProvider)
+        : base(console, timeProvider, MakeArtifactKind.JobMiddleware)
+    {
+    }
+}

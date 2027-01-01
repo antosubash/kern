@@ -131,6 +131,7 @@ internal static class SsrTemplates
         string usings = PresetTemplates.BuildAppOptionsUsings(rootNamespace, features, includeInertia: false);
         string databaseUrlSetup = PresetTemplates.BuildDatabaseUrlSetup(features);
         string packageWiring = PresetTemplates.BuildPackageWiring(features);
+        string configureServicesBody = PresetTemplates.BuildConfigureServicesStatements(features);
 
         return $$"""
             {{usings}}
@@ -156,7 +157,7 @@ internal static class SsrTemplates
                         ConfigureServices = static services =>
                         {
                             // Call AddValidation in the app assembly so ValidationsGenerator emits metadata for app DTOs.
-                            services.AddValidation();
+            {{configureServicesBody}}
                         },
                     };
 

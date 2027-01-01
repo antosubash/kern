@@ -64,6 +64,36 @@ public sealed class NewCommandSettings : CommandSettings
     /// </summary>
     [CommandOption("--with-ai")]
     public bool WithAI { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Redis</c> when <c>REDIS_URL</c> is configured.
+    /// </summary>
+    [CommandOption("--with-redis")]
+    public bool WithRedis { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Storage</c> with safe defaults and in-memory development driver.
+    /// </summary>
+    [CommandOption("--with-storage")]
+    public bool WithStorage { get; init; }
+
+    /// <summary>
+    /// Wire <c>Kern.Mail</c> with queued dispatch and in-memory development transport.
+    /// </summary>
+    [CommandOption("--with-mail")]
+    public bool WithMail { get; init; }
+
+    /// <summary>
+    /// Wire fail-closed <c>Kern.Admin</c> operational dashboard and <c>KernAdmin</c> policy.
+    /// </summary>
+    [CommandOption("--with-admin")]
+    public bool WithAdmin { get; init; }
+
+    /// <summary>
+    /// Optional starter preset (<c>minimal</c> or <c>full</c>).
+    /// </summary>
+    [CommandOption("--preset <PRESET>")]
+    public string? Preset { get; init; }
 }
 
 /// <summary>
@@ -97,15 +127,12 @@ public sealed partial class NewCommand : AsyncCommand<NewCommandSettings>
     {
         string template = ResolveTemplate(settings.Template);
         string targetDirectory = ResolveTargetDirectory(settings);
-        ScaffoldFeatures features = new(
-            Postgres: settings.WithPostgres,
-            Auth: settings.WithAuth,
-            Jobs: settings.WithJobs,
-            Realtime: settings.WithRealtime,
-            AI: settings.WithAI);
+
+        List<string> presetErrors = [];
+        ScaffoldFeatures features = ResolveFeatures(settings, presetErrors);
 
         ScaffoldRequest request = new(settings.Name, template, targetDirectory, settings.Force, features);
-        IReadOnlyList<string> errors = ProjectScaffolder.Validate(request);
+        List<string> errors = [.. presetErrors, .. ProjectScaffolder.Validate(request)];
         if (errors.Count > 0)
         {
             ConsolePanels.WriteError(_console, "Cannot scaffold project", errors);
@@ -147,6 +174,39 @@ public sealed partial class NewCommand : AsyncCommand<NewCommandSettings>
             });
 
         return _console.Prompt(prompt);
+    }
+
+    private static ScaffoldFeatures ResolveFeatures(NewCommandSettings settings, List<string> errors)
+    {
+        ScaffoldFeatures baseFeatures = ScaffoldFeatures.None;
+
+        if (settings.Preset is not null)
+        {
+            string normalized = settings.Preset.Trim();
+            if (string.Equals(normalized, "full", StringComparison.OrdinalIgnoreCase))
+            {
+                baseFeatures = ScaffoldFeatures.Full;
+            }
+            else if (string.Equals(normalized, "minimal", StringComparison.OrdinalIgnoreCase))
+            {
+                baseFeatures = ScaffoldFeatures.None;
+            }
+            else
+            {
+                errors.Add($"Unsupported preset '{settings.Preset}'. Supported presets are 'minimal' and 'full'.");
+            }
+        }
+
+        return new ScaffoldFeatures(
+            Postgres: baseFeatures.Postgres || settings.WithPostgres,
+            Auth: baseFeatures.Auth || settings.WithAuth,
+            Jobs: baseFeatures.Jobs || settings.WithJobs,
+            Realtime: baseFeatures.Realtime || settings.WithRealtime,
+            AI: baseFeatures.AI || settings.WithAI,
+            Redis: baseFeatures.Redis || settings.WithRedis,
+            Storage: baseFeatures.Storage || settings.WithStorage,
+            Mail: baseFeatures.Mail || settings.WithMail,
+            Admin: baseFeatures.Admin || settings.WithAdmin);
     }
 
     private static string ResolveTargetDirectory(NewCommandSettings settings)

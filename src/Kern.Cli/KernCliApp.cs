@@ -24,6 +24,10 @@ public static class KernCliApp
             "make:seeder",
             "make:event",
             "make:listener",
+            "make:factory",
+            "make:policy",
+            "make:notification",
+            "make:job-middleware",
             "-h",
             "--help",
             "-v",
@@ -109,6 +113,22 @@ public static class KernCliApp
             config.AddCommand<MakeListenerCommand>("make:listener")
                 .WithDescription("Generate a typed IKernEventListener<TEvent> under Listeners/")
                 .WithExample("make:listener", "SendOrderReceipt");
+
+            config.AddCommand<MakeFactoryCommand>("make:factory")
+                .WithDescription("Generate an immutable KernFactory<T> under Tests/Factories/")
+                .WithExample("make:factory", "Order");
+
+            config.AddCommand<MakePolicyCommand>("make:policy")
+                .WithDescription("Generate a fail-closed resource AuthorizationHandler under Authorization/")
+                .WithExample("make:policy", "Order");
+
+            config.AddCommand<MakeNotificationCommand>("make:notification")
+                .WithDescription("Generate a multi-channel INotification under Notifications/")
+                .WithExample("make:notification", "OrderShipped");
+
+            config.AddCommand<MakeJobMiddlewareCommand>("make:job-middleware")
+                .WithDescription("Generate a scoped IKernJobMiddleware under Jobs/Middleware/")
+                .WithExample("make:job-middleware", "AuditLogging");
 
             config.AddCommand<DevCommand>("dev")
                 .WithDescription("Run the development server (and Vite when present)")

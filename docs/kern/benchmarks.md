@@ -93,6 +93,6 @@ Recorded with .NET 11 (`net11.0|x64`), Release configuration, `-parallelMode non
 ## Key Takeaways & Follow-Up Notes
 
 - **Full `Kern.Playground` overhead is minimal:** With all Playground packages wired in `AppOptions.Create()`, plain `GET /api/ping` median latency is `0.2340 ms` vs `0.1173 ms` raw (`1.16x` total wall time, well under the `25.0x` ceiling).
-- **API-token `last_used_at` throttling pays off:** In PostgreSQL mode, the steady-state read-only `SELECT` path (`p50=17.44 ms`) is `1.68x` faster than first-use requests (`p50=29.95 ms`), which execute a second `UPDATE` round-trip. A future follow-up could collapse the cold-write branch into a single conditional CTE/upsert statement to eliminate the extra round-trip on first use.
+- **API-token `last_used_at` throttling pays off:** In PostgreSQL mode, `PostgresApiTokenStore.GetActiveByHashAsync` uses a single conditional writable CTE so steady-state hits stay zero-write (no row lock or WAL) while cold/first-use touches complete in one database round-trip (cutting the first-use vs steady-state ratio from `1.68x` to `1.29x`).
 - **Redis vs PostgreSQL for hot state:** On the same host under load, Redis outperformed PostgreSQL by roughly `26x` on session lookups, `36–53x` on L2 cache reads, and `46x` on fixed-window rate-limit decisions.
 - **Storage signed URLs stay sub-millisecond:** Local HMAC-SHA256 signing (`InMemoryStorage` / `LocalFileStorage`) runs at ~`0.010 ms` `p50`; `AWSSDK.S3` SigV4 presigning runs at ~`0.13–0.14 ms` `p50` completely offline.

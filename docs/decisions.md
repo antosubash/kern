@@ -507,6 +507,11 @@ All packages are widely used, actively released within the last 12 months, and p
   - *Writing custom `DelegatingHandler` retry/circuit-breaker loops:* Reinvents `Microsoft.Extensions.Http.Resilience` / Polly v8 and violates Rules 5 & 8.
   - *Retrying non-idempotent `POST` requests blindly inside SMS, HTTP mail, and webhook HTTP handlers:* Risks duplicate messages or webhook deliveries when durable `Kern.Jobs` retries already manage backoff safely.
 
+### 66. Lightweight API Versioning & Multi-Document OpenAPI 3.1 (`Kern.Core.Routing`, `Kern.Core.OpenApi`) (Rules 5, 8, 10, 11 & 14)
+- **Decision:** Build Minimal API versioned route groups (`MapApiVersion("v1", ...)`) and multi-document OpenAPI 3.1 (`KernOpenApiOptions.AddDocument(...)`, `ApiVersion` filtering, and `openapi:export --all --output <dir>`) directly on ASP.NET Core `MapGroup` + `Microsoft.AspNetCore.OpenApi` with **zero new NuGet packages and zero new packable projects**. Pre-format `API-Version`, RFC 8594 `Deprecation`, `Sunset` (UTC IMF-fixdate), and `Link: <uri>; rel="successor-version"` headers once at startup for zero per-request allocation, reject invalid version tokens or header-injection characters loudly, mark deprecated operations in OpenAPI via `KernResponseOperationTransformer`, and validate duplicate OpenAPI document names/paths at startup.
+- **Rejected packages & ideas:**
+  - *Adding `Asp.Versioning.Http` / `Asp.Versioning.Http.Client`:* Heavyweight multi-package dependency duplicating Minimal API `MapGroup` + `Microsoft.AspNetCore.OpenApi` named documents for URL-prefix versioned monolith APIs (Rule 5).
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

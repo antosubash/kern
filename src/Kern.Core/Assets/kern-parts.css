@@ -1,0 +1,454 @@
+/* Shared UI parts for Kern modules: buttons, forms, notices, cards, responsive tables,
+   segmented stat strips, zero-JS inline SVG charts, and rank bars.
+   Built on /_kern/theme.css and kern-frame.css tokens. */
+.muted {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.mono {
+  font-family: var(--kern-font-mono);
+  font-size: 0.875em;
+}
+
+.num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.crumb {
+  margin: 0 0 0.75rem;
+  font-size: 0.9375rem;
+}
+
+.crumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  text-decoration: none;
+  color: var(--soft);
+}
+
+.crumb a:hover {
+  color: var(--main);
+}
+
+/* Controls & Buttons (48px on phones, 44px on tablet/desktop) */
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  min-width: 2.75rem;
+  padding: 0.55rem 1.1rem;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--on-main);
+  background: var(--main);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button:hover,
+.button:hover {
+  background: var(--main-hover);
+}
+
+button.quiet,
+.button.quiet {
+  color: var(--text);
+  background: var(--card);
+  border-color: var(--field-line);
+}
+
+button.quiet:hover,
+.button.quiet:hover {
+  background: var(--subtle);
+}
+
+button.danger,
+.button.danger {
+  color: var(--on-bad);
+  background: var(--bad);
+}
+
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Form fields: >= 16px on phones to prevent iOS auto-zoom */
+label {
+  display: block;
+  font-weight: 600;
+  margin-block-end: 0.375rem;
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.625rem 0.875rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+}
+
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.field {
+  margin-block-end: 1.25rem;
+}
+
+.hint {
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+
+.wrong {
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bad);
+}
+
+/* Notices & Banners */
+.notice,
+.problem {
+  margin: 0 0 1rem;
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius);
+  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.notice {
+  background: var(--good-back);
+  color: var(--good);
+}
+
+.notice.warn {
+  background: var(--warn-back);
+  color: var(--warn);
+}
+
+.problem {
+  background: var(--bad-back);
+  color: var(--bad);
+}
+
+/* Status Pills (word + tint, never color alone) */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.1875rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  background: var(--subtle);
+  color: var(--soft);
+}
+
+.state.good {
+  background: var(--good-back);
+  color: var(--good);
+}
+
+.state.warn {
+  background: var(--warn-back);
+  color: var(--warn);
+}
+
+.state.bad {
+  background: var(--bad-back);
+  color: var(--bad);
+}
+
+.state.info {
+  background: var(--main-back);
+  color: var(--main);
+}
+
+/* Cards & Panels */
+.card,
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  margin-block-end: 1.25rem;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.card {
+  padding: 1.25rem;
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.875rem 1.125rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.panel-body {
+  padding: 1.125rem;
+}
+
+.panels {
+  display: grid;
+  gap: 1rem;
+}
+
+.nothing {
+  padding: 1.25rem;
+  color: var(--soft);
+}
+
+.nothing p {
+  margin: 0 0 0.75rem;
+}
+
+.nothing p:last-child {
+  margin-block-end: 0;
+}
+
+/* Segmented Stats Strip (2-up on phones, 1 row on tablet/desktop) */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  margin: 0 0 1.25rem;
+  overflow: hidden;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.stats div {
+  flex: 1 0 40%;
+  padding: 0.875rem 1rem;
+  background: var(--card);
+  min-width: 0;
+}
+
+.stats dt {
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+
+.stats dd {
+  margin: 0.125rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stats .is-bad {
+  color: var(--bad);
+}
+
+.stats .is-good {
+  color: var(--good);
+}
+
+.stats .note {
+  display: block;
+  margin-block-start: 0.125rem;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--soft);
+}
+
+/* Tables (scrollable inside their own container, never overflowing 320px page) */
+.scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+th,
+td {
+  padding: 0.625rem 0.875rem;
+  border-block-start: 1px solid var(--line);
+  vertical-align: top;
+}
+
+thead tr:first-child th {
+  border-block-start: 0;
+}
+
+th {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--soft);
+  background: var(--subtle);
+  white-space: nowrap;
+}
+
+tbody tr:hover {
+  background: color-mix(in oklab, var(--subtle) 50%, transparent);
+}
+
+/* Zero-JS inline SVG charts and rank bars */
+.chart {
+  display: block;
+  width: 100%;
+  height: 8rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.chart-bar {
+  fill: color-mix(in srgb, var(--main) 45%, var(--card));
+}
+
+.chart-part,
+.has-errors .chart-bar {
+  fill: var(--main);
+}
+
+.has-errors .chart-part {
+  fill: var(--bad);
+}
+
+.rank {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  padding-block: 0.625rem;
+}
+
+.rank li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.rank-bar {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  border-radius: 99px;
+  fill: var(--subtle);
+}
+
+.rank-bar .is {
+  fill: var(--main);
+}
+
+/* Sticky Save Bar on Phone Forms */
+.save-bar {
+  display: flex;
+  gap: 0.75rem;
+  margin-inline: calc(-1 * max(1rem, var(--safe-start))) calc(-1 * max(1rem, var(--safe-end)));
+  margin-block: 1.5rem 0;
+  padding-block: 0.625rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-inline: max(1rem, var(--safe-start)) max(1rem, var(--safe-end));
+  background: var(--card);
+  border-block-start: 1px solid var(--line);
+}
+
+.save-bar button {
+  flex: 1;
+}
+
+@media (min-width: 40rem) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select,
+  button,
+  .button {
+    min-height: 2.75rem;
+  }
+
+  .card {
+    padding: 1.75rem;
+  }
+
+  .buttons {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.875rem;
+  }
+
+  .stats div {
+    flex-basis: 16%;
+  }
+
+  .stats dd {
+    font-size: 1.75rem;
+  }
+
+  .chart {
+    height: 11rem;
+  }
+
+  .save-bar {
+    position: static;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+
+  .save-bar button {
+    flex: none;
+  }
+}
+
+@media (min-width: 64rem) {
+  .panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
+
+  .panel.wide {
+    grid-column: 1 / -1;
+  }
+}

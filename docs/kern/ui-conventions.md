@@ -30,9 +30,9 @@ All colors support both `@media (prefers-color-scheme: dark)` and explicit `[dat
 ## Responsive Breakpoints & Touch Targets (`KernUiConventions`)
 
 - **Phone:** `360px` (`PhoneBreakpointPx`) — single-column flow, zero horizontal page overflow, touch enabled.
-- **Tablet:** `768px` (`TabletBreakpointPx`) — expanded container padding.
-- **Desktop:** `1280px` (`DesktopBreakpointPx`) — max container width `78rem`.
-- **Touch targets:** Minimum `24×24px` (`MinTouchTargetPx`), recommended/default `40px` (`RecommendedTouchTargetPx`, `--kern-touch-target: 2.5rem`).
+- **Tablet:** `640px` (`40rem`, `TabletBreakpointPx`) — left icon rail (`5.75rem`) and expanded container padding.
+- **Desktop:** `1024px` (`64rem`, `DesktopBreakpointPx`) — grouped sidebar (`15.5rem`) and two-column panels.
+- **Touch targets:** Minimum `44px` (`MinTouchTargetPx`), recommended `48px` on phones (`RecommendedTouchTargetPx`). See `docs/design.md` for all 22 design rules.
 - **Wide tables:** Always wrap tables in `.kern-table-wrapper` (`overflow-x: auto`, `role="region"`, `tabindex="0"`) so wide data scrolls inside its own box instead of overflowing the viewport.
 - **Long unbroken strings:** Apply `.kern-wrap` (`overflow-wrap: anywhere`) to titles, route patterns, IDs, and diagnostic text.
 

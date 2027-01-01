@@ -11,7 +11,11 @@ namespace Kern.Core.UI;
 /// </summary>
 public sealed class KernUiContext
 {
-    public KernUiContext(CultureInfo culture, TimeZoneInfo timeZone, string? cspNonce = null)
+    public KernUiContext(
+        CultureInfo culture,
+        TimeZoneInfo timeZone,
+        string? cspNonce = null,
+        string? themeMode = null)
     {
         ArgumentNullException.ThrowIfNull(culture);
         ArgumentNullException.ThrowIfNull(timeZone);
@@ -19,6 +23,7 @@ public sealed class KernUiContext
         Culture = culture;
         TimeZone = timeZone;
         CspNonce = string.IsNullOrWhiteSpace(cspNonce) ? null : cspNonce;
+        ThemeMode = KernThemePreference.IsExplicitMode(themeMode) ? themeMode! : string.Empty;
     }
 
     public static KernUiContext Default => new(CultureInfo.CurrentUICulture, TimeZoneInfo.Utc);
@@ -28,6 +33,10 @@ public sealed class KernUiContext
     public TimeZoneInfo TimeZone { get; }
 
     public string? CspNonce { get; }
+
+    public string ThemeMode { get; }
+
+    public string HtmlDir => Culture.TextInfo.IsRightToLeft ? "rtl" : "ltr";
 
     public string TimeZoneLabel => TimeZone.Id;
 
@@ -64,7 +73,8 @@ public sealed class KernUiContext
             httpContext.Request.Cookies,
             httpContext.Request.Headers);
 
-        return new KernUiContext(culture, timeZone, KernCspNonce.Get(httpContext));
+        string themeMode = KernThemePreference.Resolve(httpContext);
+        return new KernUiContext(culture, timeZone, KernCspNonce.Get(httpContext), themeMode);
     }
 
     public static TimeZoneInfo ResolveTimeZone(

@@ -20,7 +20,7 @@ public sealed class KernUiBuilder
 /// Registers shared Rule 16 UI assets (<c>/vendor/kern-ui/kern-ui.css</c>, <c>kern-frame.css</c>,
 /// <c>kern-parts.css</c>), brand token stylesheet (<c>/_kern/theme.css</c>), arrival motif
 /// (<c>/_kern/kolam.svg</c>), and scoped <see cref="KernUiContext"/> services.
-/// Idempotent when installed alongside packages such as <c>Kern.Contrib.Admin</c>.
+/// Idempotent when installed alongside contrib packages such as <c>Kern.Contrib.Admin</c>.
 /// </summary>
 public sealed class KernUiPackage : IKernPackage
 {

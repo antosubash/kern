@@ -32,7 +32,7 @@ public sealed class AttachmentsPlaywrightUiTests
         CancellationToken ct = TestContext.Current.CancellationToken;
         KernOptions options = AppOptions.Create();
         options.EnableStaticAssets = false;
-        AdminPlaywrightUiTests.ConfigurePlaygroundStaticFiles(options);
+        PlaygroundStaticFilesHelper.ConfigurePlaygroundStaticFiles(options);
         options.ConfigureBuilder += static builder => builder.WebHost.UseUrls("http://127.0.0.1:0");
 
         await using WebApplication app = KernApp.Build([], options);

@@ -76,4 +76,4 @@ Attach `KernAuditSaveChangesInterceptor` (registered scoped by `AddKernAudit`) t
 
 - `audit:list [--action <action>] [--outcome <success|denied|failure>] [--limit <1-500>]` — displays recent redacted events with shortened SHA-256 hashes.
 - `audit:prune [--older-than <Nd|Nh|Nm>] --force` — prunes events older than the retention window (refuses destructive deletion without `--force`).
-- `Kern.Admin` automatically renders a read-only redacted **Audit trail** section with 24-hour counts and recent events when `IKernAuditLog` is registered.
+- `Kern.Contrib.Admin` (in [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib)) automatically renders a read-only redacted **Audit trail** section with 24-hour counts and recent events when `IKernAuditLog` is registered.

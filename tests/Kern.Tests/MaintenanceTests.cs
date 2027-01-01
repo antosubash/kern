@@ -3,7 +3,6 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using Kern.Admin;
 using Kern.Core;
 using Kern.Core.Maintenance;
 using Kern.Core.Maintenance.Commands;
@@ -260,58 +259,6 @@ public sealed class MaintenanceTests
         await maintenance.DisableAsync(ct);
         Assert.Equal(1, await worker.ProcessOnceAsync(cancellationToken: ct));
         Assert.Equal(2, counter.Count);
-    }
-
-    [Fact]
-    public async Task AdminDashboard_DisplaysRedactedMaintenanceBanner_WithoutSecretOrHash()
-    {
-        CancellationToken ct = TestContext.Current.CancellationToken;
-        KernOptions options = new()
-        {
-            EnableStaticAssets = false,
-            ConfigureBuilder = static builder => builder.WebHost.UseTestServer(),
-        };
-        options.Packages.Add(new TestAuthPackage());
-        options.Packages.Add(new KernUiPackage());
-        options.Packages.Add(new KernMaintenancePackage(static m =>
-        {
-            m.CacheTtl = TimeSpan.Zero;
-            m.BypassAuthorizationPolicy = "KernAdmin";
-        }));
-        options.Packages.Add(new KernAdminPackage(static admin => admin.AuthorizationPolicy = "KernAdmin"));
-
-        await using WebApplication app = KernApp.Build([], options);
-        await app.StartAsync(ct);
-        using HttpClient client = app.GetTestClient();
-
-        IKernMaintenanceService maintenance = app.Services.GetRequiredService<IKernMaintenanceService>();
-        MaintenanceState state = await maintenance.EnableAsync(
-            new MaintenanceEnableRequest(90, "Admin banner check", _validSecret, PauseQueueWorkers: true),
-            ct);
-
-        using HttpRequestMessage htmlReq = new(HttpMethod.Get, "/_kern/admin");
-        htmlReq.Headers.Add("X-Test-Role", "Admin");
-        HttpResponseMessage htmlResp = await client.SendAsync(htmlReq, ct);
-        Assert.Equal(HttpStatusCode.OK, htmlResp.StatusCode);
-        string html = await htmlResp.Content.ReadAsStringAsync(ct);
-        Assert.Contains("Maintenance mode active", html, StringComparison.Ordinal);
-        Assert.Contains("paused", html, StringComparison.Ordinal);
-        Assert.DoesNotContain(_validSecret, html, StringComparison.Ordinal);
-        Assert.DoesNotContain(state.BypassSecretHash!, html, StringComparison.Ordinal);
-
-        using HttpRequestMessage jsonReq = new(HttpMethod.Get, "/_kern/admin/api/snapshot");
-        jsonReq.Headers.Add("X-Test-Role", "Admin");
-        HttpResponseMessage jsonResp = await client.SendAsync(jsonReq, ct);
-        Assert.Equal(HttpStatusCode.OK, jsonResp.StatusCode);
-        string json = await jsonResp.Content.ReadAsStringAsync(ct);
-        Assert.DoesNotContain(_validSecret, json, StringComparison.Ordinal);
-        Assert.DoesNotContain(state.BypassSecretHash!, json, StringComparison.Ordinal);
-        using JsonDocument doc = JsonDocument.Parse(json);
-        JsonElement maintEl = doc.RootElement.GetProperty("maintenance");
-        Assert.True(maintEl.GetProperty("available").GetBoolean());
-        Assert.True(maintEl.GetProperty("isEnabled").GetBoolean());
-        Assert.True(maintEl.GetProperty("pauseQueueWorkers").GetBoolean());
-        Assert.Equal(90, maintEl.GetProperty("retryAfterSeconds").GetInt32());
     }
 
     [Fact]

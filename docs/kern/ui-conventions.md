@@ -63,7 +63,7 @@ Use `KernConflictProblem.Create(...)` to return standardized HTTP `409 Conflict`
 ## Packages Reusing Rule 16
 
 - `samples/Kern.Playground` (`/ssr` page and `wwwroot/css/kern.css` alias `--kern-*` tokens and use `KernUiContext`).
-- `src/Kern.Admin` (`/_kern/admin` dashboard and access-denied page load `/vendor/kern-ui/kern-ui.css` and format timestamps with `KernUiContext`).
+- `Kern.Contrib.Admin` in [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib) (`/_kern/admin` dashboard and access-denied page load `/vendor/kern-ui/kern-ui.css` and format timestamps with `KernUiContext`).
 
 ## Stateless Multi-Node Flash Messages (`IKernFlash` & `KernFlashBanner`)
 

@@ -1,0 +1,2 @@
+- Established the Core vs. Contrib boundary in `RULES.md`, `AGENTS.md`, `README.md`, `docs/decisions.md`, and `docs/kern/packages.md`.
+- Extracted `Kern.Admin` out of `antosubash/kern` into the official [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib) repository as `Kern.Contrib.Admin` (keeping `Kern.Core.UI` Rule 16 primitives in `Kern.Core`).

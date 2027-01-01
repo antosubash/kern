@@ -158,7 +158,7 @@ public sealed class VerifyRunnerAndCommandTests
         KernOptions options = AppOptions.Create();
         options.Console = console;
         options.EnableStaticAssets = false;
-        AdminPlaywrightUiTests.ConfigurePlaygroundStaticFiles(options);
+        PlaygroundStaticFilesHelper.ConfigurePlaygroundStaticFiles(options);
 
         int exitCode = await KernApp.RunAsync(["verify", "--json"], options, TestContext.Current.CancellationToken);
 

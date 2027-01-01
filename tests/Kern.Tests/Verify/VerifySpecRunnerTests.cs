@@ -183,7 +183,7 @@ public sealed class VerifySpecRunnerTests : IDisposable
         KernOptions options = AppOptions.Create();
         options.Console = console;
         options.EnableStaticAssets = false;
-        AdminPlaywrightUiTests.ConfigurePlaygroundStaticFiles(options);
+        PlaygroundStaticFilesHelper.ConfigurePlaygroundStaticFiles(options);
 
         int exitCode = await KernApp.RunAsync(["verify", "--category", "Spec", "--json"], options, TestContext.Current.CancellationToken);
 

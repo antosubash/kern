@@ -1,4 +1,3 @@
-using Kern.Admin;
 using Kern.AI;
 using Kern.AI.Tools;
 using Kern.Core;
@@ -75,11 +74,6 @@ public static partial class AppOptions
         options.Packages.Add(new KernUiPackage(new KernBrand
         {
             Name = "Kern Playground",
-        }));
-        options.Packages.Add(new KernAdminPackage(static admin =>
-        {
-            admin.AuthorizationPolicy = "KernAdmin";
-            admin.Title = "Kern Playground Admin";
         }));
         options.Packages.Add(new KernOpenApiPackage(static openApi =>
         {

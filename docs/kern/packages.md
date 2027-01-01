@@ -134,9 +134,9 @@ await app.StartAsync(cancellationToken);
 using HttpClient client = app.GetTestClient();
 ```
 
-## First-Party Packages
+## First-Party Core Packages
 
-Kern ships 18 packable `Kern.*` packages:
+Kern ships 17 packable `Kern.*` core framework packages:
 
 | Package | Role / Entry Point | Guide |
 | --- | --- | --- |
@@ -154,7 +154,14 @@ Kern ships 18 packable `Kern.*` packages:
 | `Kern.RateLimiting` | Distributed ASP.NET Core `RateLimiter` (`KernRateLimitingPackage`) | [Rate Limiting](rate-limiting.md) |
 | `Kern.Storage` | Object/file storage with S3, local, and in-memory drivers (`KernStoragePackage`) | [Object & File Storage](storage.md) |
 | `Kern.Redis` | Optional `StackExchange.Redis` backplane drivers (`KernRedisPackage`) | [Redis Backplane Drivers](redis.md) |
-| `Kern.Admin` | Fail-closed zero-JS Blazor SSR operational dashboard (`KernAdminPackage`) | [Operational Dashboard](admin.md) |
 | `Kern.Testing` | Integration testing harness, isolated Postgres, fake assertions, and Inertia helpers (`KernTestApp<TEntryPoint>`) | [Testing Helpers](testing.md) |
 | `Kern.Verify` | Verification framework, auth matrix, specs, and Playwright checks (`KernVerifyPackage`) | [Verification Framework](verification.md) |
 | `Kern.Cli` | The `kern` global `dotnet tool` (`new`, `make:*`, `dev`, `info`, `verify`) | [CLI Reference](cli.md) |
+
+## Official Contrib Packages (`antosubash/kern-contrib`)
+
+Feature-specific and domain-specific packages that ship their own opinionated UIs, routes, CSS, or vertical domain tables live in [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib) as independent `Kern.Contrib.*` NuGet packages built strictly on `Kern.*` public APIs:
+
+| Package | Role / Entry Point | Guide |
+| --- | --- | --- |
+| `Kern.Contrib.Admin` | Fail-closed zero-JS Blazor SSR operational dashboard and control plane (`KernAdminPackage`) | [kern-contrib/docs/admin.md](https://github.com/antosubash/kern-contrib/blob/main/docs/admin.md) |

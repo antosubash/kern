@@ -22,6 +22,9 @@ public static class AdminVerification
                 matrix.IgnoredRoutePrefixes.Add("/_kern/realtime");
             }
 
+            matrix.AllowAnonymous("GET", KernThemeStylesheet.AssetPath);
+            matrix.AllowAnonymous("GET", KernKolam.AssetPath);
+
             matrix.RequireRoles(
                 "GET",
                 KernAdminOptions.DefaultRoutePrefix,

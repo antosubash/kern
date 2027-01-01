@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kern.Cache;
+using Kern.Jobs;
 using Kern.RateLimiting;
 using Kern.Realtime;
 using Kern.Redis.Drivers;
@@ -246,6 +248,172 @@ public sealed class RedisSoakTests
         {
             await DeletePrefixedKeysAsync(connection, $"{{{prefix}:cache}}:*");
             await DeletePrefixedKeysAsync(connection, $"{{{prefix}:auth}}:*");
+        }
+    }
+
+    [Fact]
+    public async Task RedisQueueDriver_LargeBacklogConcurrentWorkersAndStaleLeaseFencing_DrainsExactlyOnce()
+    {
+        string redisUrl = GetRedisConnectionStringOrSkip();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        string prefix = $"soakjq{Guid.NewGuid():N}";
+        const string queue = "soak";
+        const int totalJobs = 300;
+        const int workerCount = 4;
+        const int staleFenceJobs = 20;
+
+        await using ConnectionMultiplexer connection = await ConnectionMultiplexer.ConnectAsync(redisUrl);
+        await using RedisQueueDriver driver = new(connection, TimeProvider.System, prefix, useClientClock: false);
+
+        try
+        {
+            await driver.EnsureSchemaAsync(cancellationToken);
+
+            // Part 1: Large backlog drained by concurrent workers.
+            long pushStart = Stopwatch.GetTimestamp();
+            QueueEnqueueItem[] batchItems = new QueueEnqueueItem[totalJobs];
+            for (int i = 0; i < totalJobs; i++)
+            {
+                batchItems[i] = new QueueEnqueueItem(
+                    queue,
+                    "soak.redis.item",
+                    JsonSerializer.Serialize(new { index = i }),
+                    MaxAttempts: 3,
+                    TimeSpan.Zero,
+                    DeduplicationKey: $"redis-soak-{i}");
+            }
+
+            int pushed = await driver.PushBulkAsync(batchItems, cancellationToken);
+            Assert.Equal(totalJobs, pushed);
+            double pushMs = Stopwatch.GetElapsedTime(pushStart).TotalMilliseconds;
+
+            ConcurrentDictionary<int, int> executions = new();
+            int completed = 0;
+            long drainStart = Stopwatch.GetTimestamp();
+
+            Task[] workers = new Task[workerCount];
+            for (int w = 0; w < workerCount; w++)
+            {
+                string workerId = $"redis-worker-{w}";
+                workers[w] = Task.Run(async () =>
+                {
+                    while (Volatile.Read(ref completed) < totalJobs)
+                    {
+                        IReadOnlyList<ReservedJob> claimed = await driver.ReserveBatchAsync(
+                            queue,
+                            batchSize: 16,
+                            lease: TimeSpan.FromSeconds(15),
+                            workerId,
+                            cancellationToken);
+
+                        if (claimed.Count == 0)
+                        {
+                            await Task.Delay(TimeSpan.FromMilliseconds(5), cancellationToken);
+                            continue;
+                        }
+
+                        foreach (ReservedJob job in claimed)
+                        {
+                            using JsonDocument doc = JsonDocument.Parse(job.PayloadJson);
+                            int index = doc.RootElement.GetProperty("index").GetInt32();
+                            executions.AddOrUpdate(index, 1, static (_, count) => count + 1);
+                            Assert.True(await driver.AckAsync(job.Id, job.LeaseToken, cancellationToken));
+                            Interlocked.Increment(ref completed);
+                        }
+                    }
+                }, cancellationToken);
+            }
+
+            await Task.WhenAll(workers);
+            double drainMs = Stopwatch.GetElapsedTime(drainStart).TotalMilliseconds;
+
+            Assert.Equal(totalJobs, executions.Count);
+            Assert.All(executions.Values, static count => Assert.Equal(1, count));
+            QueueSizes sizesAfterDrain = await driver.GetSizesAsync(queue, cancellationToken);
+            Assert.Equal(0, sizesAfterDrain.Pending);
+            Assert.Equal(0, sizesAfterDrain.Reserved);
+
+            // Part 2: Killed workers and stale-lease fencing.
+            for (int i = 0; i < staleFenceJobs; i++)
+            {
+                QueueEnqueueResult enqueued = await driver.PushAsync(
+                    new QueueEnqueueItem(queue, "soak.redis.fence", $"{{\"id\":{i}}}", MaxAttempts: 3, TimeSpan.Zero, null),
+                    cancellationToken);
+                Assert.True(enqueued.Enqueued);
+            }
+
+            IReadOnlyList<ReservedJob> killedWorkerLeases = await driver.ReserveBatchAsync(
+                queue,
+                batchSize: staleFenceJobs,
+                lease: TimeSpan.FromMilliseconds(150),
+                "killed-worker",
+                cancellationToken);
+            Assert.Equal(staleFenceJobs, killedWorkerLeases.Count);
+
+            await Task.Delay(TimeSpan.FromMilliseconds(260), cancellationToken);
+            int reaped = await driver.ReapExpiredLeasesAsync(cancellationToken);
+            Assert.Equal(staleFenceJobs, reaped);
+
+            IReadOnlyList<ReservedJob> healthyLeases = await driver.ReserveBatchAsync(
+                queue,
+                batchSize: staleFenceJobs,
+                lease: TimeSpan.FromSeconds(15),
+                "healthy-worker",
+                cancellationToken);
+            Assert.Equal(staleFenceJobs, healthyLeases.Count);
+
+            int staleRejected = 0;
+            foreach (ReservedJob stale in killedWorkerLeases)
+            {
+                Assert.False(await driver.RenewLeaseAsync(stale.Id, stale.LeaseToken, TimeSpan.FromSeconds(15), cancellationToken));
+                Assert.False(await driver.AckAsync(stale.Id, stale.LeaseToken, cancellationToken));
+                Assert.False(await driver.ReleaseAsync(stale.Id, stale.LeaseToken, TimeSpan.Zero, cancellationToken));
+                Assert.False(await driver.FailAsync(stale.Id, stale.LeaseToken, "StaleException", "stale", cancellationToken));
+                staleRejected += 4;
+            }
+
+            foreach (ReservedJob healthy in healthyLeases)
+            {
+                Assert.True(await driver.AckAsync(healthy.Id, healthy.LeaseToken, cancellationToken));
+            }
+
+            // Part 3: Concurrent debounce burst delivers only the final payload once.
+            const string debounceKey = "soak-debounce-key";
+            Task<QueueEnqueueResult>[] burst = new Task<QueueEnqueueResult>[25];
+            for (int i = 0; i < burst.Length; i++)
+            {
+                int seq = i;
+                burst[i] = driver.PushAsync(
+                    new QueueEnqueueItem(
+                        queue,
+                        "soak.redis.debounce",
+                        $"{{\"seq\":{seq}}}",
+                        MaxAttempts: 3,
+                        Delay: TimeSpan.FromMilliseconds(150),
+                        DeduplicationKey: debounceKey,
+                        ReplaceExisting: true),
+                    cancellationToken);
+            }
+
+            _ = await Task.WhenAll(burst);
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+
+            IReadOnlyList<ReservedJob> debouncedClaimed = await driver.ReserveBatchAsync(
+                queue,
+                batchSize: 10,
+                lease: TimeSpan.FromSeconds(15),
+                "debounce-worker",
+                cancellationToken);
+            ReservedJob debouncedSingle = Assert.Single(debouncedClaimed);
+            Assert.True(await driver.AckAsync(debouncedSingle.Id, debouncedSingle.LeaseToken, cancellationToken));
+
+            SoakTestHarness.Log(string.Create(
+                CultureInfo.InvariantCulture,
+                $"[soak:redis-queue] jobs={totalJobs} workers={workerCount} pushMs={pushMs:F1} drainMs={drainMs:F1} reaped={reaped} staleRejected={staleRejected} debounced=1"));
+        }
+        finally
+        {
+            await DeletePrefixedKeysAsync(connection, $"{{{prefix}:jobs}}:*");
         }
     }
 

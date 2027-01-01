@@ -1,0 +1,1 @@
+- Optimized `PostgresApiTokenStore.GetActiveByHashAsync` to collapse first-use/stale `last_used_at` updates into a single conditional PostgreSQL CTE (eliminating the second database round-trip while keeping steady-state reads zero-write), and expanded Rule 24/40 soak and upgrade-compatibility coverage for `RedisQueueDriver` and `PostgresVectorStore`.

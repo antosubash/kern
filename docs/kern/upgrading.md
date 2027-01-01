@@ -55,7 +55,7 @@ The remaining packages own **no** PostgreSQL tables:
 - `Kern.Realtime` uses PostgreSQL `LISTEN`/`NOTIFY` pub/sub channels without persistent tables.
 - `Kern.Mail` dispatches transactional email through `Kern.Jobs` (`kern_jobs` / `kern_failed_jobs`).
 - `Kern.Storage` stores objects in S3-compatible storage, local disk, or memory, and optionally persists direct presigned upload records in `kern_pending_uploads` when `PostgresConnectionString` is configured.
-- `Kern.Admin` is a read-only Blazor SSR operational dashboard backed by the existing subsystem stores.
+- `Kern.Contrib.Admin` (in [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib)) is a Blazor SSR operational dashboard backed by the existing subsystem stores.
 - `Kern.Observability`, `Kern.Redis`, `Kern.Verify`, `Kern.Core`, `Kern.Inertia`, `Kern.Generators`, and `Kern.Cli` own no PostgreSQL tables.
 
 ## 3. Graceful worker draining
@@ -79,7 +79,7 @@ Upgrade your application code, tooling, and frontend assets, then roll web nodes
    Repeat for each installed package:
 
    - **Core & web:** `Kern.Core`, `Kern.Data`, `Kern.Jobs`, `Kern.Realtime`, `Kern.Auth`, `Kern.AI`, `Kern.Observability`, `Kern.Cache`, `Kern.RateLimiting`, `Kern.Inertia`, `Kern.Generators`
-   - **Optional packages:** `Kern.Mail`, `Kern.Storage`, `Kern.Redis`, `Kern.Admin`, `Kern.Verify`
+   - **Optional core packages:** `Kern.Mail`, `Kern.Storage`, `Kern.Redis`, `Kern.Verify` (and official contrib packages such as `Kern.Contrib.Admin` from `antosubash/kern-contrib`)
 
    If you previously wired `Kern.AI` manually with `AddKernAI` / `AddKernAICommands`, you can switch to `KernAIPackage` under `options.Packages.Add(...)` so every subsystem uses the same `IKernPackage` registration and deferred startup validation model.
 

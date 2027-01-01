@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Kern.Core.UI;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Verify;
@@ -18,7 +19,7 @@ public static class PlaygroundVerification
         verify.AddVerifier(new SsrFeatureVerifier());
         verify.AddVerifier(new StorageFeatureVerifier());
         verify.AddVerifier(new AuthAccountFlowsVerifier());
-        AdminVerification.Configure(verify);
+        UiConventionsVerification.Configure(verify);
 
         string specDir = Path.Combine(AppContext.BaseDirectory, "Verify");
         if (Directory.Exists(specDir))
@@ -64,6 +65,8 @@ public static class PlaygroundVerification
             matrix.AllowAnonymous("GET", "/ssr/attachments");
             matrix.AllowAnonymous("POST", "/ssr/attachments", expectedStatus: StatusCodes.Status400BadRequest);
             matrix.AllowAnonymous("GET", "/inspire");
+            matrix.AllowAnonymous("GET", KernThemeStylesheet.AssetPath);
+            matrix.AllowAnonymous("GET", KernKolam.AssetPath);
 
             // Protected Web routes
             matrix.RequireAuthenticated("GET", "/account", expectedStatus: StatusCodes.Status200OK, expectInertia: true);

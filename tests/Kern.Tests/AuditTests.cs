@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
-using Kern.Admin;
 using Kern.Core;
 using Kern.Core.Audit;
 using Kern.Core.Audit.Commands;
@@ -332,53 +331,5 @@ public sealed class AuditTests
 
         KernJobsOptions jobsOptions = new();
         Assert.Throws<ArgumentOutOfRangeException>(() => jobsOptions.ScheduleAuditPrune(retentionDays: 0));
-    }
-
-    [Fact]
-    public async Task AdminSnapshot_IncludesRedactedAuditStatsAndRecentEvents()
-    {
-        CancellationToken ct = TestContext.Current.CancellationToken;
-        FakeTimeProvider time = new(_fixedNow);
-
-        KernOptions options = new()
-        {
-            EnableStaticAssets = false,
-            ConfigureServices = services =>
-            {
-                services.AddSingleton<TimeProvider>(time);
-                services.AddAuthorizationBuilder()
-                    .AddPolicy("Ops", static policy => policy.RequireAssertion(static _ => true));
-            },
-        };
-        options.Packages.Add(new KernAuditPackage());
-        options.Packages.Add(new KernAdminPackage(static admin => admin.AuthorizationPolicy = "Ops"));
-
-        await using var app = KernApp.Build([], options);
-        IKernAuditLog auditLog = app.Services.GetRequiredService<IKernAuditLog>();
-        await auditLog.RecordAsync(
-            new AuditEventInput
-            {
-                Action = "task.created",
-                ActorType = AuditActorType.User,
-                ActorId = "sensitive-user-id",
-                ResourceType = "task",
-                ResourceId = "42",
-                Outcome = AuditOutcome.Denied,
-            },
-            ct);
-
-        using IServiceScope scope = app.Services.CreateScope();
-        KernAdminSnapshotService snapshotService = scope.ServiceProvider.GetRequiredService<KernAdminSnapshotService>();
-        AdminDashboardSnapshot snapshot = await snapshotService.CaptureAsync(ct);
-
-        Assert.NotNull(snapshot.Audit);
-        Assert.True(snapshot.Audit.Available);
-        Assert.Equal("in-memory", snapshot.Audit.DriverName);
-        Assert.Equal(1, snapshot.Audit.TotalCount);
-        Assert.Equal(1, snapshot.Audit.Last24HoursCount);
-        Assert.Equal(1, snapshot.Audit.DeniedLast24HoursCount);
-        Assert.Single(snapshot.Audit.RecentEvents);
-        Assert.Equal("task.created", snapshot.Audit.RecentEvents[0].Action);
-        Assert.DoesNotContain("sensitive-user-id", snapshot.Audit.RecentEvents[0].Actor, StringComparison.Ordinal);
     }
 }

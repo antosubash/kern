@@ -23,6 +23,14 @@ These rules are for people and coding agents. If a rule has to be broken, say so
 3. Add a setting only when two real uses need different values. Give it a safe default.
 4. Support one database until the maintainer decides to add a second. From then on, run every database test on both.
 
+### Core vs. Contrib
+
+Kern is split across two repositories with a strict boundary: **`antosubash/kern` is the framework; [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib) holds official feature-specific and domain-specific modules.**
+
+- **Belongs in `kern` (core framework):** the spine (`Kern.Core`, `Kern.Cli`, `Kern.Generators`, `Kern.Testing`, `Kern.Verify`), foundational web and infrastructure primitives (`Kern.Data`, `Kern.Jobs`, `Kern.Auth`, `Kern.Realtime`, `Kern.Mail`, `Kern.Storage`, `Kern.Cache`, `Kern.RateLimiting`, `Kern.Inertia`, `Kern.Observability`, `Kern.AI`, `Kern.Redis`), Rule 16 shared UI primitives (`Kern.Core.UI`), and general-purpose extension hooks (`IKernPackage`, `KernPackageRegistrar`, `app.Builder<T>()`). Core never ships opinionated domain UIs or vertical domain tables, and never references `Kern.Contrib.*` at runtime.
+- **Belongs in `kern-contrib` (official contrib packages):** opt-in `IKernPackage` modules (`Kern.Contrib.Admin` and future vertical modules such as teams, monitor, analytics, content, pages, sharing, ML) that ship their own opinionated UIs, routes, CSS, or domain tables. Every contrib package uses **only** `Kern.*` public APIs (zero `InternalsVisibleTo` or private plumbing).
+- **When a hook is missing in `kern`:** add the general-purpose hook or primitive to `kern` first, then build the feature- or domain-specific module on top of it in `kern-contrib`.
+
 ## Own code or a package
 
 5. Own only what needs to be Kern's: app, wiring, scope, routing, and cohesive monolith primitives where third-party packages conflict with Kern's multi-node, zero-global-state, or single-database model (record each rejection in `docs/decisions.md`). For everything else — especially protocols, drivers, and crypto — look in this order: standard library, a package already installed, a new package, own code.

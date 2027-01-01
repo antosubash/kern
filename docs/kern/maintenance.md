@@ -52,4 +52,4 @@ kern app:up
 ## Queue Workers & Admin Dashboard
 
 - **Queue workers:** By default, `KernQueueWorker` continues processing jobs during `app:down` so maintenance backfills and notifications can drain. Passing `--pause-workers` pauses new job claims across all worker nodes while allowing in-flight jobs to finish cleanly.
-- **Admin dashboard:** `Kern.Admin` displays a redacted active maintenance banner (driver, `Retry-After`, and worker pause status) without ever exposing bypass secrets or hashes.
+- **Admin dashboard:** `Kern.Contrib.Admin` (in [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib)) displays a redacted active maintenance banner (driver, `Retry-After`, and worker pause status) without ever exposing bypass secrets or hashes.

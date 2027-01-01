@@ -512,6 +512,12 @@ All packages are widely used, actively released within the last 12 months, and p
 - **Rejected packages & ideas:**
   - *Adding `Asp.Versioning.Http` / `Asp.Versioning.Http.Client`:* Heavyweight multi-package dependency duplicating Minimal API `MapGroup` + `Microsoft.AspNetCore.OpenApi` named documents for URL-prefix versioned monolith APIs (Rule 5).
 
+### 67. Core vs. Contrib Split — Extract `Kern.Admin` to `antosubash/kern-contrib` (`Kern.Contrib.Admin`) (Rules 1, 5, 16 & 36)
+- **Decision:** Establish a strict two-repository boundary: `antosubash/kern` owns the core framework spine, foundational web/infrastructure primitives, general-purpose extension hooks (`IKernPackage`, `KernPackageRegistrar`, `app.Builder<T>()`), and Rule 16 shared UI primitives (`Kern.Core.UI`); [`antosubash/kern-contrib`](https://github.com/antosubash/kern-contrib) owns official feature-specific and domain-specific `IKernPackage` modules (`Kern.Contrib.*`) that ship opinionated UIs, routes, CSS, or vertical domain tables. Move `src/Kern.Admin` out of `antosubash/kern` into `antosubash/kern-contrib` as `Kern.Contrib.Admin`, preserving all public APIs, fail-closed defaults, CSRF protection, Rule 14 redaction, and tests (including standalone Playwright UI tests and automated module boundary tests), while keeping `Kern.Core.UI` in `Kern.Core` and `AuthAuditTests` in `tests/Kern.Tests`.
+- **Rejected ideas:**
+  - *Keeping opinionated domain UIs and vertical feature modules inside `antosubash/kern`:* Bloats the core framework, couples core releases to vertical UI changes, and risks leaking private core internals to first-party UI packages.
+  - *Granting `InternalsVisibleTo` from `Kern.*` to `Kern.Contrib.*`:* Hides missing public hooks and breaks parity with third-party `IKernPackage` authors; missing general-purpose hooks must be added to `kern` first.
+
 ### npm (`samples/Kern.Playground/package.json`)
 
 | Package | Version | License | Purpose |

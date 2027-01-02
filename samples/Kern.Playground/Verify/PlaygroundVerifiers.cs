@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Kern.Core.UI;
 using Kern.Playground.Models;
 using Kern.Playground.Services;
 using Kern.Verify;
@@ -65,8 +64,6 @@ public static class PlaygroundVerification
             matrix.AllowAnonymous("GET", "/ssr/attachments");
             matrix.AllowAnonymous("POST", "/ssr/attachments", expectedStatus: StatusCodes.Status400BadRequest);
             matrix.AllowAnonymous("GET", "/inspire");
-            matrix.AllowAnonymous("GET", KernThemeStylesheet.AssetPath);
-            matrix.AllowAnonymous("GET", KernKolam.AssetPath);
 
             // Protected Web routes
             matrix.RequireAuthenticated("GET", "/account", expectedStatus: StatusCodes.Status200OK, expectInertia: true);
